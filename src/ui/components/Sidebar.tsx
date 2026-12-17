@@ -61,7 +61,7 @@ export const Sidebar: React.FC = () => {
   return (
     <>
       {/* Sidebar escritorio estilo macOS */}
-      <aside className="mac-sidebar hidden w-64 shrink-0 flex-col justify-between p-4 md:flex">
+      <aside className="mac-sidebar sticky top-0 hidden h-screen w-64 shrink-0 flex-col justify-between overflow-y-auto p-4 md:flex">
         <div>
           <div className="mb-6 flex items-center gap-2.5 px-2 pt-1">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#007AFF] text-white shadow-sm">
