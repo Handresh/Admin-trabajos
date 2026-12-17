@@ -325,6 +325,14 @@ export const QuotesPage: React.FC = () => {
                   const client = clientById.get(quote.clientId);
                   const creator = profileById.get(quote.createdBy);
                   const meta = QUOTE_STATUS_META[quote.status];
+                  const convertible = canConvertQuoteToProject(currentUser, quote);
+                  const convertTitle = quote.convertedProjectId
+                    ? 'Presupuesto ya convertido en proyecto'
+                    : !admin
+                      ? 'Solo el Administrador puede convertir presupuestos'
+                      : quote.status !== 'aprobado'
+                        ? 'Aprueba el presupuesto para convertirlo en proyecto'
+                        : 'Convertir en proyecto';
                   return (
                     <tr
                       key={quote.id}
@@ -374,16 +382,16 @@ export const QuotesPage: React.FC = () => {
                           >
                             <Eye className="h-3.5 w-3.5" />
                           </button>
-                          {canConvertQuoteToProject(currentUser, quote) && (
-                            <button
-                              type="button"
-                              onClick={() => openConvertModal(quote)}
-                              className="mac-btn-primary !px-2.5 !py-1.5 text-xs"
-                            >
-                              <FolderPlus className="h-3.5 w-3.5" />
-                              <span>Convertir</span>
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            disabled={!convertible}
+                            onClick={() => openConvertModal(quote)}
+                            className={convertible ? 'mac-btn-primary !p-2' : 'mac-btn-secondary !p-2'}
+                            title={convertTitle}
+                            aria-label={convertTitle}
+                          >
+                            <FolderPlus className="h-3.5 w-3.5" />
+                          </button>
                         </div>
                       </td>
                     </tr>
