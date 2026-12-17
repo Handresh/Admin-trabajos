@@ -1,0 +1,188 @@
+import { roundCLP } from './currency';
+import type {
+  Apu,
+  ProjectEconomyCategory,
+  ProjectEconomyEstimates,
+  ProjectExpense,
+  ProjectExpenseInput,
+  Quote,
+} from './types';
+
+export const PROJECT_ECONOMY_CATEGORY_ORDER: ProjectEconomyCategory[] = [
+  'mano_obra',
+  'materiales',
+  'maquinarias_herramientas',
+  'servicios',
+];
+
+export const PROJECT_ECONOMY_CATEGORY_META: Record<
+  ProjectEconomyCategory,
+  { label: string; shortLabel: string; accent: string; softBg: string }
+> = {
+  mano_obra: {
+    label: 'Mano de obra',
+    shortLabel: 'Mano de obra',
+    accent: '#007AFF',
+    softBg: 'rgba(0, 122, 255, 0.1)',
+  },
+  materiales: {
+    label: 'Materiales',
+    shortLabel: 'Materiales',
+    accent: '#0D9488',
+    softBg: 'rgba(13, 148, 136, 0.1)',
+  },
+  maquinarias_herramientas: {
+    label: 'Maquinarias y herramientas',
+    shortLabel: 'Maq. y herram.',
+    accent: '#FF9500',
+    softBg: 'rgba(255, 149, 0, 0.12)',
+  },
+  servicios: {
+    label: 'Servicios',
+    shortLabel: 'Servicios',
+    accent: '#5856D6',
+    softBg: 'rgba(88, 86, 214, 0.1)',
+  },
+};
+
+export function createEmptyProjectEstimates(): ProjectEconomyEstimates {
+  return {
+    mano_obra: 0,
+    materiales: 0,
+    maquinarias_herramientas: 0,
+    servicios: 0,
+  };
+}
+
+export function normalizeProjectEstimates(
+  raw?: Partial<ProjectEconomyEstimates> | null,
+): ProjectEconomyEstimates {
+  const safe = (val: unknown) => {
+    const n = Number(val);
+    return Number.isFinite(n) ? roundCLP(Math.max(0, n)) : 0;
+  };
+  return {
+    mano_obra: safe(raw?.mano_obra),
+    materiales: safe(raw?.materiales),
+    maquinarias_herramientas: safe(raw?.maquinarias_herramientas),
+    servicios: safe(raw?.servicios),
+  };
+}
+
+export function deriveEstimatesFromQuote(quote: Quote, apus: Apu[]): ProjectEconomyEstimates {
+  const apuById = new Map(apus.map((a) => [a.id, a]));
+  let manoObra = 0;
+  let materiales = 0;
+  let maquinarias = 0;
+  let servicios = 0;
+
+  for (const item of quote.items) {
+    if (!item.apuId) continue;
+    const apu = apuById.get(item.apuId);
+    if (!apu) continue;
+    const qty = Number.isFinite(item.quantity) ? Math.max(0, item.quantity) : 0;
+    manoObra += apu.laborTotal * qty;
+    materiales += apu.materialsTotal * qty;
+    maquinarias += apu.equipmentTotal * qty;
+    servicios += apu.otherTotal * qty;
+  }
+
+  return {
+    mano_obra: roundCLP(manoObra),
+    materiales: roundCLP(materiales),
+    maquinarias_herramientas: roundCLP(maquinarias),
+    servicios: roundCLP(servicios),
+  };
+}
+
+export function validateProjectExpenseInput(input: ProjectExpenseInput): string | null {
+  if (!PROJECT_ECONOMY_CATEGORY_ORDER.includes(input.category)) {
+    return 'Selecciona una categoría de gasto válida.';
+  }
+  if (!input.description.trim()) {
+    return 'La descripción del gasto es obligatoria.';
+  }
+  if (!Number.isFinite(input.amount) || input.amount <= 0) {
+    return 'El monto del gasto debe ser mayor a 0.';
+  }
+  return null;
+}
+
+export interface ProjectEconomyCategorySummary {
+  estimated: number;
+  spent: number;
+  remaining: number;
+  usagePercent: number;
+  count: number;
+}
+
+export interface ProjectEconomySummary {
+  totalBudget: number;
+  totalEstimated: number;
+  totalSpent: number;
+  remainingBudget: number;
+  budgetUsagePercent: number;
+  byCategory: Record<ProjectEconomyCategory, ProjectEconomyCategorySummary>;
+}
+
+export function calculateProjectEconomySummary(
+  budgetAmount: number | null,
+  estimates: ProjectEconomyEstimates,
+  expenses: ProjectExpense[],
+): ProjectEconomySummary {
+  const norm = normalizeProjectEstimates(estimates);
+  const totalBudget =
+    budgetAmount !== null && Number.isFinite(budgetAmount)
+      ? roundCLP(Math.max(0, budgetAmount))
+      : 0;
+  const totalEstimated =
+    norm.mano_obra + norm.materiales + norm.maquinarias_herramientas + norm.servicios;
+
+  const spentMap: Record<ProjectEconomyCategory, { spent: number; count: number }> = {
+    mano_obra: { spent: 0, count: 0 },
+    materiales: { spent: 0, count: 0 },
+    maquinarias_herramientas: { spent: 0, count: 0 },
+    servicios: { spent: 0, count: 0 },
+  };
+
+  for (const exp of expenses) {
+    if (!spentMap[exp.category]) continue;
+    spentMap[exp.category].spent += roundCLP(Math.max(0, exp.amount));
+    spentMap[exp.category].count += 1;
+  }
+
+  const totalSpent =
+    spentMap.mano_obra.spent +
+    spentMap.materiales.spent +
+    spentMap.maquinarias_herramientas.spent +
+    spentMap.servicios.spent;
+
+  const byCategory = {} as Record<ProjectEconomyCategory, ProjectEconomyCategorySummary>;
+  for (const cat of PROJECT_ECONOMY_CATEGORY_ORDER) {
+    const estimated = norm[cat];
+    const spent = spentMap[cat].spent;
+    const remaining = estimated - spent;
+    const usagePercent =
+      estimated > 0 ? Math.round((spent / estimated) * 100) : spent > 0 ? 100 : 0;
+    byCategory[cat] = {
+      estimated,
+      spent,
+      remaining,
+      usagePercent,
+      count: spentMap[cat].count,
+    };
+  }
+
+  const remainingBudget = totalBudget - totalSpent;
+  const budgetUsagePercent =
+    totalBudget > 0 ? Math.round((totalSpent / totalBudget) * 100) : totalSpent > 0 ? 100 : 0;
+
+  return {
+    totalBudget,
+    totalEstimated,
+    totalSpent,
+    remainingBudget,
+    budgetUsagePercent,
+    byCategory,
+  };
+}

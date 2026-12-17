@@ -31,11 +31,13 @@ import {
 import { useApp } from '@/state/AppContext';
 import { EmptyState } from '@/ui/components/EmptyState';
 import { Modal } from '@/ui/components/Modal';
+import { ProjectEconomyPanel } from '@/ui/components/ProjectEconomyPanel';
 import { QuotePreviewModal } from '@/ui/components/QuotePreviewModal';
 import { SegmentedControl } from '@/ui/components/SegmentedControl';
 import { StatusBadge } from '@/ui/components/StatusBadge';
 
 type ViewMode = 'board' | 'list';
+type ProjectDetailTab = 'progress' | 'economy';
 
 export const ProjectsPage: React.FC = () => {
   const {
@@ -48,11 +50,15 @@ export const ProjectsPage: React.FC = () => {
     addProjectTask,
     deleteProjectTask,
     addProjectNote,
+    updateProjectEconomy,
+    addProjectExpense,
+    deleteProjectExpense,
     deleteProject,
   } = useApp();
 
   const [viewMode, setViewMode] = useState<ViewMode>('board');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [detailTab, setDetailTab] = useState<ProjectDetailTab>('progress');
   const [previewQuoteId, setPreviewQuoteId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [newTaskTitle, setNewTaskTitle] = useState('');
@@ -213,7 +219,10 @@ export const ProjectsPage: React.FC = () => {
                     return (
                       <div
                         key={project.id}
-                        onClick={() => setSelectedProjectId(project.id)}
+                        onClick={() => {
+                          setDetailTab('progress');
+                          setSelectedProjectId(project.id);
+                        }}
                         className="mac-surface cursor-pointer p-3.5 transition hover:border-[#007AFF]/50 hover:shadow-md"
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -280,7 +289,10 @@ export const ProjectsPage: React.FC = () => {
                   return (
                     <tr
                       key={project.id}
-                      onClick={() => setSelectedProjectId(project.id)}
+                      onClick={() => {
+                        setDetailTab('progress');
+                        setSelectedProjectId(project.id);
+                      }}
                       className="cursor-pointer transition hover:bg-[#007AFF]/[0.03]"
                     >
                       <td className="px-4 py-3.5 font-semibold text-[#007AFF]">
@@ -332,7 +344,34 @@ export const ProjectsPage: React.FC = () => {
       >
         {selectedProject && (
           <div className="space-y-5">
-            {/* Barra superior de estado y acciones */}
+            {canSeeBudget && (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <SegmentedControl
+                  value={detailTab}
+                  onChange={setDetailTab}
+                  options={[
+                    { value: 'progress', label: 'Avance de obra' },
+                    {
+                      value: 'economy',
+                      label: 'Economía del proyecto',
+                      count: selectedProject.expenses.length,
+                    },
+                  ]}
+                />
+              </div>
+            )}
+
+            {canSeeBudget && detailTab === 'economy' ? (
+              <ProjectEconomyPanel
+                project={selectedProject}
+                canEdit={canEditMeta}
+                onUpdateEconomy={updateProjectEconomy}
+                onAddExpense={addProjectExpense}
+                onDeleteExpense={deleteProjectExpense}
+              />
+            ) : (
+              <>
+                {/* Barra superior de estado y acciones */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#F5F5F7] p-3.5">
               <div className="flex flex-wrap items-center gap-3">
                 <div>
@@ -624,6 +663,8 @@ export const ProjectsPage: React.FC = () => {
                 )}
               </div>
             </div>
+              </>
+            )}
           </div>
         )}
       </Modal>

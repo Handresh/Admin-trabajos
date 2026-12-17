@@ -9,6 +9,8 @@ import type {
   Material,
   Profile,
   Project,
+  ProjectEconomyCategory,
+  ProjectExpense,
   ProjectNote,
   ProjectTask,
   Quote,
@@ -77,6 +79,7 @@ export class SupabaseDataRepository implements DataRepository {
       assignmentsRes,
       tasksRes,
       notesRes,
+      expensesRes,
       apusRes,
       apuResourcesRes,
       materialsRes,
@@ -90,6 +93,7 @@ export class SupabaseDataRepository implements DataRepository {
       this.client.from('project_assignments').select('*'),
       this.client.from('project_tasks').select('*').order('created_at'),
       this.client.from('project_notes').select('*').order('created_at', { ascending: false }),
+      this.client.from('project_expenses').select('*').order('expense_date', { ascending: false }),
       this.client.from('apus').select('*').order('updated_at', { ascending: false }),
       this.client.from('apu_resources').select('*').order('position'),
       this.client.from('materials').select('*').order('name'),
@@ -165,6 +169,22 @@ export class SupabaseDataRepository implements DataRepository {
         createdAt: row.created_at,
       });
       notesByProject.set(row.project_id, list);
+    }
+
+    const expensesByProject = new Map<string, ProjectExpense[]>();
+    for (const row of expensesRes.data ?? []) {
+      const list = expensesByProject.get(row.project_id) ?? [];
+      list.push({
+        id: row.id,
+        category: (row.category as ProjectEconomyCategory) ?? 'servicios',
+        description: row.description,
+        amount: Number(row.amount ?? 0),
+        date: row.expense_date ?? '',
+        documentRef: row.document_ref ?? '',
+        createdBy: row.created_by,
+        createdAt: row.created_at,
+      });
+      expensesByProject.set(row.project_id, list);
     }
 
     const company: CompanySettings = companyRes.data
@@ -250,6 +270,13 @@ export class SupabaseDataRepository implements DataRepository {
       startDate: row.start_date,
       dueDate: row.due_date,
       budgetAmount: row.budget_amount !== null ? Number(row.budget_amount) : null,
+      budgetEstimates: {
+        mano_obra: Number(row.est_mano_obra ?? 0),
+        materiales: Number(row.est_materiales ?? 0),
+        maquinarias_herramientas: Number(row.est_maquinarias_herramientas ?? 0),
+        servicios: Number(row.est_servicios ?? 0),
+      },
+      expenses: expensesByProject.get(row.id) ?? [],
       progress: Number(row.progress ?? 0),
       assignedUserIds: assignmentsByProject.get(row.id) ?? [],
       tasks: tasksByProject.get(row.id) ?? [],
@@ -390,6 +417,10 @@ export class SupabaseDataRepository implements DataRepository {
       start_date: project.startDate,
       due_date: project.dueDate,
       budget_amount: project.budgetAmount,
+      est_mano_obra: project.budgetEstimates.mano_obra,
+      est_materiales: project.budgetEstimates.materiales,
+      est_maquinarias_herramientas: project.budgetEstimates.maquinarias_herramientas,
+      est_servicios: project.budgetEstimates.servicios,
       progress: project.progress,
       created_by: project.createdBy,
       updated_at: project.updatedAt,
@@ -429,6 +460,23 @@ export class SupabaseDataRepository implements DataRepository {
           author_name: note.authorName,
           content: note.content,
           created_at: note.createdAt,
+        })),
+      );
+    }
+
+    await this.client.from('project_expenses').delete().eq('project_id', project.id);
+    if (project.expenses.length > 0) {
+      await this.client.from('project_expenses').insert(
+        project.expenses.map((exp) => ({
+          id: exp.id,
+          project_id: project.id,
+          category: exp.category,
+          description: exp.description,
+          amount: exp.amount,
+          expense_date: exp.date,
+          document_ref: exp.documentRef,
+          created_by: exp.createdBy,
+          created_at: exp.createdAt,
         })),
       );
     }
@@ -547,6 +595,7 @@ export class SupabaseDataRepository implements DataRepository {
       'project_assignments',
       'project_tasks',
       'project_notes',
+      'project_expenses',
       'profiles',
       'company_settings',
       'apus',

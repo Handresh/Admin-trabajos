@@ -1,4 +1,4 @@
-import { DEFAULT_TAX_PERCENT } from '@/domain/currency';
+import { DEFAULT_TAX_PERCENT, roundCLP } from '@/domain/currency';
 import {
   calculateApuTotals,
   generateNextApuCode,
@@ -36,6 +36,12 @@ import {
   canViewQuote,
   isAdmin,
 } from '@/domain/permissions';
+import {
+  createEmptyProjectEstimates,
+  deriveEstimatesFromQuote,
+  normalizeProjectEstimates,
+  validateProjectExpenseInput,
+} from '@/domain/projectEconomy';
 import { calculateProjectProgress, calculateQuoteTotals } from '@/domain/quoteCalculator';
 import type {
   Apu,
@@ -49,6 +55,9 @@ import type {
   MaterialInput,
   Profile,
   Project,
+  ProjectEconomyEstimates,
+  ProjectExpense,
+  ProjectExpenseInput,
   ProjectInput,
   ProjectNote,
   ProjectStatus,
@@ -102,7 +111,16 @@ export class AppUseCases {
     const visibleQuotes = snapshot.quotes.filter((quote) => canViewQuote(user, quote));
     const visibleProjects = snapshot.projects
       .filter((project) => canViewProject(user, project))
-      .map((project) => (canSeeBudgets ? project : { ...project, budgetAmount: null }));
+      .map((project) =>
+        canSeeBudgets
+          ? project
+          : {
+              ...project,
+              budgetAmount: null,
+              budgetEstimates: createEmptyProjectEstimates(),
+              expenses: [],
+            },
+      );
 
     return {
       company: snapshot.company,
@@ -393,6 +411,8 @@ export class AppUseCases {
       startDate: input.startDate,
       dueDate: input.dueDate,
       budgetAmount: quote.total,
+      budgetEstimates: deriveEstimatesFromQuote(quote, snapshot.apus),
+      expenses: [],
       progress: 0,
       assignedUserIds: [...new Set(input.assignedUserIds)],
       tasks,
@@ -459,6 +479,8 @@ export class AppUseCases {
       startDate: input.startDate,
       dueDate: input.dueDate,
       budgetAmount: input.budgetAmount,
+      budgetEstimates: normalizeProjectEstimates(input.budgetEstimates),
+      expenses: [],
       progress: calculateProjectProgress(tasks, 0),
       assignedUserIds: [...new Set(input.assignedUserIds)],
       tasks,
@@ -504,6 +526,106 @@ export class AppUseCases {
     };
 
     return this.repo.saveProject(updated, `Proyecto ${updated.projectNumber} actualizado`);
+  }
+
+  async updateProjectEconomy(
+    user: Profile,
+    projectId: string,
+    budgetAmount: number | null,
+    estimates: ProjectEconomyEstimates,
+  ): Promise<Project> {
+    if (!canEditProjectDetails(user)) {
+      throw new Error('Solo el Administrador puede editar el presupuesto y estimados.');
+    }
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.projects.find((p) => p.id === projectId);
+    if (!existing) {
+      throw new Error('Proyecto no encontrado.');
+    }
+
+    const updated: Project = {
+      ...existing,
+      budgetAmount:
+        budgetAmount !== null && Number.isFinite(budgetAmount)
+          ? roundCLP(Math.max(0, budgetAmount))
+          : null,
+      budgetEstimates: normalizeProjectEstimates(estimates),
+      updatedAt: nowIso(),
+    };
+
+    return this.repo.saveProject(
+      updated,
+      `Economía actualizada en ${updated.projectNumber}`,
+    );
+  }
+
+  async addProjectExpense(
+    user: Profile,
+    projectId: string,
+    input: ProjectExpenseInput,
+  ): Promise<Project> {
+    if (!canEditProjectDetails(user)) {
+      throw new Error('Solo el Administrador puede registrar gastos en el proyecto.');
+    }
+    const validationError = validateProjectExpenseInput(input);
+    if (validationError) {
+      throw new Error(validationError);
+    }
+
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.projects.find((p) => p.id === projectId);
+    if (!existing) {
+      throw new Error('Proyecto no encontrado.');
+    }
+
+    const timestamp = nowIso();
+    const expense: ProjectExpense = {
+      id: createId(),
+      category: input.category,
+      description: input.description.trim(),
+      amount: roundCLP(input.amount),
+      date: input.date || timestamp.slice(0, 10),
+      documentRef: input.documentRef.trim(),
+      createdBy: user.id,
+      createdAt: timestamp,
+    };
+
+    const updated: Project = {
+      ...existing,
+      expenses: [expense, ...(existing.expenses ?? [])],
+      updatedAt: timestamp,
+    };
+
+    return this.repo.saveProject(
+      updated,
+      `Gasto registrado en ${updated.projectNumber}: ${expense.description}`,
+    );
+  }
+
+  async deleteProjectExpense(
+    user: Profile,
+    projectId: string,
+    expenseId: string,
+  ): Promise<Project> {
+    if (!canEditProjectDetails(user)) {
+      throw new Error('Solo el Administrador puede eliminar gastos del proyecto.');
+    }
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.projects.find((p) => p.id === projectId);
+    if (!existing) {
+      throw new Error('Proyecto no encontrado.');
+    }
+
+    const updated: Project = {
+      ...existing,
+      expenses: (existing.expenses ?? []).filter((e) => e.id !== expenseId),
+      updatedAt: nowIso(),
+    };
+
+    return this.repo.saveProject(
+      updated,
+      `Gasto eliminado en ${updated.projectNumber}`,
+    );
   }
 
   async updateProjectStatus(

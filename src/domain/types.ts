@@ -200,6 +200,38 @@ export interface ProjectNote {
   createdAt: string;
 }
 
+export type ProjectEconomyCategory =
+  | 'mano_obra'
+  | 'materiales'
+  | 'maquinarias_herramientas'
+  | 'servicios';
+
+export interface ProjectEconomyEstimates {
+  mano_obra: number;
+  materiales: number;
+  maquinarias_herramientas: number;
+  servicios: number;
+}
+
+export interface ProjectExpense {
+  id: string;
+  category: ProjectEconomyCategory;
+  description: string;
+  amount: number;
+  date: string;
+  documentRef: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface ProjectExpenseInput {
+  category: ProjectEconomyCategory;
+  description: string;
+  amount: number;
+  date: string;
+  documentRef: string;
+}
+
 export interface Project {
   id: string;
   projectNumber: string;
@@ -213,6 +245,8 @@ export interface Project {
   startDate: string | null;
   dueDate: string | null;
   budgetAmount: number | null;
+  budgetEstimates: ProjectEconomyEstimates;
+  expenses: ProjectExpense[];
   progress: number;
   assignedUserIds: string[];
   tasks: ProjectTask[];
@@ -287,6 +321,7 @@ export interface ProjectInput {
   startDate: string | null;
   dueDate: string | null;
   budgetAmount: number | null;
+  budgetEstimates?: Partial<ProjectEconomyEstimates>;
   assignedUserIds: string[];
   tasks?: { title: string; completed?: boolean }[];
 }

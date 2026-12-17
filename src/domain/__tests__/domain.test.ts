@@ -30,7 +30,13 @@ import {
   calculateQuoteTotals,
   getClientFacingQuoteItems,
 } from '../quoteCalculator';
-import type { Profile, Project, Quote } from '../types';
+import {
+  calculateProjectEconomySummary,
+  createEmptyProjectEstimates,
+  deriveEstimatesFromQuote,
+  validateProjectExpenseInput,
+} from '../projectEconomy';
+import type { Apu, Profile, Project, Quote } from '../types';
 import { canTransitionQuoteStatus, getAllowedQuoteTransitions } from '../workflows';
 import { createCleanProductionSnapshot } from '../../infrastructure/local/cleanData';
 import {
@@ -114,6 +120,8 @@ function makeProject(overrides: Partial<Project> = {}): Project {
     startDate: '2026-01-05',
     dueDate: '2026-02-05',
     budgetAmount: 1190000,
+    budgetEstimates: createEmptyProjectEstimates(),
+    expenses: [],
     progress: 50,
     assignedUserIds: [employeeA.id],
     tasks: [],
@@ -487,5 +495,137 @@ describe('Catálogo de Materiales para APUs', () => {
       },
     ]);
     expect(apuTotals.resourcesWithSubtotal[0].materialId).toBe('m3');
+  });
+});
+
+describe('Economía del proyecto', () => {
+  it('calcula totales, saldo disponible y gastos por cada una de las 4 categorías', () => {
+    const summary = calculateProjectEconomySummary(
+      1000000,
+      {
+        mano_obra: 350000,
+        materiales: 400000,
+        maquinarias_herramientas: 100000,
+        servicios: 150000,
+      },
+      [
+        {
+          id: 'e1',
+          category: 'mano_obra',
+          description: 'Jornada técnico',
+          amount: 120000,
+          date: '2026-02-01',
+          documentRef: 'BH-1',
+          createdBy: adminUser.id,
+          createdAt: '',
+        },
+        {
+          id: 'e2',
+          category: 'materiales',
+          description: 'Cableado',
+          amount: 450000,
+          date: '2026-02-02',
+          documentRef: 'FAC-10',
+          createdBy: adminUser.id,
+          createdAt: '',
+        },
+        {
+          id: 'e3',
+          category: 'maquinarias_herramientas',
+          description: 'Arriendo taladro',
+          amount: 40000,
+          date: '2026-02-03',
+          documentRef: '',
+          createdBy: adminUser.id,
+          createdAt: '',
+        },
+        {
+          id: 'e4',
+          category: 'servicios',
+          description: 'Certificación',
+          amount: 80000,
+          date: '2026-02-04',
+          documentRef: 'BOL-5',
+          createdBy: adminUser.id,
+          createdAt: '',
+        },
+      ],
+    );
+
+    expect(summary.totalBudget).toBe(1000000);
+    expect(summary.totalEstimated).toBe(1000000);
+    expect(summary.totalSpent).toBe(690000);
+    expect(summary.remainingBudget).toBe(310000);
+    expect(summary.budgetUsagePercent).toBe(69);
+
+    expect(summary.byCategory.mano_obra.spent).toBe(120000);
+    expect(summary.byCategory.mano_obra.remaining).toBe(230000);
+    expect(summary.byCategory.materiales.spent).toBe(450000);
+    expect(summary.byCategory.materiales.remaining).toBe(-50000);
+    expect(summary.byCategory.maquinarias_herramientas.spent).toBe(40000);
+    expect(summary.byCategory.servicios.spent).toBe(80000);
+  });
+
+  it('deriva estimados desde APUs de una cotización y valida gastos', () => {
+    const apuSample: Apu = {
+      id: 'apu-x',
+      code: 'APU-ELE-001',
+      name: 'Punto eléctrico',
+      unit: 'Unid',
+      category: 'Eléctrico',
+      description: '',
+      resources: [],
+      materialsTotal: 15000,
+      laborTotal: 20000,
+      equipmentTotal: 3000,
+      otherTotal: 2000,
+      unitPrice: 40000,
+      createdBy: adminUser.id,
+      createdAt: '',
+      updatedAt: '',
+    };
+
+    const quote = makeQuote({
+      items: [
+        {
+          id: 'qi-1',
+          description: 'Punto eléctrico',
+          quantity: 3,
+          unitPrice: 40000,
+          subtotal: 120000,
+          apuId: 'apu-x',
+          apuCode: 'APU-ELE-001',
+          unit: 'Unid',
+        },
+      ],
+    });
+
+    const estimates = deriveEstimatesFromQuote(quote, [apuSample]);
+    expect(estimates).toEqual({
+      mano_obra: 60000,
+      materiales: 45000,
+      maquinarias_herramientas: 9000,
+      servicios: 6000,
+    });
+
+    expect(
+      validateProjectExpenseInput({
+        category: 'materiales',
+        description: '  ',
+        amount: 5000,
+        date: '2026-02-01',
+        documentRef: '',
+      }),
+    ).toBe('La descripción del gasto es obligatoria.');
+
+    expect(
+      validateProjectExpenseInput({
+        category: 'servicios',
+        description: 'Flete',
+        amount: 0,
+        date: '2026-02-01',
+        documentRef: '',
+      }),
+    ).toBe('El monto del gasto debe ser mayor a 0.');
   });
 });

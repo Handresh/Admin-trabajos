@@ -9,6 +9,8 @@ import type {
   DataMode,
   MaterialInput,
   Profile,
+  ProjectEconomyEstimates,
+  ProjectExpenseInput,
   ProjectInput,
   ProjectStatus,
   QuoteInput,
@@ -59,6 +61,13 @@ interface AppContextValue {
   addProjectTask: (projectId: string, title: string) => Promise<void>;
   deleteProjectTask: (projectId: string, taskId: string) => Promise<void>;
   addProjectNote: (projectId: string, content: string) => Promise<void>;
+  updateProjectEconomy: (
+    projectId: string,
+    budgetAmount: number | null,
+    estimates: ProjectEconomyEstimates,
+  ) => Promise<void>;
+  addProjectExpense: (projectId: string, input: ProjectExpenseInput) => Promise<void>;
+  deleteProjectExpense: (projectId: string, expenseId: string) => Promise<void>;
   deleteProject: (projectId: string) => Promise<void>;
   createTeamMember: (input: CreateProfileInput) => Promise<void>;
   updateTeamMemberRole: (targetUserId: string, role: UserRole) => Promise<void>;
@@ -300,6 +309,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       runAction(async () => {
         await useCases.addProjectNote(requireUser(), projectId, content);
       }),
+    updateProjectEconomy: (projectId, budgetAmount, estimates) =>
+      runAction(async () => {
+        await useCases.updateProjectEconomy(requireUser(), projectId, budgetAmount, estimates);
+      }, 'Economía del proyecto actualizada'),
+    addProjectExpense: (projectId, input) =>
+      runAction(async () => {
+        await useCases.addProjectExpense(requireUser(), projectId, input);
+      }, 'Gasto registrado en el proyecto'),
+    deleteProjectExpense: (projectId, expenseId) =>
+      runAction(async () => {
+        await useCases.deleteProjectExpense(requireUser(), projectId, expenseId);
+      }, 'Gasto eliminado'),
     deleteProject: (projectId) =>
       runAction(async () => {
         await useCases.deleteProject(requireUser(), projectId);

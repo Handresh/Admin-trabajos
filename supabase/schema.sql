@@ -151,6 +151,10 @@ create table if not exists public.projects (
   start_date date,
   due_date date,
   budget_amount bigint,
+  est_mano_obra bigint not null default 0,
+  est_materiales bigint not null default 0,
+  est_maquinarias_herramientas bigint not null default 0,
+  est_servicios bigint not null default 0,
   progress integer not null default 0 check (progress between 0 and 100),
   created_by uuid not null references public.profiles (id),
   created_at timestamptz not null default now(),
@@ -178,6 +182,18 @@ create table if not exists public.project_notes (
   author_id uuid not null references public.profiles (id),
   author_name text not null,
   content text not null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.project_expenses (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references public.projects (id) on delete cascade,
+  category text not null check (category in ('mano_obra', 'materiales', 'maquinarias_herramientas', 'servicios')),
+  description text not null,
+  amount bigint not null default 0,
+  expense_date date not null default current_date,
+  document_ref text not null default '',
+  created_by uuid not null references public.profiles (id),
   created_at timestamptz not null default now()
 );
 
@@ -285,6 +301,7 @@ alter table public.projects enable row level security;
 alter table public.project_assignments enable row level security;
 alter table public.project_tasks enable row level security;
 alter table public.project_notes enable row level security;
+alter table public.project_expenses enable row level security;
 alter table public.apus enable row level security;
 alter table public.apu_resources enable row level security;
 alter table public.materials enable row level security;
@@ -401,6 +418,10 @@ create policy "notes_insert" on public.project_notes
   for insert to authenticated
   with check (public.is_admin() or public.is_assigned_to_project(project_id));
 
+-- project_expenses: solo admin lee y gestiona economía del proyecto
+create policy "project_expenses_admin_all" on public.project_expenses
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
 -- apus y apu_resources: todos leen; solo admin crea, edita y elimina
 create policy "apus_read_all" on public.apus
   for select to authenticated using (true);
@@ -431,6 +452,7 @@ alter publication supabase_realtime add table
   public.project_assignments,
   public.project_tasks,
   public.project_notes,
+  public.project_expenses,
   public.apus,
   public.apu_resources,
   public.materials;
