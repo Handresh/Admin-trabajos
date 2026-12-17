@@ -6,6 +6,7 @@ import type {
   ApuResourceCategory,
   Client,
   CompanySettings,
+  Material,
   Profile,
   Project,
   ProjectNote,
@@ -78,6 +79,7 @@ export class SupabaseDataRepository implements DataRepository {
       notesRes,
       apusRes,
       apuResourcesRes,
+      materialsRes,
     ] = await Promise.all([
       this.client.from('company_settings').select('*').limit(1).maybeSingle(),
       this.client.from('profiles').select('*').order('full_name'),
@@ -90,6 +92,7 @@ export class SupabaseDataRepository implements DataRepository {
       this.client.from('project_notes').select('*').order('created_at', { ascending: false }),
       this.client.from('apus').select('*').order('updated_at', { ascending: false }),
       this.client.from('apu_resources').select('*').order('position'),
+      this.client.from('materials').select('*').order('name'),
     ]);
 
     if (profilesRes.error) throw new Error(profilesRes.error.message);
@@ -97,6 +100,7 @@ export class SupabaseDataRepository implements DataRepository {
     if (quotesRes.error) throw new Error(quotesRes.error.message);
     if (projectsRes.error) throw new Error(projectsRes.error.message);
     if (apusRes.error) throw new Error(apusRes.error.message);
+    if (materialsRes.error) throw new Error(materialsRes.error.message);
 
     const profiles = (profilesRes.data ?? []).map(mapProfile);
     const itemsByQuote = new Map<string, QuoteItem[]>();
@@ -126,6 +130,7 @@ export class SupabaseDataRepository implements DataRepository {
         quantity: Number(row.quantity),
         unitPrice: Number(row.unit_price),
         subtotal: Number(row.subtotal),
+        materialId: row.material_id ?? null,
       });
       resourcesByApu.set(row.apu_id, list);
     }
@@ -272,7 +277,21 @@ export class SupabaseDataRepository implements DataRepository {
       updatedAt: row.updated_at,
     }));
 
-    return { company, profiles, clients, quotes, projects, apus };
+    const materials: Material[] = (materialsRes.data ?? []).map((row) => ({
+      id: row.id,
+      code: row.code,
+      name: row.name,
+      unit: row.unit ?? 'Unid',
+      unitPrice: Number(row.unit_price ?? 0),
+      category: row.category ?? 'General',
+      supplier: row.supplier ?? '',
+      notes: row.notes ?? '',
+      createdBy: row.created_by,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+
+    return { company, profiles, clients, quotes, projects, apus, materials };
   }
 
   async saveClient(client: Client): Promise<Client> {
@@ -451,6 +470,7 @@ export class SupabaseDataRepository implements DataRepository {
           quantity: res.quantity,
           unit_price: res.unitPrice,
           subtotal: res.subtotal,
+          material_id: res.materialId ?? null,
           position: idx,
         })),
       );
@@ -461,6 +481,28 @@ export class SupabaseDataRepository implements DataRepository {
 
   async deleteApu(apuId: string): Promise<void> {
     const { error } = await this.client.from('apus').delete().eq('id', apuId);
+    if (error) throw new Error(error.message);
+  }
+
+  async saveMaterial(material: Material): Promise<Material> {
+    const { error } = await this.client.from('materials').upsert({
+      id: material.id,
+      code: material.code,
+      name: material.name,
+      unit: material.unit,
+      unit_price: material.unitPrice,
+      category: material.category,
+      supplier: material.supplier,
+      notes: material.notes,
+      created_by: material.createdBy,
+      updated_at: material.updatedAt,
+    });
+    if (error) throw new Error(error.message);
+    return material;
+  }
+
+  async deleteMaterial(materialId: string): Promise<void> {
+    const { error } = await this.client.from('materials').delete().eq('id', materialId);
     if (error) throw new Error(error.message);
   }
 
@@ -507,6 +549,7 @@ export class SupabaseDataRepository implements DataRepository {
       'company_settings',
       'apus',
       'apu_resources',
+      'materials',
     ];
 
     const channel = this.client.channel('workdesk-realtime-sync');

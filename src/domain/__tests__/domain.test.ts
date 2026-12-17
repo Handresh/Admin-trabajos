@@ -6,11 +6,19 @@ import {
   canEditClient,
   canEditQuote,
   canManageApus,
+  canManageMaterials,
   canViewApus,
+  canViewMaterials,
   canViewProject,
   canViewProjectBudget,
   canViewQuote,
 } from '../permissions';
+import {
+  generateNextMaterialCode,
+  normalizeMaterialFields,
+  searchMaterials,
+  validateMaterialInput,
+} from '../materialHelpers';
 import {
   APU_COMMON_UNITS,
   calculateApuTotals,
@@ -230,6 +238,7 @@ describe('Entorno de Producción limpia', () => {
     expect(clean.profiles).toHaveLength(1);
     expect(clean.profiles[0].role).toBe('admin');
     expect(clean.apus).toHaveLength(0);
+    expect(clean.materials).toHaveLength(0);
   });
 });
 
@@ -357,5 +366,108 @@ describe('Clientes: Persona Natural vs Empresa', () => {
     expect(migrated.clientType).toBe('empresa');
     expect(migrated.contactName).toBe('Pedro');
     expect(getClientDisplayName(migrated)).toBe('Antigua Ltda.');
+  });
+});
+
+describe('Catálogo de Materiales para APUs', () => {
+  it('genera códigos correlativos MAT-<CAT>-<NNN> y valida/normaliza entradas', () => {
+    expect(generateNextMaterialCode('Gasfitería', ['MAT-GAS-001', 'MAT-ELE-003'])).toBe(
+      'MAT-GAS-002',
+    );
+    expect(generateNextMaterialCode('', [])).toBe('MAT-GEN-001');
+
+    expect(
+      validateMaterialInput({
+        name: '  ',
+        unit: 'Unid',
+        unitPrice: 1000,
+        category: 'General',
+        supplier: '',
+        notes: '',
+      }),
+    ).toBe('El nombre del material es obligatorio.');
+
+    const normalized = normalizeMaterialFields({
+      name: ' Tubería cobre 1/2" ',
+      unit: '',
+      unitPrice: 6490.7,
+      category: '',
+      supplier: ' Nibsa ',
+      notes: ' Tira 3m ',
+    });
+    expect(normalized.name).toBe('Tubería cobre 1/2"');
+    expect(normalized.unit).toBe('Unid');
+    expect(normalized.unitPrice).toBe(6491);
+    expect(normalized.category).toBe('General');
+    expect(normalized.supplier).toBe('Nibsa');
+  });
+
+  it('filtra materiales sin tildes ni mayúsculas priorizando coincidencia por prefijo', () => {
+    const sample = [
+      {
+        id: 'm1',
+        code: 'MAT-ELE-001',
+        name: 'Tubo conduit PVC 20mm',
+        unit: 'Unid',
+        unitPrice: 1800,
+        category: 'Eléctrico',
+        supplier: 'Sodimac',
+        notes: '',
+        createdBy: 'u-admin',
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'm2',
+        code: 'MAT-GAS-001',
+        name: 'Tubería cobre tipo L',
+        unit: 'ml',
+        unitPrice: 6490,
+        category: 'Gasfitería',
+        supplier: 'Nibsa',
+        notes: '',
+        createdBy: 'u-admin',
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'm3',
+        code: 'MAT-ELE-002',
+        name: 'Cable EVA 2.5mm libre halógeno',
+        unit: 'ml',
+        unitPrice: 950,
+        category: 'Eléctrico',
+        supplier: 'Dartel',
+        notes: '',
+        createdBy: 'u-admin',
+        createdAt: '',
+        updatedAt: '',
+      },
+    ];
+
+    const byTuberia = searchMaterials(sample, 'tuberia');
+    expect(byTuberia.map((m) => m.id)).toEqual(['m2']);
+
+    const byElectrico = searchMaterials(sample, 'electrico');
+    expect(byElectrico.map((m) => m.id)).toEqual(['m3', 'm1']);
+  });
+
+  it('permite ver materiales a ambos roles, gestionarlos solo al Admin y preserva materialId en APU', () => {
+    expect(canViewMaterials(adminUser)).toBe(true);
+    expect(canViewMaterials(employeeA)).toBe(true);
+    expect(canManageMaterials(adminUser)).toBe(true);
+    expect(canManageMaterials(employeeA)).toBe(false);
+
+    const apuTotals = calculateApuTotals([
+      {
+        category: 'materiales',
+        description: 'Cable EVA 2.5mm',
+        unit: 'ml',
+        quantity: 10,
+        unitPrice: 950,
+        materialId: 'm3',
+      },
+    ]);
+    expect(apuTotals.resourcesWithSubtotal[0].materialId).toBe('m3');
   });
 });

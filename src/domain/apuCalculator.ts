@@ -80,6 +80,7 @@ export function calculateApuTotals(resources: ApuResourceInput[]): ApuTotalsResu
       quantity,
       unitPrice,
       subtotal,
+      materialId: res.materialId ?? null,
     };
   });
 

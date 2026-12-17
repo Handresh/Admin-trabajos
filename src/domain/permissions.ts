@@ -112,3 +112,11 @@ export function canViewApus(_user: Profile): boolean {
 export function canManageApus(user: Profile): boolean {
   return isAdmin(user);
 }
+
+export function canViewMaterials(_user: Profile): boolean {
+  return true;
+}
+
+export function canManageMaterials(user: Profile): boolean {
+  return isAdmin(user);
+}

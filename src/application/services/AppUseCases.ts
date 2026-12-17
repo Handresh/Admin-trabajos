@@ -11,6 +11,11 @@ import {
   validateClientInput,
 } from '@/domain/clientHelpers';
 import {
+  generateNextMaterialCode,
+  normalizeMaterialFields,
+  validateMaterialInput,
+} from '@/domain/materialHelpers';
+import {
   canConvertQuoteToProject,
   canCreateClient,
   canCreateDirectProject,
@@ -23,6 +28,7 @@ import {
   canEditProjectDetails,
   canEditQuote,
   canManageApus,
+  canManageMaterials,
   canManageTeam,
   canUpdateProjectWork,
   canViewProject,
@@ -39,6 +45,8 @@ import type {
   CompanySettings,
   ConvertQuoteToProjectInput,
   CreateProfileInput,
+  Material,
+  MaterialInput,
   Profile,
   Project,
   ProjectInput,
@@ -103,6 +111,7 @@ export class AppUseCases {
       quotes: visibleQuotes,
       projects: visibleProjects,
       apus: snapshot.apus,
+      materials: snapshot.materials,
     };
   }
 
@@ -858,5 +867,98 @@ export class AppUseCases {
       throw new Error('APU no encontrado.');
     }
     await this.repo.deleteApu(apuId, `APU ${existing.code} eliminado`);
+  }
+
+  async createMaterial(user: Profile, input: MaterialInput): Promise<Material> {
+    if (!canManageMaterials(user)) {
+      throw new Error('Solo el Administrador puede crear materiales.');
+    }
+    const validationError = validateMaterialInput(input);
+    if (validationError) {
+      throw new Error(validationError);
+    }
+
+    const clean = normalizeMaterialFields(input);
+    const snapshot = await this.repo.getSnapshot();
+    const code = generateNextMaterialCode(
+      clean.category,
+      snapshot.materials.map((m) => m.code),
+    );
+
+    const timestamp = nowIso();
+    const material: Material = {
+      id: createId(),
+      code,
+      name: clean.name,
+      unit: clean.unit,
+      unitPrice: clean.unitPrice,
+      category: clean.category,
+      supplier: clean.supplier,
+      notes: clean.notes,
+      createdBy: user.id,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+
+    return this.repo.saveMaterial(
+      material,
+      `Nuevo material guardado: ${material.code} — ${material.name}`,
+    );
+  }
+
+  async updateMaterial(
+    user: Profile,
+    materialId: string,
+    input: MaterialInput,
+  ): Promise<Material> {
+    if (!canManageMaterials(user)) {
+      throw new Error('Solo el Administrador puede editar materiales.');
+    }
+    const validationError = validateMaterialInput(input);
+    if (validationError) {
+      throw new Error(validationError);
+    }
+
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.materials.find((m) => m.id === materialId);
+    if (!existing) {
+      throw new Error('Material no encontrado.');
+    }
+
+    const clean = normalizeMaterialFields(input);
+    const nextPrefix = normalizeApuCategoryPrefix(clean.category);
+    const keepsSamePrefix = existing.code.toUpperCase().startsWith(`MAT-${nextPrefix}-`);
+    const code = keepsSamePrefix
+      ? existing.code
+      : generateNextMaterialCode(
+          clean.category,
+          snapshot.materials.filter((m) => m.id !== existing.id).map((m) => m.code),
+        );
+
+    const updated: Material = {
+      ...existing,
+      code,
+      name: clean.name,
+      unit: clean.unit,
+      unitPrice: clean.unitPrice,
+      category: clean.category,
+      supplier: clean.supplier,
+      notes: clean.notes,
+      updatedAt: nowIso(),
+    };
+
+    return this.repo.saveMaterial(updated, `Material actualizado: ${updated.code}`);
+  }
+
+  async deleteMaterial(user: Profile, materialId: string): Promise<void> {
+    if (!canManageMaterials(user)) {
+      throw new Error('Solo el Administrador puede eliminar materiales.');
+    }
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.materials.find((m) => m.id === materialId);
+    if (!existing) {
+      throw new Error('Material no encontrado.');
+    }
+    await this.repo.deleteMaterial(materialId, `Material ${existing.code} eliminado`);
   }
 }

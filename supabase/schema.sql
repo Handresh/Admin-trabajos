@@ -95,6 +95,20 @@ create table if not exists public.apus (
   updated_at timestamptz not null default now()
 );
 
+create table if not exists public.materials (
+  id uuid primary key default gen_random_uuid(),
+  code text not null unique,
+  name text not null,
+  unit text not null default 'Unid',
+  unit_price bigint not null default 0,
+  category text not null default 'General',
+  supplier text not null default '',
+  notes text not null default '',
+  created_by uuid not null references public.profiles (id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 create table if not exists public.apu_resources (
   id uuid primary key default gen_random_uuid(),
   apu_id uuid not null references public.apus (id) on delete cascade,
@@ -104,6 +118,7 @@ create table if not exists public.apu_resources (
   quantity numeric(12,3) not null default 1,
   unit_price bigint not null default 0,
   subtotal bigint not null default 0,
+  material_id uuid references public.materials (id) on delete set null,
   position integer not null default 0
 );
 
@@ -227,6 +242,10 @@ drop trigger if exists trg_apus_updated_at on public.apus;
 create trigger trg_apus_updated_at before update on public.apus
 for each row execute function public.set_updated_at();
 
+drop trigger if exists trg_materials_updated_at on public.materials;
+create trigger trg_materials_updated_at before update on public.materials
+for each row execute function public.set_updated_at();
+
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
@@ -267,6 +286,7 @@ alter table public.project_tasks enable row level security;
 alter table public.project_notes enable row level security;
 alter table public.apus enable row level security;
 alter table public.apu_resources enable row level security;
+alter table public.materials enable row level security;
 
 -- company_settings: todos leen (para PDF), solo admin edita
 create policy "company_read_all" on public.company_settings
@@ -391,6 +411,12 @@ create policy "apu_resources_read_all" on public.apu_resources
 create policy "apu_resources_admin_write" on public.apu_resources
   for all to authenticated using (public.is_admin()) with check (public.is_admin());
 
+-- materials: todos leen; solo admin crea, edita y elimina
+create policy "materials_read_all" on public.materials
+  for select to authenticated using (true);
+create policy "materials_admin_write" on public.materials
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
 -- -----------------------------------------------------------------------------
 -- 4. Publicación Realtime
 -- -----------------------------------------------------------------------------
@@ -405,7 +431,8 @@ alter publication supabase_realtime add table
   public.project_tasks,
   public.project_notes,
   public.apus,
-  public.apu_resources;
+  public.apu_resources,
+  public.materials;
 
 -- Empresa inicial por defecto (limpia para producción)
 insert into public.company_settings (company_name, default_tax_percent)

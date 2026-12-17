@@ -7,6 +7,7 @@ import type {
   ConvertQuoteToProjectInput,
   CreateProfileInput,
   DataMode,
+  MaterialInput,
   Profile,
   ProjectInput,
   ProjectStatus,
@@ -66,6 +67,9 @@ interface AppContextValue {
   createApu: (input: ApuInput) => Promise<void>;
   updateApu: (apuId: string, input: ApuInput) => Promise<void>;
   deleteApu: (apuId: string) => Promise<void>;
+  createMaterial: (input: MaterialInput) => Promise<void>;
+  updateMaterial: (materialId: string, input: MaterialInput) => Promise<void>;
+  deleteMaterial: (materialId: string) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -328,6 +332,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       runAction(async () => {
         await useCases.deleteApu(requireUser(), apuId);
       }, 'APU eliminado'),
+    createMaterial: (input) =>
+      runAction(async () => {
+        await useCases.createMaterial(requireUser(), input);
+      }, 'Material guardado'),
+    updateMaterial: (materialId, input) =>
+      runAction(async () => {
+        await useCases.updateMaterial(requireUser(), materialId, input);
+      }, 'Material actualizado'),
+    deleteMaterial: (materialId) =>
+      runAction(async () => {
+        await useCases.deleteMaterial(requireUser(), materialId);
+      }, 'Material eliminado'),
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

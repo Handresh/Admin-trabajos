@@ -4,6 +4,7 @@ import type {
   Client,
   CompanySettings,
   DataMode,
+  Material,
   Profile,
   Project,
   Quote,
@@ -32,6 +33,9 @@ export interface DataRepository {
 
   saveApu(apu: Apu, summary?: string): Promise<Apu>;
   deleteApu(apuId: string, summary?: string): Promise<void>;
+
+  saveMaterial(material: Material, summary?: string): Promise<Material>;
+  deleteMaterial(materialId: string, summary?: string): Promise<void>;
 
   createProfile?(profile: Profile, summary?: string): Promise<Profile>;
   updateProfile(profile: Profile, summary?: string): Promise<Profile>;

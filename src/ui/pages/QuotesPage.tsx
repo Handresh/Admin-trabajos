@@ -5,6 +5,7 @@ import {
   FileText,
   FolderPlus,
   Layers,
+  Package,
   Pencil,
   Plus,
   Search,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import { getClientDisplayName, getClientPrimaryAddress } from '@/domain/clientHelpers';
 import { DEFAULT_TAX_PERCENT, formatCLP, formatDateCL } from '@/domain/currency';
+import { searchMaterials } from '@/domain/materialHelpers';
 import {
   canApproveOrRejectQuote,
   canConvertQuoteToProject,
@@ -21,6 +23,7 @@ import {
   canDeleteQuote,
   canEditQuote,
   canManageApus,
+  canManageMaterials,
   canSubmitQuoteForReview,
   isAdmin,
 } from '@/domain/permissions';
@@ -29,6 +32,8 @@ import type {
   Apu,
   ApuInput,
   ConvertQuoteToProjectInput,
+  Material,
+  MaterialInput,
   ProjectPriority,
   Quote,
   QuoteItemInput,
@@ -39,12 +44,13 @@ import { useApp } from '@/state/AppContext';
 import { ApuEditorModal } from '@/ui/components/ApuEditorModal';
 import { ApuPickerModal } from '@/ui/components/ApuPickerModal';
 import { EmptyState } from '@/ui/components/EmptyState';
+import { MaterialEditorModal } from '@/ui/components/MaterialEditorModal';
 import { Modal } from '@/ui/components/Modal';
 import { QuotePreviewModal } from '@/ui/components/QuotePreviewModal';
 import { StatusBadge } from '@/ui/components/StatusBadge';
 
 type FilterStatus = 'all' | QuoteStatus;
-type SectionTab = 'quotes' | 'apus';
+type SectionTab = 'quotes' | 'apus' | 'materials';
 
 interface QuoteFormState {
   clientId: string;
@@ -70,6 +76,9 @@ export const QuotesPage: React.FC = () => {
     createApu,
     updateApu,
     deleteApu,
+    createMaterial,
+    updateMaterial,
+    deleteMaterial,
   } = useApp();
 
   const [sectionTab, setSectionTab] = useState<SectionTab>('quotes');
@@ -77,6 +86,9 @@ export const QuotesPage: React.FC = () => {
   const [apuEditorOpen, setApuEditorOpen] = useState(false);
   const [editingApu, setEditingApu] = useState<Apu | null>(null);
   const [apuPickerOpen, setApuPickerOpen] = useState(false);
+  const [materialSearch, setMaterialSearch] = useState('');
+  const [materialEditorOpen, setMaterialEditorOpen] = useState(false);
+  const [editingMaterial, setEditingMaterial] = useState<Material | null>(null);
 
   const [filter, setFilter] = useState<FilterStatus>('all');
   const [editorOpen, setEditorOpen] = useState(false);
@@ -125,10 +137,16 @@ export const QuotesPage: React.FC = () => {
     );
   }, [apuSearch, workspace]);
 
+  const filteredMaterials = useMemo(() => {
+    if (!workspace) return [];
+    return searchMaterials(workspace.materials, materialSearch);
+  }, [materialSearch, workspace]);
+
   if (!currentUser || !workspace) return null;
 
   const admin = isAdmin(currentUser);
   const manageApus = canManageApus(currentUser);
+  const manageMaterials = canManageMaterials(currentUser);
   const clientById = new Map(workspace.clients.map((c) => [c.id, c]));
   const profileById = new Map(workspace.profiles.map((p) => [p.id, p]));
 
@@ -286,6 +304,14 @@ export const QuotesPage: React.FC = () => {
     }
   };
 
+  const handleSaveMaterial = async (input: MaterialInput, existingId?: string) => {
+    if (existingId) {
+      await updateMaterial(existingId, input);
+    } else {
+      await createMaterial(input);
+    }
+  };
+
   const handleSave = async (submitForReview = false) => {
     setSaving(true);
     try {
@@ -421,6 +447,28 @@ export const QuotesPage: React.FC = () => {
               {workspace.apus.length}
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setSectionTab('materials')}
+            className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-xs font-semibold transition ${
+              sectionTab === 'materials'
+                ? 'bg-[#0D9488] text-white shadow-sm'
+                : 'bg-[#0D9488]/12 text-[#0F766E] hover:bg-[#0D9488]/20'
+            }`}
+          >
+            <Package className="h-3.5 w-3.5" />
+            <span>Materiales</span>
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                sectionTab === 'materials'
+                  ? 'bg-white/25 text-white'
+                  : 'bg-[#0D9488]/15 text-[#0F766E]'
+              }`}
+            >
+              {workspace.materials.length}
+            </span>
+          </button>
         </div>
 
         {sectionTab === 'quotes' && canCreateQuote(currentUser) && (
@@ -443,9 +491,150 @@ export const QuotesPage: React.FC = () => {
             <span>Nuevo APU</span>
           </button>
         )}
+
+        {sectionTab === 'materials' && manageMaterials && (
+          <button
+            type="button"
+            onClick={() => {
+              setEditingMaterial(null);
+              setMaterialEditorOpen(true);
+            }}
+            className="mac-btn-primary !bg-[#0D9488] hover:!bg-[#0F766E]"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Nuevo Material</span>
+          </button>
+        )}
       </div>
 
-      {sectionTab === 'apus' ? (
+      {sectionTab === 'materials' ? (
+        <div className="space-y-4">
+          <div className="relative max-w-md">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8E8E93]" />
+            <input
+              type="text"
+              className="mac-input pl-9"
+              placeholder="Buscar material por código, nombre, categoría o proveedor…"
+              value={materialSearch}
+              onChange={(e) => setMaterialSearch(e.target.value)}
+            />
+          </div>
+
+          {filteredMaterials.length === 0 ? (
+            <EmptyState
+              icon={<Package className="h-6 w-6" />}
+              title="No hay materiales guardados"
+              description={
+                manageMaterials
+                  ? 'Crea tu catálogo de materiales con su unidad y precio CLP para autocompletarlos al armar APUs.'
+                  : 'Cuando el Administrador agregue materiales aparecerán aquí para consultarlos y usarlos en tus APUs.'
+              }
+              action={
+                manageMaterials ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingMaterial(null);
+                      setMaterialEditorOpen(true);
+                    }}
+                    className="mac-btn-primary !bg-[#0D9488] hover:!bg-[#0F766E]"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Agregar primer material</span>
+                  </button>
+                ) : undefined
+              }
+            />
+          ) : (
+            <div className="mac-surface overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[740px] border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-black/[0.07] bg-[#FAFAFC] text-[11px] font-semibold uppercase tracking-wider text-[#6E6E73]">
+                      <th className="px-4 py-3">Código</th>
+                      <th className="px-4 py-3">Material / Categoría</th>
+                      <th className="px-4 py-3">Und.</th>
+                      <th className="px-4 py-3">Proveedor</th>
+                      <th className="px-4 py-3 text-right">Precio Unit. CLP</th>
+                      <th className="px-4 py-3 text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-black/[0.06]">
+                    {filteredMaterials.map((mat) => (
+                      <tr
+                        key={mat.id}
+                        onClick={() => {
+                          setEditingMaterial(mat);
+                          setMaterialEditorOpen(true);
+                        }}
+                        className="cursor-pointer transition hover:bg-[#0D9488]/[0.04]"
+                      >
+                        <td className="px-4 py-3.5 font-semibold text-[#0F766E]">
+                          {mat.code}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <p className="font-semibold text-[#1D1D1F]">{mat.name}</p>
+                          <p className="text-[11px] text-[#6E6E73]">
+                            {mat.category}
+                            {mat.notes ? ` • ${mat.notes}` : ''}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3.5 text-[#48484A]">{mat.unit}</td>
+                        <td className="px-4 py-3.5 text-[#48484A]">
+                          {mat.supplier || '—'}
+                        </td>
+                        <td className="px-4 py-3.5 text-right font-bold text-[#1D1D1F]">
+                          {formatCLP(mat.unitPrice)}
+                        </td>
+                        <td
+                          className="px-4 py-3.5 text-right"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingMaterial(mat);
+                                setMaterialEditorOpen(true);
+                              }}
+                              className="mac-btn-secondary !p-2"
+                              title={manageMaterials ? 'Editar material' : 'Ver detalle material'}
+                              aria-label={manageMaterials ? 'Editar material' : 'Ver detalle material'}
+                            >
+                              {manageMaterials ? (
+                                <Pencil className="h-3.5 w-3.5" />
+                              ) : (
+                                <Eye className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                            {manageMaterials && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (
+                                    window.confirm(`¿Eliminar el material ${mat.code} (${mat.name})?`)
+                                  ) {
+                                    void deleteMaterial(mat.id);
+                                  }
+                                }}
+                                className="mac-btn-secondary !p-2 text-[#FF3B30]"
+                                title="Eliminar material"
+                                aria-label="Eliminar material"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : sectionTab === 'apus' ? (
         <div className="space-y-4">
           <div className="relative max-w-md">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8E8E93]" />
@@ -1274,11 +1463,24 @@ export const QuotesPage: React.FC = () => {
         open={apuEditorOpen}
         apu={editingApu}
         existingApus={workspace.apus}
+        materials={workspace.materials}
         readOnly={!manageApus}
         onClose={() => setApuEditorOpen(false)}
         onSave={handleSaveApu}
         onDelete={async (apu) => {
           await deleteApu(apu.id);
+        }}
+      />
+
+      <MaterialEditorModal
+        open={materialEditorOpen}
+        material={editingMaterial}
+        existingMaterials={workspace.materials}
+        readOnly={!manageMaterials}
+        onClose={() => setMaterialEditorOpen(false)}
+        onSave={handleSaveMaterial}
+        onDelete={async (mat) => {
+          await deleteMaterial(mat.id);
         }}
       />
 

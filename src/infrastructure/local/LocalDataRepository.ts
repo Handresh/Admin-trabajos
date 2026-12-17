@@ -5,6 +5,7 @@ import type {
   Apu,
   Client,
   CompanySettings,
+  Material,
   Profile,
   Project,
   Quote,
@@ -83,6 +84,11 @@ export class LocalDataRepository implements DataRepository {
           ? parsed.apus
           : this.environment === 'demo'
             ? createSeedSnapshot().apus
+            : [],
+        materials: Array.isArray(parsed.materials)
+          ? parsed.materials
+          : this.environment === 'demo'
+            ? createSeedSnapshot().materials
             : [],
       };
     } catch {
@@ -232,6 +238,24 @@ export class LocalDataRepository implements DataRepository {
     const snapshot = this.readSnapshot();
     const apus = (snapshot.apus ?? []).filter((a) => a.id !== apuId);
     this.writeSnapshot({ ...snapshot, apus }, summary);
+  }
+
+  async saveMaterial(material: Material, summary = 'Material guardado'): Promise<Material> {
+    const snapshot = this.readSnapshot();
+    const currentMaterials = snapshot.materials ?? [];
+    const idx = currentMaterials.findIndex((m) => m.id === material.id);
+    const materials =
+      idx >= 0
+        ? currentMaterials.map((m) => (m.id === material.id ? material : m))
+        : [material, ...currentMaterials];
+    this.writeSnapshot({ ...snapshot, materials }, summary);
+    return material;
+  }
+
+  async deleteMaterial(materialId: string, summary = 'Material eliminado'): Promise<void> {
+    const snapshot = this.readSnapshot();
+    const materials = (snapshot.materials ?? []).filter((m) => m.id !== materialId);
+    this.writeSnapshot({ ...snapshot, materials }, summary);
   }
 
   async createProfile(profile: Profile, summary = 'Nuevo usuario agregado'): Promise<Profile> {

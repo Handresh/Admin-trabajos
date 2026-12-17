@@ -93,6 +93,7 @@ export interface ApuResource {
   quantity: number;
   unitPrice: number;
   subtotal: number;
+  materialId?: string | null;
 }
 
 export interface ApuResourceInput {
@@ -102,6 +103,30 @@ export interface ApuResourceInput {
   unit: string;
   quantity: number;
   unitPrice: number;
+  materialId?: string | null;
+}
+
+export interface Material {
+  id: string;
+  code: string;
+  name: string;
+  unit: string;
+  unitPrice: number;
+  category: string;
+  supplier: string;
+  notes: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MaterialInput {
+  name: string;
+  unit: string;
+  unitPrice: number;
+  category: string;
+  supplier: string;
+  notes: string;
 }
 
 export interface Apu {
@@ -202,6 +227,7 @@ export interface WorkspaceSnapshot {
   quotes: Quote[];
   projects: Project[];
   apus: Apu[];
+  materials: Material[];
 }
 
 export interface RealtimeNotification {

@@ -10,13 +10,15 @@ import {
   normalizeApuCategoryPrefix,
 } from '@/domain/apuCalculator';
 import { formatCLP } from '@/domain/currency';
-import type { Apu, ApuInput, ApuResourceCategory, ApuResourceInput } from '@/domain/types';
+import type { Apu, ApuInput, ApuResourceCategory, ApuResourceInput, Material } from '@/domain/types';
+import { MaterialAutocompleteInput } from './MaterialAutocompleteInput';
 import { Modal } from './Modal';
 
 interface ApuEditorModalProps {
   open: boolean;
   apu: Apu | null;
   existingApus: Apu[];
+  materials: Material[];
   readOnly: boolean;
   onClose: () => void;
   onSave: (input: ApuInput, existingId?: string) => Promise<void>;
@@ -35,6 +37,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
   open,
   apu,
   existingApus,
+  materials,
   readOnly,
   onClose,
   onSave,
@@ -63,6 +66,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
               unit: r.unit,
               quantity: r.quantity,
               unitPrice: r.unitPrice,
+              materialId: r.materialId ?? null,
             }))
           : [createEmptyResource()],
       );
@@ -302,11 +306,13 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                       disabled={readOnly}
                       className="mac-input !py-1.5 text-xs"
                       value={res.category}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const nextCategory = e.target.value as ApuResourceCategory;
                         updateResource(idx, {
-                          category: e.target.value as ApuResourceCategory,
-                        })
-                      }
+                          category: nextCategory,
+                          materialId: nextCategory === 'materiales' ? res.materialId : null,
+                        });
+                      }}
                     >
                       {APU_RESOURCE_CATEGORY_ORDER.map((cat) => (
                         <option key={cat} value={cat}>
@@ -316,13 +322,37 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                     </select>
                   </div>
                   <div className="col-span-12 sm:col-span-3">
-                    <input
-                      disabled={readOnly}
-                      className="mac-input !py-1.5 text-xs"
-                      placeholder="Material, mano de obra o equipo"
-                      value={res.description}
-                      onChange={(e) => updateResource(idx, { description: e.target.value })}
-                    />
+                    {res.category === 'materiales' && !readOnly ? (
+                      <MaterialAutocompleteInput
+                        value={res.description}
+                        materials={materials}
+                        linkedMaterialId={res.materialId}
+                        disabled={readOnly}
+                        placeholder="Buscar material guardado o escribir…"
+                        onChange={(nextDescription) =>
+                          updateResource(idx, {
+                            description: nextDescription,
+                            materialId: null,
+                          })
+                        }
+                        onSelectMaterial={(mat) =>
+                          updateResource(idx, {
+                            description: mat.name,
+                            unit: mat.unit,
+                            unitPrice: mat.unitPrice,
+                            materialId: mat.id,
+                          })
+                        }
+                      />
+                    ) : (
+                      <input
+                        disabled={readOnly}
+                        className="mac-input !py-1.5 text-xs"
+                        placeholder="Material, mano de obra o equipo"
+                        value={res.description}
+                        onChange={(e) => updateResource(idx, { description: e.target.value })}
+                      />
+                    )}
                   </div>
                   <div className="col-span-3 sm:col-span-2">
                     <select
