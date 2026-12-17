@@ -15,7 +15,7 @@ export const APU_RESOURCE_CATEGORY_ORDER: ApuResourceCategory[] = [
   'otros',
 ];
 
-export const APU_COMMON_UNITS = ['UN', 'ml', 'm²', 'm³', 'Kg', 'Lt', 'GL', 'hr', 'día'] as const;
+export const APU_COMMON_UNITS = ['Unid', 'ml', 'm²', 'm³', 'Kg', 'Lt', 'GL', 'hr', 'día'] as const;
 
 export const APU_COMMON_CATEGORIES = [
   'General',
@@ -76,7 +76,7 @@ export function calculateApuTotals(resources: ApuResourceInput[]): ApuTotalsResu
       id: res.id || `res-${index + 1}`,
       category: res.category,
       description: res.description.trim(),
-      unit: res.unit.trim() || 'UN',
+      unit: res.unit.trim() || 'Unid',
       quantity,
       unitPrice,
       subtotal,

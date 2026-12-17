@@ -264,9 +264,10 @@ describe('APUs (Análisis de Precios Unitarios)', () => {
     const nextGas = generateNextApuCode('Gasfitería', ['APU-GAS-001', 'APU-ELE-004']);
     expect(nextGas).toBe('APU-GAS-002');
 
-    for (const unit of ['ml', 'm²', 'm³', 'Kg', 'Lt', 'GL']) {
+    for (const unit of ['Unid', 'ml', 'm²', 'm³', 'Kg', 'Lt', 'GL']) {
       expect(APU_COMMON_UNITS).toContain(unit);
     }
+    expect(APU_COMMON_UNITS).not.toContain('UN');
   });
 });
 

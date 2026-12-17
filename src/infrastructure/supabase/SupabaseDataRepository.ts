@@ -122,7 +122,7 @@ export class SupabaseDataRepository implements DataRepository {
         id: row.id,
         category: (row.category as ApuResourceCategory) ?? 'otros',
         description: row.description,
-        unit: row.unit ?? 'UN',
+        unit: row.unit ?? 'Unid',
         quantity: Number(row.quantity),
         unitPrice: Number(row.unit_price),
         subtotal: Number(row.subtotal),

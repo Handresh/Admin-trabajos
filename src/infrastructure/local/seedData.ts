@@ -410,7 +410,7 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
     apus: (() => {
       const a1 = calculateApuTotals([
         { category: 'materiales', description: 'Cable libre de halógeno EVA 2.5mm', unit: 'ml', quantity: 10, unitPrice: 950 },
-        { category: 'materiales', description: 'Tubo conduit PVC 20mm + caja embutida', unit: 'UN', quantity: 1, unitPrice: 4800 },
+        { category: 'materiales', description: 'Tubo conduit PVC 20mm + caja embutida', unit: 'Unid', quantity: 1, unitPrice: 4800 },
         { category: 'mano_obra', description: 'Instalador eléctrico certificado', unit: 'hr', quantity: 1.5, unitPrice: 12000 },
         { category: 'equipos', description: 'Herramientas menores y multímetro', unit: 'hr', quantity: 1, unitPrice: 2500 },
       ]);
@@ -421,8 +421,8 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
         { category: 'otros', description: 'Traslado técnico en Santiago', unit: 'gl', quantity: 1, unitPrice: 5500 },
       ]);
       const a3 = calculateApuTotals([
-        { category: 'materiales', description: 'Campana LED industrial 150W IP65', unit: 'UN', quantity: 1, unitPrice: 32000 },
-        { category: 'materiales', description: 'Cadena galvanizada y conector hermético', unit: 'UN', quantity: 1, unitPrice: 4200 },
+        { category: 'materiales', description: 'Campana LED industrial 150W IP65', unit: 'Unid', quantity: 1, unitPrice: 32000 },
+        { category: 'materiales', description: 'Cadena galvanizada y conector hermético', unit: 'Unid', quantity: 1, unitPrice: 4200 },
         { category: 'mano_obra', description: 'Maestro eléctrico + ayudante en altura', unit: 'hr', quantity: 0.75, unitPrice: 15000 },
         { category: 'equipos', description: 'Andamio / escala telescópica', unit: 'hr', quantity: 0.5, unitPrice: 3000 },
       ]);
@@ -432,7 +432,7 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
           id: 'apu-1',
           code: 'APU-ELE-001',
           name: 'Instalación punto eléctrico embutido 10A',
-          unit: 'UN',
+          unit: 'Unid',
           category: 'Eléctrico',
           description: 'Incluye canalización, cableado EVA 2.5mm y módulo enchufe armado.',
           resources: a1.resourcesWithSubtotal,
@@ -449,7 +449,7 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
           id: 'apu-2',
           code: 'APU-CLI-001',
           name: 'Mantención preventiva equipo split hasta 24.000 BTU',
-          unit: 'UN',
+          unit: 'Unid',
           category: 'Climatización',
           description: 'Limpieza de unidad interior/exterior, drenaje y control de presiones.',
           resources: a2.resourcesWithSubtotal,
@@ -466,7 +466,7 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
           id: 'apu-3',
           code: 'APU-ILU-001',
           name: 'Suministro e instalación luminaria LED industrial 150W',
-          unit: 'UN',
+          unit: 'Unid',
           category: 'Iluminación',
           description: 'Montaje en galpón hasta 6 metros de altura con pruebas de encendido.',
           resources: a3.resourcesWithSubtotal,

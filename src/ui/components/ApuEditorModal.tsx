@@ -26,7 +26,7 @@ interface ApuEditorModalProps {
 const createEmptyResource = (): ApuResourceInput => ({
   category: 'materiales',
   description: '',
-  unit: 'UN',
+  unit: 'Unid',
   quantity: 1,
   unitPrice: 0,
 });
@@ -41,7 +41,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
   onDelete,
 }) => {
   const [name, setName] = useState('');
-  const [unit, setUnit] = useState('UN');
+  const [unit, setUnit] = useState('Unid');
   const [category, setCategory] = useState('General');
   const [description, setDescription] = useState('');
   const [resources, setResources] = useState<ApuResourceInput[]>([createEmptyResource()]);
@@ -68,7 +68,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
       );
     } else {
       setName('');
-      setUnit('UN');
+      setUnit('Unid');
       setCategory('General');
       setDescription('');
       setResources([createEmptyResource()]);
@@ -276,16 +276,10 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
             )}
           </div>
 
-          <datalist id="apu-common-units">
-            {APU_COMMON_UNITS.map((u) => (
-              <option key={u} value={u} />
-            ))}
-          </datalist>
-
           <div className="hidden grid-cols-12 gap-2 px-2 pb-1.5 text-[11px] font-semibold text-[#6E6E73] sm:grid">
             <div className="col-span-2">Categoría</div>
-            <div className="col-span-4">Descripción del recurso</div>
-            <div className="col-span-1 text-center">Und.</div>
+            <div className="col-span-3">Descripción del recurso</div>
+            <div className="col-span-2 text-center">Und.</div>
             <div className="col-span-1 text-right">Rend.</div>
             <div className="col-span-2 text-right">Precio Unit.</div>
             <div className="col-span-2 text-right">Subtotal</div>
@@ -294,6 +288,10 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
           <div className="space-y-2">
             {resources.map((res, idx) => {
               const rowSubtotal = liveTotals.resourcesWithSubtotal[idx]?.subtotal ?? 0;
+              const resourceUnitOptions: string[] = [...APU_COMMON_UNITS];
+              if (res.unit && !resourceUnitOptions.includes(res.unit)) {
+                resourceUnitOptions.unshift(res.unit);
+              }
               return (
                 <div
                   key={idx}
@@ -317,7 +315,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                       ))}
                     </select>
                   </div>
-                  <div className="col-span-12 sm:col-span-4">
+                  <div className="col-span-12 sm:col-span-3">
                     <input
                       disabled={readOnly}
                       className="mac-input !py-1.5 text-xs"
@@ -326,15 +324,19 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                       onChange={(e) => updateResource(idx, { description: e.target.value })}
                     />
                   </div>
-                  <div className="col-span-3 sm:col-span-1">
-                    <input
+                  <div className="col-span-3 sm:col-span-2">
+                    <select
                       disabled={readOnly}
-                      list="apu-common-units"
-                      className="mac-input !py-1.5 text-center text-xs"
-                      placeholder="UN"
+                      className="mac-input !py-1.5 text-xs"
                       value={res.unit}
                       onChange={(e) => updateResource(idx, { unit: e.target.value })}
-                    />
+                    >
+                      {resourceUnitOptions.map((u) => (
+                        <option key={u} value={u}>
+                          {u}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div className="col-span-3 sm:col-span-1">
                     <input
