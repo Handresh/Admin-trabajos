@@ -41,7 +41,6 @@ import { ApuPickerModal } from '@/ui/components/ApuPickerModal';
 import { EmptyState } from '@/ui/components/EmptyState';
 import { Modal } from '@/ui/components/Modal';
 import { QuotePreviewModal } from '@/ui/components/QuotePreviewModal';
-import { SegmentedControl } from '@/ui/components/SegmentedControl';
 import { StatusBadge } from '@/ui/components/StatusBadge';
 
 type FilterStatus = 'all' | QuoteStatus;
@@ -368,16 +367,61 @@ export const QuotesPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Conmutador superior Presupuestos / Biblioteca de APUs */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.06] pb-3">
-        <SegmentedControl
-          value={sectionTab}
-          onChange={setSectionTab}
-          options={[
-            { value: 'quotes', label: 'Presupuestos', count: workspace.quotes.length },
-            { value: 'apus', label: 'APUs', count: workspace.apus.length },
-          ]}
-        />
+      {/* Barra unificada: Estados de presupuestos + APUs al final a la derecha */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="inline-flex flex-wrap items-center gap-0.5 rounded-[11px] bg-black/[0.055] p-1">
+          {filterOptions.map((option) => {
+            const active = sectionTab === 'quotes' && filter === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => {
+                  setSectionTab('quotes');
+                  setFilter(option.value);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-xs font-medium transition ${
+                  active
+                    ? 'bg-white text-[#1D1D1F] shadow-sm'
+                    : 'text-[#6E6E73] hover:text-[#1D1D1F]'
+                }`}
+              >
+                <span>{option.label}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                    active ? 'bg-[#007AFF]/10 text-[#007AFF]' : 'bg-black/5 text-[#6E6E73]'
+                  }`}
+                >
+                  {option.count}
+                </span>
+              </button>
+            );
+          })}
+
+          <span className="mx-1 hidden h-4 w-px bg-black/10 sm:inline-block" />
+
+          <button
+            type="button"
+            onClick={() => setSectionTab('apus')}
+            className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-xs font-semibold transition ${
+              sectionTab === 'apus'
+                ? 'bg-[#5856D6] text-white shadow-sm'
+                : 'bg-[#5856D6]/12 text-[#4B49C8] hover:bg-[#5856D6]/20'
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5" />
+            <span>APUs</span>
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                sectionTab === 'apus'
+                  ? 'bg-white/25 text-white'
+                  : 'bg-[#5856D6]/15 text-[#4B49C8]'
+              }`}
+            >
+              {workspace.apus.length}
+            </span>
+          </button>
+        </div>
 
         {sectionTab === 'quotes' && canCreateQuote(currentUser) && (
           <button type="button" onClick={openCreate} className="mac-btn-primary">
@@ -393,7 +437,7 @@ export const QuotesPage: React.FC = () => {
               setEditingApu(null);
               setApuEditorOpen(true);
             }}
-            className="mac-btn-primary"
+            className="mac-btn-primary !bg-[#5856D6] hover:!bg-[#4745B8]"
           >
             <Plus className="h-4 w-4" />
             <span>Nuevo APU</span>
@@ -464,7 +508,7 @@ export const QuotesPage: React.FC = () => {
                         }}
                         className="cursor-pointer transition hover:bg-[#007AFF]/[0.03]"
                       >
-                        <td className="px-4 py-3.5 font-semibold text-[#007AFF]">
+                        <td className="px-4 py-3.5 font-semibold text-[#5856D6]">
                           {apu.code}
                         </td>
                         <td className="px-4 py-3.5">
@@ -531,13 +575,7 @@ export const QuotesPage: React.FC = () => {
             </div>
           )}
         </div>
-      ) : (
-        <>
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <SegmentedControl options={filterOptions} value={filter} onChange={setFilter} />
-          </div>
-
-      {filteredQuotes.length === 0 ? (
+      ) : filteredQuotes.length === 0 ? (
         <EmptyState
           icon={<FileText className="h-6 w-6" />}
           title="No hay presupuestos en esta vista"
@@ -1249,8 +1287,6 @@ export const QuotesPage: React.FC = () => {
         onRemoveApu={handleRemoveApuFromQuote}
         onClose={() => setApuPickerOpen(false)}
       />
-        </>
-      )}
     </div>
   );
 };
