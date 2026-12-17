@@ -31,6 +31,7 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
     ],
     0,
     19,
+    15,
   );
 
   const q3Totals = calculateQuoteTotals(
@@ -179,6 +180,8 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
         currency: 'CLP',
         items: q1Totals.itemsWithSubtotal,
         subtotal: q1Totals.subtotal,
+        profitMarginPercent: q1Totals.profitMarginPercent,
+        profitAmount: q1Totals.profitAmount,
         discountPercent: q1Totals.discountPercent,
         discountAmount: q1Totals.discountAmount,
         netTotal: q1Totals.netTotal,
@@ -203,6 +206,8 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
         currency: 'CLP',
         items: q2Totals.itemsWithSubtotal,
         subtotal: q2Totals.subtotal,
+        profitMarginPercent: q2Totals.profitMarginPercent,
+        profitAmount: q2Totals.profitAmount,
         discountPercent: q2Totals.discountPercent,
         discountAmount: q2Totals.discountAmount,
         netTotal: q2Totals.netTotal,
@@ -227,6 +232,8 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
         currency: 'CLP',
         items: q3Totals.itemsWithSubtotal,
         subtotal: q3Totals.subtotal,
+        profitMarginPercent: q3Totals.profitMarginPercent,
+        profitAmount: q3Totals.profitAmount,
         discountPercent: q3Totals.discountPercent,
         discountAmount: q3Totals.discountAmount,
         netTotal: q3Totals.netTotal,
@@ -251,6 +258,8 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
         currency: 'CLP',
         items: q4Totals.itemsWithSubtotal,
         subtotal: q4Totals.subtotal,
+        profitMarginPercent: q4Totals.profitMarginPercent,
+        profitAmount: q4Totals.profitAmount,
         discountPercent: q4Totals.discountPercent,
         discountAmount: q4Totals.discountAmount,
         netTotal: q4Totals.netTotal,

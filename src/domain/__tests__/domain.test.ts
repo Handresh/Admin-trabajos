@@ -9,7 +9,11 @@ import {
   canViewProjectBudget,
   canViewQuote,
 } from '../permissions';
-import { calculateProjectProgress, calculateQuoteTotals } from '../quoteCalculator';
+import {
+  calculateProjectProgress,
+  calculateQuoteTotals,
+  getClientFacingQuoteItems,
+} from '../quoteCalculator';
 import type { Profile, Project, Quote } from '../types';
 import { canTransitionQuoteStatus, getAllowedQuoteTransitions } from '../workflows';
 import { createCleanProductionSnapshot } from '../../infrastructure/local/cleanData';
@@ -62,6 +66,8 @@ function makeQuote(overrides: Partial<Quote> = {}): Quote {
     currency: 'CLP',
     items: [],
     subtotal: 100000,
+    profitMarginPercent: 0,
+    profitAmount: 0,
     discountPercent: 0,
     discountAmount: 0,
     netTotal: 100000,
@@ -123,6 +129,33 @@ describe('Moneda CLP y cálculos de presupuesto', () => {
     expect(result.taxPercent).toBe(19);
     expect(result.taxAmount).toBe(136800);
     expect(result.total).toBe(856800);
+  });
+
+  it('integra utilidades (%) en los ítems del PDF para que cuadre al peso con la app', () => {
+    const result = calculateQuoteTotals(
+      [
+        { description: 'Servicio A', quantity: 2, unitPrice: 100000 },
+        { description: 'Material B', quantity: 3, unitPrice: 50000 },
+      ],
+      10,
+      19,
+      20,
+    );
+
+    expect(result.subtotal).toBe(350000);
+    expect(result.profitMarginPercent).toBe(20);
+    expect(result.profitAmount).toBe(70000);
+    expect(result.subtotalWithProfit).toBe(420000);
+    expect(result.discountAmount).toBe(42000);
+    expect(result.netTotal).toBe(378000);
+    expect(result.taxAmount).toBe(71820);
+    expect(result.total).toBe(449820);
+
+    const pdfItems = getClientFacingQuoteItems(result.itemsWithSubtotal, 20);
+    const pdfSubtotal = pdfItems.reduce((acc, item) => acc + item.subtotal, 0);
+    expect(pdfItems[0].unitPrice).toBe(120000);
+    expect(pdfItems[1].unitPrice).toBe(60000);
+    expect(pdfSubtotal).toBe(result.subtotal + result.profitAmount);
   });
 
   it('calcula el progreso de un proyecto según tareas completadas', () => {

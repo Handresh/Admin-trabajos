@@ -62,6 +62,8 @@ create table if not exists public.quotes (
   valid_until date,
   currency text not null default 'CLP',
   subtotal bigint not null default 0,
+  profit_margin_percent numeric(6,2) not null default 0,
+  profit_amount bigint not null default 0,
   discount_percent numeric(5,2) not null default 0,
   discount_amount bigint not null default 0,
   net_total bigint not null default 0,

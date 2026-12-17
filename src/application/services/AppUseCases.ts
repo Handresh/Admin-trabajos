@@ -177,8 +177,14 @@ export class AppUseCases {
     const taxPercent = isAdmin(user)
       ? input.taxPercent ?? snapshot.company.defaultTaxPercent ?? DEFAULT_TAX_PERCENT
       : snapshot.company.defaultTaxPercent ?? DEFAULT_TAX_PERCENT;
+    const profitMarginPercent = isAdmin(user) ? (input.profitMarginPercent ?? 0) : 0;
 
-    const totals = calculateQuoteTotals(input.items, input.discountPercent, taxPercent);
+    const totals = calculateQuoteTotals(
+      input.items,
+      input.discountPercent,
+      taxPercent,
+      profitMarginPercent,
+    );
     if (totals.itemsWithSubtotal.length === 0) {
       throw new Error('Agrega al menos un ítem al presupuesto.');
     }
@@ -201,6 +207,8 @@ export class AppUseCases {
       currency: 'CLP',
       items: totals.itemsWithSubtotal.map((item) => ({ ...item, id: createId() })),
       subtotal: totals.subtotal,
+      profitMarginPercent: totals.profitMarginPercent,
+      profitAmount: totals.profitAmount,
       discountPercent: totals.discountPercent,
       discountAmount: totals.discountAmount,
       netTotal: totals.netTotal,
@@ -239,8 +247,16 @@ export class AppUseCases {
     const taxPercent = isAdmin(user)
       ? input.taxPercent ?? existing.taxPercent
       : existing.taxPercent;
+    const profitMarginPercent = isAdmin(user)
+      ? input.profitMarginPercent ?? existing.profitMarginPercent ?? 0
+      : existing.profitMarginPercent ?? 0;
 
-    const totals = calculateQuoteTotals(input.items, input.discountPercent, taxPercent);
+    const totals = calculateQuoteTotals(
+      input.items,
+      input.discountPercent,
+      taxPercent,
+      profitMarginPercent,
+    );
     if (totals.itemsWithSubtotal.length === 0) {
       throw new Error('El presupuesto debe tener al menos un ítem.');
     }
@@ -256,6 +272,8 @@ export class AppUseCases {
         id: item.id.startsWith('item-') ? createId() : item.id,
       })),
       subtotal: totals.subtotal,
+      profitMarginPercent: totals.profitMarginPercent,
+      profitAmount: totals.profitAmount,
       discountPercent: totals.discountPercent,
       discountAmount: totals.discountAmount,
       netTotal: totals.netTotal,

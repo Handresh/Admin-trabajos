@@ -73,6 +73,11 @@ export class LocalDataRepository implements DataRepository {
       return {
         ...parsed,
         clients: (parsed.clients ?? []).map((c) => migrateLegacyClient(c)),
+        quotes: (parsed.quotes ?? []).map((q) => ({
+          ...q,
+          profitMarginPercent: q.profitMarginPercent ?? 0,
+          profitAmount: q.profitAmount ?? 0,
+        })),
       };
     } catch {
       const initial = this.createInitialSnapshot();

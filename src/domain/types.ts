@@ -91,6 +91,8 @@ export interface Quote {
   currency: 'CLP';
   items: QuoteItem[];
   subtotal: number;
+  profitMarginPercent: number;
+  profitAmount: number;
   discountPercent: number;
   discountAmount: number;
   netTotal: number;
@@ -186,6 +188,7 @@ export interface QuoteInput {
   description: string;
   validUntil: string | null;
   items: QuoteItemInput[];
+  profitMarginPercent?: number;
   discountPercent: number;
   taxPercent?: number;
   notes: string;

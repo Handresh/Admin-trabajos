@@ -2,6 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { getClientDisplayName } from '@/domain/clientHelpers';
 import { formatCLP, formatDateCL } from '@/domain/currency';
+import { getClientFacingQuoteItems } from '@/domain/quoteCalculator';
 import type { Client, CompanySettings, Quote } from '@/domain/types';
 import { QUOTE_STATUS_META } from '@/domain/workflows';
 
@@ -165,12 +166,15 @@ export function downloadQuotePdf(
     currentY += 6;
   }
 
-  // Tabla de ítems
+  // Tabla de ítems (el porcentaje de utilidades se integra en cada ítem sin mostrarse al cliente)
+  const displayItems = getClientFacingQuoteItems(quote.items, quote.profitMarginPercent ?? 0);
+  const displaySubtotal = displayItems.reduce((acc, item) => acc + item.subtotal, 0);
+
   autoTable(doc, {
     startY: currentY,
     margin: { left: margin, right: margin },
     head: [['#', 'Descripción', 'Cant.', 'Precio Unit. (CLP)', 'Subtotal (CLP)']],
-    body: quote.items.map((item, idx) => [
+    body: displayItems.map((item, idx) => [
       String(idx + 1),
       item.description,
       String(item.quantity),
@@ -223,7 +227,7 @@ export function downloadQuotePdf(
   doc.setFontSize(9.5);
   doc.setTextColor(80, 80, 85);
   doc.text('Subtotal:', labelX, rowY);
-  doc.text(formatCLP(quote.subtotal), valueX, rowY, { align: 'right' });
+  doc.text(formatCLP(displaySubtotal), valueX, rowY, { align: 'right' });
 
   if (quote.discountPercent > 0) {
     rowY += 5.5;

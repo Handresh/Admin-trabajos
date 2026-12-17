@@ -43,6 +43,7 @@ interface QuoteFormState {
   title: string;
   description: string;
   validUntil: string;
+  profitMarginPercent: number;
   discountPercent: number;
   taxPercent: number;
   notes: string;
@@ -82,6 +83,7 @@ export const QuotesPage: React.FC = () => {
     title: '',
     description: '',
     validUntil: '',
+    profitMarginPercent: 0,
     discountPercent: 0,
     taxPercent: DEFAULT_TAX_PERCENT,
     notes: '',
@@ -100,7 +102,12 @@ export const QuotesPage: React.FC = () => {
   const clientById = new Map(workspace.clients.map((c) => [c.id, c]));
   const profileById = new Map(workspace.profiles.map((p) => [p.id, p]));
 
-  const liveTotals = calculateQuoteTotals(form.items, form.discountPercent, form.taxPercent);
+  const liveTotals = calculateQuoteTotals(
+    form.items,
+    form.discountPercent,
+    form.taxPercent,
+    form.profitMarginPercent,
+  );
   const isFormReadOnly = editingQuote ? !canEditQuote(currentUser, editingQuote) : false;
 
   const openCreate = () => {
@@ -112,6 +119,7 @@ export const QuotesPage: React.FC = () => {
       title: '',
       description: '',
       validUntil: defaultValid.toISOString().slice(0, 10),
+      profitMarginPercent: 0,
       discountPercent: 0,
       taxPercent: workspace.company.defaultTaxPercent ?? DEFAULT_TAX_PERCENT,
       notes: workspace.company.defaultQuoteNotes,
@@ -127,6 +135,7 @@ export const QuotesPage: React.FC = () => {
       title: quote.title,
       description: quote.description,
       validUntil: quote.validUntil ?? '',
+      profitMarginPercent: quote.profitMarginPercent ?? 0,
       discountPercent: quote.discountPercent,
       taxPercent: quote.taxPercent,
       notes: quote.notes,
@@ -191,6 +200,7 @@ export const QuotesPage: React.FC = () => {
         description: form.description,
         validUntil: form.validUntil || null,
         items: form.items.filter((i) => i.description.trim().length > 0),
+        profitMarginPercent: form.profitMarginPercent,
         discountPercent: form.discountPercent,
         taxPercent: form.taxPercent,
         notes: form.notes,
@@ -670,7 +680,26 @@ export const QuotesPage: React.FC = () => {
           {/* Totales y notas */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
             <div className="space-y-3 sm:col-span-7">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                    Utilidades (%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.5"
+                    disabled={isFormReadOnly || !admin}
+                    className="mac-input"
+                    value={form.profitMarginPercent}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        profitMarginPercent: Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                  />
+                </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-[#48484A]">
                     Descuento (%)
@@ -725,6 +754,12 @@ export const QuotesPage: React.FC = () => {
                   <span>Subtotal</span>
                   <span>{formatCLP(liveTotals.subtotal)}</span>
                 </div>
+                {(admin || liveTotals.profitMarginPercent > 0) && (
+                  <div className="flex justify-between text-[#1E7E34]">
+                    <span>Utilidades ({liveTotals.profitMarginPercent}%)</span>
+                    <span>+{formatCLP(liveTotals.profitAmount)}</span>
+                  </div>
+                )}
                 {liveTotals.discountPercent > 0 && (
                   <div className="flex justify-between text-[#C92A22]">
                     <span>Descuento ({liveTotals.discountPercent}%)</span>
