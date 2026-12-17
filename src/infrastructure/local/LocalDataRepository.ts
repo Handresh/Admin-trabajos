@@ -79,7 +79,11 @@ export class LocalDataRepository implements DataRepository {
           profitMarginPercent: q.profitMarginPercent ?? 0,
           profitAmount: q.profitAmount ?? 0,
         })),
-        apus: parsed.apus ?? [],
+        apus: Array.isArray(parsed.apus)
+          ? parsed.apus
+          : this.environment === 'demo'
+            ? createSeedSnapshot().apus
+            : [],
       };
     } catch {
       const initial = this.createInitialSnapshot();
