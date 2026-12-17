@@ -648,7 +648,7 @@ export const ClientsPage: React.FC = () => {
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label className="mb-1 block text-xs font-medium text-[#48484A]">
-                        Nombre de contacto
+                        Nombre
                       </label>
                       <input
                         className="mac-input"
@@ -659,7 +659,7 @@ export const ClientsPage: React.FC = () => {
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-medium text-[#48484A]">
-                        RUT del contacto
+                        RUT
                       </label>
                       <input
                         className="mac-input"
@@ -670,7 +670,7 @@ export const ClientsPage: React.FC = () => {
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-medium text-[#48484A]">
-                        Correo del contacto
+                        Correo
                       </label>
                       <input
                         type="email"
@@ -682,7 +682,7 @@ export const ClientsPage: React.FC = () => {
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-medium text-[#48484A]">
-                        Teléfono del contacto
+                        Teléfono
                       </label>
                       <input
                         className="mac-input"
