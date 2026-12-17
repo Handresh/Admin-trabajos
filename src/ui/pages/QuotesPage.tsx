@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Download,
+  Eye,
   FileText,
   FolderPlus,
   Plus,
@@ -33,6 +34,7 @@ import { downloadQuotePdf } from '@/infrastructure/pdf/quotePdfGenerator';
 import { useApp } from '@/state/AppContext';
 import { EmptyState } from '@/ui/components/EmptyState';
 import { Modal } from '@/ui/components/Modal';
+import { QuotePreviewModal } from '@/ui/components/QuotePreviewModal';
 import { SegmentedControl } from '@/ui/components/SegmentedControl';
 import { StatusBadge } from '@/ui/components/StatusBadge';
 
@@ -64,6 +66,7 @@ export const QuotesPage: React.FC = () => {
   const [filter, setFilter] = useState<FilterStatus>('all');
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingQuote, setEditingQuote] = useState<Quote | null>(null);
+  const [previewQuote, setPreviewQuote] = useState<Quote | null>(null);
   const [saving, setSaving] = useState(false);
 
   const [convertModalQuote, setConvertModalQuote] = useState<Quote | null>(null);
@@ -366,6 +369,15 @@ export const QuotesPage: React.FC = () => {
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
+                            onClick={() => setPreviewQuote(quote)}
+                            className="mac-btn-secondary !p-2"
+                            title="Vista previa"
+                            aria-label="Vista previa"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() =>
                               downloadQuotePdf(
                                 quote,
@@ -374,11 +386,11 @@ export const QuotesPage: React.FC = () => {
                                 creator?.fullName,
                               )
                             }
-                            className="mac-btn-secondary !px-2.5 !py-1.5 text-xs"
+                            className="mac-btn-secondary !p-2"
                             title="Descargar PDF"
+                            aria-label="Descargar PDF"
                           >
                             <Download className="h-3.5 w-3.5" />
-                            <span>PDF</span>
                           </button>
                           {canConvertQuoteToProject(currentUser, quote) && (
                             <button
@@ -964,6 +976,16 @@ export const QuotesPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <QuotePreviewModal
+        quote={previewQuote}
+        client={previewQuote ? clientById.get(previewQuote.clientId) : undefined}
+        company={workspace.company}
+        creatorName={
+          previewQuote ? profileById.get(previewQuote.createdBy)?.fullName : undefined
+        }
+        onClose={() => setPreviewQuote(null)}
+      />
     </div>
   );
 };
