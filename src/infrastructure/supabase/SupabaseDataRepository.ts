@@ -9,6 +9,8 @@ import type {
   Material,
   Profile,
   Project,
+  ProjectAdvance,
+  ProjectAdvanceMethod,
   ProjectEconomyCategory,
   ProjectExpense,
   ProjectNote,
@@ -121,6 +123,7 @@ export class SupabaseDataRepository implements DataRepository {
       tasksRes,
       notesRes,
       expensesRes,
+      advancesRes,
       apusRes,
       apuResourcesRes,
       materialsRes,
@@ -135,6 +138,7 @@ export class SupabaseDataRepository implements DataRepository {
       this.client.from('project_tasks').select('*').order('created_at'),
       this.client.from('project_notes').select('*').order('created_at', { ascending: false }),
       this.client.from('project_expenses').select('*').order('expense_date', { ascending: false }),
+      this.client.from('project_advances').select('*').order('advance_date', { ascending: false }),
       this.client.from('apus').select('*').order('updated_at', { ascending: false }),
       this.client.from('apu_resources').select('*').order('position'),
       this.client.from('materials').select('*').order('name'),
@@ -223,10 +227,39 @@ export class SupabaseDataRepository implements DataRepository {
         amount: Number(row.amount ?? 0),
         date: row.expense_date ?? '',
         documentRef: row.document_ref ?? '',
+        documentType: row.document_type === 'factura' ? 'factura' : 'boleta',
+        vendor: row.vendor ?? '',
+        quantity: Number(row.quantity ?? 1),
+        unit: row.unit ?? 'Unid',
+        unitPrice: Number(row.unit_price ?? 0),
+        discountPercent: Number(row.discount_percent ?? 0),
+        netAmount: Number(row.net_amount ?? 0),
+        taxAmount: Number(row.tax_amount ?? 0),
+        receiptPath: row.receipt_path ?? '',
+        sourceApp: row.source_app ?? 'workdesk',
         createdBy: row.created_by,
         createdAt: row.created_at,
       });
       expensesByProject.set(row.project_id, list);
+    }
+
+    const advancesByProject = new Map<string, ProjectAdvance[]>();
+    for (const row of advancesRes.data ?? []) {
+      const list = advancesByProject.get(row.project_id) ?? [];
+      list.push({
+        id: row.id,
+        amount: Number(row.amount ?? 0),
+        date: row.advance_date ?? '',
+        description: row.description ?? 'Abono',
+        method: (row.method as ProjectAdvanceMethod) === 'transferencia' ? 'transferencia' : 'efectivo',
+        bank: row.bank ?? '',
+        senderName: row.sender_name ?? '',
+        operationNumber: row.operation_number ?? '',
+        receiptPath: row.receipt_path ?? '',
+        createdBy: row.created_by,
+        createdAt: row.created_at,
+      });
+      advancesByProject.set(row.project_id, list);
     }
 
     const company: CompanySettings = companyRes.data
@@ -319,6 +352,7 @@ export class SupabaseDataRepository implements DataRepository {
         servicios: Number(row.est_servicios ?? 0),
       },
       expenses: expensesByProject.get(row.id) ?? [],
+      advances: advancesByProject.get(row.id) ?? [],
       progress: Number(row.progress ?? 0),
       assignedUserIds: assignmentsByProject.get(row.id) ?? [],
       tasks: tasksByProject.get(row.id) ?? [],
@@ -532,8 +566,38 @@ export class SupabaseDataRepository implements DataRepository {
             amount: exp.amount,
             expense_date: exp.date,
             document_ref: exp.documentRef,
+            document_type: exp.documentType ?? 'boleta',
+            vendor: exp.vendor ?? '',
+            quantity: exp.quantity ?? 1,
+            unit: exp.unit ?? 'Unid',
+            unit_price: exp.unitPrice ?? exp.amount,
+            discount_percent: exp.discountPercent ?? 0,
+            net_amount: exp.netAmount ?? 0,
+            tax_amount: exp.taxAmount ?? 0,
+            receipt_path: exp.receiptPath ?? '',
+            source_app: exp.sourceApp ?? 'workdesk',
             created_by: exp.createdBy,
             created_at: exp.createdAt,
+          })),
+        );
+      }
+
+      await this.client.from('project_advances').delete().eq('project_id', project.id);
+      if (project.advances.length > 0) {
+        await this.client.from('project_advances').insert(
+          project.advances.map((adv) => ({
+            id: adv.id,
+            project_id: project.id,
+            amount: adv.amount,
+            advance_date: adv.date,
+            description: adv.description,
+            method: adv.method,
+            bank: adv.bank,
+            sender_name: adv.senderName,
+            operation_number: adv.operationNumber,
+            receipt_path: adv.receiptPath,
+            created_by: adv.createdBy,
+            created_at: adv.createdAt,
           })),
         );
       }
@@ -654,6 +718,7 @@ export class SupabaseDataRepository implements DataRepository {
       'project_tasks',
       'project_notes',
       'project_expenses',
+      'project_advances',
       'profiles',
       'company_settings',
       'apus',

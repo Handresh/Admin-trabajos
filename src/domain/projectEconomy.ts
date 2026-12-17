@@ -3,6 +3,8 @@ import { roundCLP } from './currency';
 import type {
   Apu,
   Project,
+  ProjectAdvance,
+  ProjectAdvanceInput,
   ProjectEconomyCategory,
   ProjectEconomyEstimates,
   ProjectExpense,
@@ -174,6 +176,16 @@ export function validateProjectExpenseInput(input: ProjectExpenseInput): string 
   return null;
 }
 
+export function validateProjectAdvanceInput(input: ProjectAdvanceInput): string | null {
+  if (!Number.isFinite(input.amount) || input.amount <= 0) {
+    return 'El monto del abono debe ser mayor a 0.';
+  }
+  if (!input.description.trim()) {
+    return 'La descripción del abono es obligatoria.';
+  }
+  return null;
+}
+
 export interface ProjectEconomyCategorySummary {
   estimated: number;
   spent: number;
@@ -188,6 +200,9 @@ export interface ProjectEconomySummary {
   totalSpent: number;
   remainingBudget: number;
   budgetUsagePercent: number;
+  totalAdvances: number;
+  fieldSpent: number;
+  advanceBalance: number;
   byCategory: Record<ProjectEconomyCategory, ProjectEconomyCategorySummary>;
 }
 
@@ -195,6 +210,7 @@ export function calculateProjectEconomySummary(
   budgetAmount: number | null,
   estimates: ProjectEconomyEstimates,
   expenses: ProjectExpense[],
+  advances: ProjectAdvance[] = [],
 ): ProjectEconomySummary {
   const norm = normalizeProjectEstimates(estimates);
   const totalBudget =
@@ -243,12 +259,23 @@ export function calculateProjectEconomySummary(
   const budgetUsagePercent =
     totalBudget > 0 ? Math.round((totalSpent / totalBudget) * 100) : totalSpent > 0 ? 100 : 0;
 
+  const totalAdvances = advances.reduce(
+    (acc, adv) => acc + roundCLP(Math.max(0, adv.amount)),
+    0,
+  );
+  const fieldSpent =
+    spentMap.materiales.spent + spentMap.maquinarias_herramientas.spent;
+  const advanceBalance = totalAdvances - fieldSpent;
+
   return {
     totalBudget,
     totalEstimated,
     totalSpent,
     remainingBudget,
     budgetUsagePercent,
+    totalAdvances,
+    fieldSpent,
+    advanceBalance,
     byCategory,
   };
 }

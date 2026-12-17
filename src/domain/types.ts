@@ -213,6 +213,8 @@ export interface ProjectEconomyEstimates {
   servicios: number;
 }
 
+export type ProjectAdvanceMethod = 'efectivo' | 'transferencia';
+
 export interface ProjectExpense {
   id: string;
   category: ProjectEconomyCategory;
@@ -220,8 +222,42 @@ export interface ProjectExpense {
   amount: number;
   date: string;
   documentRef: string;
+  documentType?: 'boleta' | 'factura';
+  vendor?: string;
+  quantity?: number;
+  unit?: string;
+  unitPrice?: number;
+  discountPercent?: number;
+  netAmount?: number;
+  taxAmount?: number;
+  receiptPath?: string;
+  sourceApp?: string;
   createdBy: string;
   createdAt: string;
+}
+
+export interface ProjectAdvance {
+  id: string;
+  amount: number;
+  date: string;
+  description: string;
+  method: ProjectAdvanceMethod;
+  bank: string;
+  senderName: string;
+  operationNumber: string;
+  receiptPath: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface ProjectAdvanceInput {
+  amount: number;
+  date: string;
+  description: string;
+  method: ProjectAdvanceMethod;
+  bank: string;
+  senderName: string;
+  operationNumber: string;
 }
 
 export interface ProjectExpenseInput {
@@ -247,6 +283,7 @@ export interface Project {
   budgetAmount: number | null;
   budgetEstimates: ProjectEconomyEstimates;
   expenses: ProjectExpense[];
+  advances: ProjectAdvance[];
   progress: number;
   assignedUserIds: string[];
   tasks: ProjectTask[];

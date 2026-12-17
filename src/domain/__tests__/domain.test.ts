@@ -35,6 +35,7 @@ import {
   createEmptyProjectEstimates,
   deriveEstimatesFromQuote,
   resolveProjectEstimates,
+  validateProjectAdvanceInput,
   validateProjectExpenseInput,
 } from '../projectEconomy';
 import type { Apu, Profile, Project, Quote } from '../types';
@@ -123,6 +124,7 @@ function makeProject(overrides: Partial<Project> = {}): Project {
     budgetAmount: 1190000,
     budgetEstimates: createEmptyProjectEstimates(),
     expenses: [],
+    advances: [],
     progress: 50,
     assignedUserIds: [employeeA.id],
     tasks: [],
@@ -681,5 +683,66 @@ describe('Economía del proyecto', () => {
     const resolvedManual = resolveProjectEstimates(directProject, null, [apuSample]);
     expect(resolvedManual.source).toBe('manual');
     expect(resolvedManual.estimates.mano_obra).toBe(100000);
+
+    const summaryWithAdvances = calculateProjectEconomySummary(
+      1000000,
+      {
+        mano_obra: 200000,
+        materiales: 500000,
+        maquinarias_herramientas: 100000,
+        servicios: 50000,
+      },
+      [
+        {
+          id: 'e-mat',
+          category: 'materiales',
+          description: 'Cemento',
+          amount: 180000,
+          date: '2026-02-01',
+          documentRef: '',
+          createdBy: adminUser.id,
+          createdAt: '',
+        },
+        {
+          id: 'e-mo',
+          category: 'mano_obra',
+          description: 'Maestro',
+          amount: 100000,
+          date: '2026-02-01',
+          documentRef: '',
+          createdBy: adminUser.id,
+          createdAt: '',
+        },
+      ],
+      [
+        {
+          id: 'a-1',
+          amount: 300000,
+          date: '2026-02-01',
+          description: 'Anticipo materiales',
+          method: 'transferencia',
+          bank: 'BancoEstado',
+          senderName: 'Admin',
+          operationNumber: '123',
+          receiptPath: '',
+          createdBy: adminUser.id,
+          createdAt: '',
+        },
+      ],
+    );
+    expect(summaryWithAdvances.totalAdvances).toBe(300000);
+    expect(summaryWithAdvances.fieldSpent).toBe(180000);
+    expect(summaryWithAdvances.advanceBalance).toBe(120000);
+    expect(
+      validateProjectAdvanceInput({
+        amount: 0,
+        date: '2026-02-01',
+        description: 'Abono',
+        method: 'efectivo',
+        bank: '',
+        senderName: '',
+        operationNumber: '',
+      }),
+    ).toBe('El monto del abono debe ser mayor a 0.');
   });
 });

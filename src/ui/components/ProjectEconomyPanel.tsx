@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Layers, Pencil, Plus, Receipt, Trash2, Wallet } from 'lucide-react';
+import { Banknote, Image, Layers, Pencil, Plus, Receipt, Trash2, Wallet } from 'lucide-react';
 import { formatCLP, formatDateCL } from '@/domain/currency';
 import {
   calculateProjectEconomySummary,
@@ -10,11 +10,14 @@ import {
 import type {
   Apu,
   Project,
+  ProjectAdvanceInput,
+  ProjectAdvanceMethod,
   ProjectEconomyCategory,
   ProjectEconomyEstimates,
   ProjectExpenseInput,
   Quote,
 } from '@/domain/types';
+import { ReceiptViewerModal } from './ReceiptViewerModal';
 
 interface ProjectEconomyPanelProps {
   project: Project;
@@ -28,6 +31,8 @@ interface ProjectEconomyPanelProps {
   ) => Promise<void>;
   onAddExpense: (projectId: string, input: ProjectExpenseInput) => Promise<void>;
   onDeleteExpense: (projectId: string, expenseId: string) => Promise<void>;
+  onAddAdvance: (projectId: string, input: ProjectAdvanceInput) => Promise<void>;
+  onDeleteAdvance: (projectId: string, advanceId: string) => Promise<void>;
 }
 
 type CategoryFilter = 'all' | ProjectEconomyCategory;
@@ -40,6 +45,8 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
   onUpdateEconomy,
   onAddExpense,
   onDeleteExpense,
+  onAddAdvance,
+  onDeleteAdvance,
 }) => {
   const [editingEstimates, setEditingEstimates] = useState(false);
   const [budgetText, setBudgetText] = useState('');
@@ -59,6 +66,18 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
   const [expenseRef, setExpenseRef] = useState('');
   const [savingExpense, setSavingExpense] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
+
+  const [advanceMethod, setAdvanceMethod] = useState<ProjectAdvanceMethod>('transferencia');
+  const [advanceDescription, setAdvanceDescription] = useState('');
+  const [advanceAmountText, setAdvanceAmountText] = useState('');
+  const [advanceDate, setAdvanceDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [advanceRef, setAdvanceRef] = useState('');
+  const [savingAdvance, setSavingAdvance] = useState(false);
+  const [viewerReceipt, setViewerReceipt] = useState<{
+    title: string;
+    subtitle?: string;
+    path: string;
+  } | null>(null);
 
   const resolved = resolveProjectEstimates(project, linkedQuote, apus);
   const fromQuoteApus = resolved.source === 'quote_apus';
@@ -94,6 +113,7 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
     project.budgetAmount,
     resolved.estimates,
     project.expenses,
+    project.advances ?? [],
   );
 
   const handleSaveEstimates = async (e: React.FormEvent) => {
@@ -132,6 +152,27 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
       setExpenseRef('');
     } finally {
       setSavingExpense(false);
+    }
+  };
+
+  const handleAddAdvanceSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingAdvance(true);
+    try {
+      await onAddAdvance(project.id, {
+        amount: Number(advanceAmountText) || 0,
+        date: advanceDate,
+        description: advanceDescription,
+        method: advanceMethod,
+        bank: '',
+        senderName: '',
+        operationNumber: advanceRef,
+      });
+      setAdvanceDescription('');
+      setAdvanceAmountText('');
+      setAdvanceRef('');
+    } finally {
+      setSavingAdvance(false);
     }
   };
 
@@ -553,18 +594,42 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
                         className="flex items-center justify-between gap-2 rounded-lg border border-black/[0.05] bg-white px-2.5 py-2 text-xs"
                       >
                         <div className="min-w-0 flex-1">
-                          <p className="truncate font-medium text-[#1D1D1F]">
-                            {exp.description}
-                          </p>
+                          <div className="flex items-center gap-1.5">
+                            <p className="truncate font-medium text-[#1D1D1F]">
+                              {exp.description}
+                            </p>
+                            {exp.documentType === 'factura' && (
+                              <span className="shrink-0 rounded bg-[#007AFF]/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-[#007AFF]">
+                                Factura
+                              </span>
+                            )}
+                          </div>
                           <p className="text-[10px] text-[#6E6E73]">
                             {formatDateCL(exp.date)}
+                            {exp.vendor ? ` • ${exp.vendor}` : ''}
                             {exp.documentRef ? ` • ${exp.documentRef}` : ''}
                           </p>
                         </div>
-                        <div className="flex shrink-0 items-center gap-1.5">
+                        <div className="flex shrink-0 items-center gap-1">
                           <span className="font-semibold text-[#1D1D1F]">
                             {formatCLP(exp.amount)}
                           </span>
+                          {exp.receiptPath && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setViewerReceipt({
+                                  title: exp.description,
+                                  subtitle: `${formatDateCL(exp.date)}${exp.vendor ? ` • ${exp.vendor}` : ''}`,
+                                  path: exp.receiptPath!,
+                                })
+                              }
+                              className="rounded p-1 text-[#007AFF] hover:bg-[#007AFF]/10"
+                              title="Ver foto de boleta / factura"
+                            >
+                              <Image className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                           {canEdit && (
                             <button
                               type="button"
@@ -593,6 +658,199 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
           })}
         </div>
       </div>
+
+      {/* Abonos y rendición (sincronizado con WorkDesk Gastos) */}
+      <div className="rounded-xl border border-black/[0.07] bg-white p-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Banknote className="h-4 w-4 text-[#34C759]" />
+            <div>
+              <h4 className="text-xs font-semibold text-[#1D1D1F]">
+                Abonos y Rendición de Terreno (Materiales + Maq. y Herram.)
+              </h4>
+              <p className="text-[11px] text-[#6E6E73]">
+                Control de dinero entregado a rendir y comprobantes subidos desde WorkDesk Gastos.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <span>
+              Abonos: <strong className="text-[#1D1D1F]">{formatCLP(summary.totalAdvances)}</strong>
+            </span>
+            <span>
+              Gastado terreno: <strong className="text-[#1D1D1F]">{formatCLP(summary.fieldSpent)}</strong>
+            </span>
+            <span>
+              Saldo por rendir:{' '}
+              <strong
+                className={
+                  summary.advanceBalance < 0 ? 'text-[#FF3B30]' : 'text-[#1E7E34]'
+                }
+              >
+                {formatCLP(summary.advanceBalance)}
+              </strong>
+            </span>
+          </div>
+        </div>
+
+        {canEdit && (
+          <form
+            onSubmit={(e) => void handleAddAdvanceSubmit(e)}
+            className="mb-3 grid grid-cols-1 gap-2 rounded-xl border border-black/[0.07] bg-[#F5F5F7] p-3 sm:grid-cols-12"
+          >
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-[#6E6E73]">
+                Método
+              </label>
+              <select
+                className="mac-input !py-1.5 text-xs"
+                value={advanceMethod}
+                onChange={(e) => setAdvanceMethod(e.target.value as ProjectAdvanceMethod)}
+              >
+                <option value="transferencia">Transferencia</option>
+                <option value="efectivo">Efectivo</option>
+              </select>
+            </div>
+            <div className="sm:col-span-4">
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-[#6E6E73]">
+                Descripción *
+              </label>
+              <input
+                required
+                className="mac-input !py-1.5 text-xs"
+                placeholder="Ej: Anticipo compra materiales"
+                value={advanceDescription}
+                onChange={(e) => setAdvanceDescription(e.target.value)}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-[#6E6E73]">
+                Monto CLP *
+              </label>
+              <input
+                required
+                type="number"
+                min={1}
+                step="1"
+                className="mac-input !py-1.5 text-right text-xs"
+                placeholder="0"
+                value={advanceAmountText}
+                onChange={(e) => setAdvanceAmountText(e.target.value)}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-[#6E6E73]">
+                Fecha
+              </label>
+              <input
+                type="date"
+                className="mac-input !py-1.5 text-xs"
+                value={advanceDate}
+                onChange={(e) => setAdvanceDate(e.target.value)}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-[#6E6E73]">
+                N° Operación
+              </label>
+              <div className="flex gap-1.5">
+                <input
+                  className="mac-input !py-1.5 text-xs"
+                  placeholder="OP-123"
+                  value={advanceRef}
+                  onChange={(e) => setAdvanceRef(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  disabled={savingAdvance}
+                  className="mac-btn-primary shrink-0 !px-2.5 !py-1.5 text-xs"
+                  title="Registrar abono"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+
+        {(project.advances ?? []).length === 0 ? (
+          <p className="py-3 text-center text-[11px] text-[#8E8E93]">
+            No hay abonos registrados en este proyecto.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {(project.advances ?? []).map((adv) => (
+              <div
+                key={adv.id}
+                className="flex items-center justify-between gap-2 rounded-lg border border-black/[0.06] bg-[#FAFAFC] px-3 py-2 text-xs"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate font-medium text-[#1D1D1F]">
+                      {adv.description}
+                    </span>
+                    <span className="shrink-0 rounded bg-black/[0.06] px-1.5 py-0.5 text-[9px] font-semibold uppercase text-[#48484A]">
+                      {adv.method === 'transferencia' ? 'Transferencia' : 'Efectivo'}
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-[#6E6E73]">
+                    {formatDateCL(adv.date)}
+                    {adv.bank ? ` • ${adv.bank}` : ''}
+                    {adv.operationNumber ? ` • ${adv.operationNumber}` : ''}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <span className="font-semibold text-[#1E7E34]">
+                    {formatCLP(adv.amount)}
+                  </span>
+                  {adv.receiptPath && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setViewerReceipt({
+                          title: adv.description,
+                          subtitle: `${formatDateCL(adv.date)}${adv.bank ? ` • ${adv.bank}` : ''}`,
+                          path: adv.receiptPath,
+                        })
+                      }
+                      className="rounded p-1 text-[#007AFF] hover:bg-[#007AFF]/10"
+                      title="Ver comprobante de abono"
+                    >
+                      <Image className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `¿Eliminar el abono "${adv.description}" (${formatCLP(adv.amount)})?`,
+                          )
+                        ) {
+                          void onDeleteAdvance(project.id, adv.id);
+                        }
+                      }}
+                      className="rounded p-1 text-[#8E8E93] hover:bg-black/5 hover:text-[#FF3B30]"
+                      title="Eliminar abono"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <ReceiptViewerModal
+        open={Boolean(viewerReceipt)}
+        title={viewerReceipt?.title ?? 'Comprobante'}
+        subtitle={viewerReceipt?.subtitle}
+        receiptPath={viewerReceipt?.path ?? ''}
+        onClose={() => setViewerReceipt(null)}
+      />
     </div>
   );
 };

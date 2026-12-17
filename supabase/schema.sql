@@ -193,6 +193,31 @@ create table if not exists public.project_expenses (
   amount bigint not null default 0,
   expense_date date not null default current_date,
   document_ref text not null default '',
+  document_type text not null default 'boleta' check (document_type in ('boleta', 'factura')),
+  vendor text not null default '',
+  quantity numeric(12,3) not null default 1,
+  unit text not null default 'Unid',
+  unit_price bigint not null default 0,
+  discount_percent numeric(5,2) not null default 0,
+  net_amount bigint not null default 0,
+  tax_amount bigint not null default 0,
+  receipt_path text not null default '',
+  source_app text not null default 'workdesk',
+  created_by uuid not null references public.profiles (id),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.project_advances (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references public.projects (id) on delete cascade,
+  amount bigint not null default 0 check (amount >= 0),
+  advance_date date not null default current_date,
+  description text not null default 'Abono',
+  method text not null default 'efectivo' check (method in ('efectivo', 'transferencia')),
+  bank text not null default '',
+  sender_name text not null default '',
+  operation_number text not null default '',
+  receipt_path text not null default '',
   created_by uuid not null references public.profiles (id),
   created_at timestamptz not null default now()
 );
@@ -216,6 +241,8 @@ create index if not exists idx_project_notes_project on public.project_notes (pr
 create index if not exists idx_project_notes_author on public.project_notes (author_id);
 create index if not exists idx_project_expenses_project on public.project_expenses (project_id);
 create index if not exists idx_project_expenses_created_by on public.project_expenses (created_by);
+create index if not exists idx_project_advances_project on public.project_advances (project_id);
+create index if not exists idx_project_advances_created_by on public.project_advances (created_by);
 
 -- -----------------------------------------------------------------------------
 -- 2. Funciones auxiliares y Triggers
@@ -336,6 +363,7 @@ alter table public.project_assignments enable row level security;
 alter table public.project_tasks enable row level security;
 alter table public.project_notes enable row level security;
 alter table public.project_expenses enable row level security;
+alter table public.project_advances enable row level security;
 alter table public.apus enable row level security;
 alter table public.apu_resources enable row level security;
 alter table public.materials enable row level security;
@@ -486,9 +514,93 @@ create policy "notes_insert" on public.project_notes
   for insert to authenticated
   with check (public.is_admin() or public.is_assigned_to_project(project_id));
 
--- project_expenses: solo admin lee y gestiona economía del proyecto
-create policy "project_expenses_admin_all" on public.project_expenses
-  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+-- project_expenses: admin todo; empleado asignado solo materiales y maq. y herram.
+create policy "expenses_select" on public.project_expenses
+  for select to authenticated
+  using (
+    public.is_admin()
+    or (
+      public.is_assigned_to_project(project_id)
+      and category in ('materiales', 'maquinarias_herramientas')
+    )
+  );
+create policy "expenses_insert" on public.project_expenses
+  for insert to authenticated
+  with check (
+    public.is_admin()
+    or (
+      public.is_assigned_to_project(project_id)
+      and category in ('materiales', 'maquinarias_herramientas')
+      and created_by = (select auth.uid())
+    )
+  );
+create policy "expenses_update" on public.project_expenses
+  for update to authenticated
+  using (
+    public.is_admin()
+    or (
+      public.is_assigned_to_project(project_id)
+      and category in ('materiales', 'maquinarias_herramientas')
+      and created_by = (select auth.uid())
+    )
+  )
+  with check (
+    public.is_admin()
+    or (
+      public.is_assigned_to_project(project_id)
+      and category in ('materiales', 'maquinarias_herramientas')
+      and created_by = (select auth.uid())
+    )
+  );
+create policy "expenses_delete" on public.project_expenses
+  for delete to authenticated
+  using (
+    public.is_admin()
+    or (
+      public.is_assigned_to_project(project_id)
+      and category in ('materiales', 'maquinarias_herramientas')
+      and created_by = (select auth.uid())
+    )
+  );
+
+-- project_advances: abonos de proyecto
+create policy "advances_select" on public.project_advances
+  for select to authenticated
+  using (public.is_admin() or public.is_assigned_to_project(project_id));
+create policy "advances_insert" on public.project_advances
+  for insert to authenticated
+  with check (
+    public.is_admin()
+    or (
+      public.is_assigned_to_project(project_id)
+      and created_by = (select auth.uid())
+    )
+  );
+create policy "advances_update" on public.project_advances
+  for update to authenticated
+  using (
+    public.is_admin()
+    or (
+      public.is_assigned_to_project(project_id)
+      and created_by = (select auth.uid())
+    )
+  )
+  with check (
+    public.is_admin()
+    or (
+      public.is_assigned_to_project(project_id)
+      and created_by = (select auth.uid())
+    )
+  );
+create policy "advances_delete" on public.project_advances
+  for delete to authenticated
+  using (
+    public.is_admin()
+    or (
+      public.is_assigned_to_project(project_id)
+      and created_by = (select auth.uid())
+    )
+  );
 
 -- apus y apu_resources: todos leen; solo admin crea, edita y elimina
 create policy "apus_read_all" on public.apus
@@ -533,6 +645,7 @@ alter publication supabase_realtime add table
   public.project_tasks,
   public.project_notes,
   public.project_expenses,
+  public.project_advances,
   public.apus,
   public.apu_resources,
   public.materials;

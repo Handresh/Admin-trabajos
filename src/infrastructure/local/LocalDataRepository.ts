@@ -86,6 +86,7 @@ export class LocalDataRepository implements DataRepository {
           ...p,
           budgetEstimates: normalizeProjectEstimates(p.budgetEstimates),
           expenses: Array.isArray(p.expenses) ? p.expenses : [],
+          advances: Array.isArray(p.advances) ? p.advances : [],
         })),
         apus: Array.isArray(parsed.apus)
           ? parsed.apus
