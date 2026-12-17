@@ -2,6 +2,8 @@
 
 Aplicación web responsiva / PWA con estética inspirada en **macOS** para gestionar **Clientes**, **Presupuestos** (en pesos chilenos **CLP** + **IVA 19%**, con descarga en **PDF**) y **Proyectos** con sincronización en tiempo real entre cuentas.
 
+🌐 **Demo en vivo (GitHub Pages):** https://handresh.github.io/Admin-trabajos/
+
 ## Características principales
 - **Roles diferenciados (`Administrador` y `Empleado / Técnico`)**:
   - Empleados pueden ver/crear clientes, crear borradores de presupuestos y enviarlos a revisión, y trabajar únicamente en los proyectos donde están asignados (sin ver montos ni aprobar presupuestos).
