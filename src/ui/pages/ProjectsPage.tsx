@@ -364,6 +364,8 @@ export const ProjectsPage: React.FC = () => {
             {canSeeBudget && detailTab === 'economy' ? (
               <ProjectEconomyPanel
                 project={selectedProject}
+                linkedQuote={linkedQuote}
+                apus={workspace.apus}
                 canEdit={canEditMeta}
                 onUpdateEconomy={updateProjectEconomy}
                 onAddExpense={addProjectExpense}

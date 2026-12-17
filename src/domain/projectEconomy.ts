@@ -1,6 +1,8 @@
+import { calculateApuTotals } from './apuCalculator';
 import { roundCLP } from './currency';
 import type {
   Apu,
+  Project,
   ProjectEconomyCategory,
   ProjectEconomyEstimates,
   ProjectExpense,
@@ -69,22 +71,48 @@ export function normalizeProjectEstimates(
   };
 }
 
+function findMatchingApu(
+  apuId: string | null | undefined,
+  apuCode: string | null | undefined,
+  apuById: Map<string, Apu>,
+  apuByCode: Map<string, Apu>,
+): Apu | undefined {
+  if (apuId) {
+    const byId = apuById.get(apuId);
+    if (byId) return byId;
+  }
+  if (apuCode) {
+    return apuByCode.get(apuCode.trim().toLowerCase());
+  }
+  return undefined;
+}
+
 export function deriveEstimatesFromQuote(quote: Quote, apus: Apu[]): ProjectEconomyEstimates {
   const apuById = new Map(apus.map((a) => [a.id, a]));
+  const apuByCode = new Map(apus.map((a) => [a.code.trim().toLowerCase(), a]));
   let manoObra = 0;
   let materiales = 0;
   let maquinarias = 0;
   let servicios = 0;
 
   for (const item of quote.items) {
-    if (!item.apuId) continue;
-    const apu = apuById.get(item.apuId);
+    const apu = findMatchingApu(item.apuId, item.apuCode, apuById, apuByCode);
     if (!apu) continue;
     const qty = Number.isFinite(item.quantity) ? Math.max(0, item.quantity) : 0;
-    manoObra += apu.laborTotal * qty;
-    materiales += apu.materialsTotal * qty;
-    maquinarias += apu.equipmentTotal * qty;
-    servicios += apu.otherTotal * qty;
+    const totals =
+      apu.resources && apu.resources.length > 0
+        ? calculateApuTotals(apu.resources)
+        : {
+            laborTotal: apu.laborTotal,
+            materialsTotal: apu.materialsTotal,
+            equipmentTotal: apu.equipmentTotal,
+            otherTotal: apu.otherTotal,
+          };
+
+    manoObra += totals.laborTotal * qty;
+    materiales += totals.materialsTotal * qty;
+    maquinarias += totals.equipmentTotal * qty;
+    servicios += totals.otherTotal * qty;
   }
 
   return {
@@ -92,6 +120,44 @@ export function deriveEstimatesFromQuote(quote: Quote, apus: Apu[]): ProjectEcon
     materiales: roundCLP(materiales),
     maquinarias_herramientas: roundCLP(maquinarias),
     servicios: roundCLP(servicios),
+  };
+}
+
+export interface ResolvedProjectEstimates {
+  estimates: ProjectEconomyEstimates;
+  source: 'quote_apus' | 'manual';
+  matchedApuItems: number;
+}
+
+export function resolveProjectEstimates(
+  project: Project,
+  linkedQuote: Quote | null | undefined,
+  apus: Apu[],
+): ResolvedProjectEstimates {
+  if (linkedQuote) {
+    const apuById = new Map(apus.map((a) => [a.id, a]));
+    const apuByCode = new Map(apus.map((a) => [a.code.trim().toLowerCase(), a]));
+    let matchedApuItems = 0;
+
+    for (const item of linkedQuote.items) {
+      if (findMatchingApu(item.apuId, item.apuCode, apuById, apuByCode)) {
+        matchedApuItems += 1;
+      }
+    }
+
+    if (matchedApuItems > 0) {
+      return {
+        estimates: deriveEstimatesFromQuote(linkedQuote, apus),
+        source: 'quote_apus',
+        matchedApuItems,
+      };
+    }
+  }
+
+  return {
+    estimates: normalizeProjectEstimates(project.budgetEstimates),
+    source: 'manual',
+    matchedApuItems: 0,
   };
 }
 

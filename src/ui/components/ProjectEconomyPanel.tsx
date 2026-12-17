@@ -1,20 +1,25 @@
 import React, { useEffect, useState } from 'react';
-import { Pencil, Plus, Receipt, Trash2, Wallet } from 'lucide-react';
+import { Layers, Pencil, Plus, Receipt, Trash2, Wallet } from 'lucide-react';
 import { formatCLP, formatDateCL } from '@/domain/currency';
 import {
   calculateProjectEconomySummary,
   PROJECT_ECONOMY_CATEGORY_META,
   PROJECT_ECONOMY_CATEGORY_ORDER,
+  resolveProjectEstimates,
 } from '@/domain/projectEconomy';
 import type {
+  Apu,
   Project,
   ProjectEconomyCategory,
   ProjectEconomyEstimates,
   ProjectExpenseInput,
+  Quote,
 } from '@/domain/types';
 
 interface ProjectEconomyPanelProps {
   project: Project;
+  linkedQuote: Quote | null;
+  apus: Apu[];
   canEdit: boolean;
   onUpdateEconomy: (
     projectId: string,
@@ -29,6 +34,8 @@ type CategoryFilter = 'all' | ProjectEconomyCategory;
 
 export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
   project,
+  linkedQuote,
+  apus,
   canEdit,
   onUpdateEconomy,
   onAddExpense,
@@ -53,6 +60,9 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
   const [savingExpense, setSavingExpense] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
 
+  const resolved = resolveProjectEstimates(project, linkedQuote, apus);
+  const fromQuoteApus = resolved.source === 'quote_apus';
+
   useEffect(() => {
     setEditingEstimates(false);
     setBudgetText(
@@ -62,27 +72,27 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
     );
     setEstimateTexts({
       mano_obra:
-        project.budgetEstimates.mano_obra > 0
-          ? String(project.budgetEstimates.mano_obra)
-          : '',
+        resolved.estimates.mano_obra > 0 ? String(resolved.estimates.mano_obra) : '',
       materiales:
-        project.budgetEstimates.materiales > 0
-          ? String(project.budgetEstimates.materiales)
-          : '',
+        resolved.estimates.materiales > 0 ? String(resolved.estimates.materiales) : '',
       maquinarias_herramientas:
-        project.budgetEstimates.maquinarias_herramientas > 0
-          ? String(project.budgetEstimates.maquinarias_herramientas)
+        resolved.estimates.maquinarias_herramientas > 0
+          ? String(resolved.estimates.maquinarias_herramientas)
           : '',
       servicios:
-        project.budgetEstimates.servicios > 0
-          ? String(project.budgetEstimates.servicios)
-          : '',
+        resolved.estimates.servicios > 0 ? String(resolved.estimates.servicios) : '',
     });
-  }, [project]);
+  }, [
+    project,
+    resolved.estimates.mano_obra,
+    resolved.estimates.materiales,
+    resolved.estimates.maquinarias_herramientas,
+    resolved.estimates.servicios,
+  ]);
 
   const summary = calculateProjectEconomySummary(
     project.budgetAmount,
-    project.budgetEstimates,
+    resolved.estimates,
     project.expenses,
   );
 
@@ -91,12 +101,14 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
     setSavingEconomy(true);
     try {
       const nextBudget = budgetText.trim() === '' ? null : Number(budgetText) || 0;
-      const nextEstimates: ProjectEconomyEstimates = {
-        mano_obra: Number(estimateTexts.mano_obra) || 0,
-        materiales: Number(estimateTexts.materiales) || 0,
-        maquinarias_herramientas: Number(estimateTexts.maquinarias_herramientas) || 0,
-        servicios: Number(estimateTexts.servicios) || 0,
-      };
+      const nextEstimates: ProjectEconomyEstimates = fromQuoteApus
+        ? resolved.estimates
+        : {
+            mano_obra: Number(estimateTexts.mano_obra) || 0,
+            materiales: Number(estimateTexts.materiales) || 0,
+            maquinarias_herramientas: Number(estimateTexts.maquinarias_herramientas) || 0,
+            servicios: Number(estimateTexts.servicios) || 0,
+          };
       await onUpdateEconomy(project.id, nextBudget, nextEstimates);
       setEditingEstimates(false);
     } finally {
@@ -201,11 +213,21 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
           <div className="flex items-center gap-2">
             <Wallet className="h-4 w-4 text-[#007AFF]" />
             <div>
-              <h4 className="text-xs font-semibold text-[#1D1D1F]">
-                Presupuesto y Estimados por Categoría (CLP)
-              </h4>
+              <div className="flex flex-wrap items-center gap-2">
+                <h4 className="text-xs font-semibold text-[#1D1D1F]">
+                  Presupuesto y Estimados por Categoría (CLP)
+                </h4>
+                {fromQuoteApus && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#5856D6]/12 px-2 py-0.5 text-[10px] font-semibold text-[#4B49C8]">
+                    <Layers className="h-3 w-3" />
+                    Desde {resolved.matchedApuItems} APU(s) de {linkedQuote?.quoteNumber}
+                  </span>
+                )}
+              </div>
               <p className="text-[11px] text-[#6E6E73]">
-                Desglose estimado en mano de obra, materiales, maquinarias y herramientas, y servicios.
+                {fromQuoteApus
+                  ? 'Calculados automáticamente desde los APUs asociados a la cotización del proyecto.'
+                  : 'Desglose estimado en mano de obra, materiales, maquinarias y herramientas, y servicios.'}
               </p>
             </div>
           </div>
@@ -217,7 +239,7 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
               className="mac-btn-secondary !px-3 !py-1.5 text-xs"
             >
               <Pencil className="h-3.5 w-3.5" />
-              <span>Editar estimados</span>
+              <span>{fromQuoteApus ? 'Editar presupuesto' : 'Editar estimados'}</span>
             </button>
           )}
         </div>
@@ -252,6 +274,12 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
                       min={0}
                       step="1"
                       placeholder="0"
+                      disabled={fromQuoteApus}
+                      title={
+                        fromQuoteApus
+                          ? 'Calculado automáticamente desde los APUs de la cotización'
+                          : undefined
+                      }
                       className="mac-input text-right text-xs"
                       value={estimateTexts[cat]}
                       onChange={(e) =>

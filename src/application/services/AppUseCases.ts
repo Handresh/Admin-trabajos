@@ -40,6 +40,7 @@ import {
   createEmptyProjectEstimates,
   deriveEstimatesFromQuote,
   normalizeProjectEstimates,
+  resolveProjectEstimates,
   validateProjectExpenseInput,
 } from '@/domain/projectEconomy';
 import { calculateProjectProgress, calculateQuoteTotals } from '@/domain/quoteCalculator';
@@ -321,7 +322,32 @@ export class AppUseCases {
       updatedAt: nowIso(),
     };
 
-    return this.repo.saveQuote(updated, `Presupuesto ${updated.quoteNumber} actualizado`);
+    const savedQuote = await this.repo.saveQuote(
+      updated,
+      `Presupuesto ${updated.quoteNumber} actualizado`,
+    );
+
+    if (savedQuote.convertedProjectId) {
+      const linkedProject = snapshot.projects.find(
+        (p) => p.id === savedQuote.convertedProjectId,
+      );
+      if (linkedProject) {
+        const resolved = resolveProjectEstimates(linkedProject, savedQuote, snapshot.apus);
+        if (resolved.source === 'quote_apus') {
+          await this.repo.saveProject(
+            {
+              ...linkedProject,
+              budgetAmount: savedQuote.total,
+              budgetEstimates: resolved.estimates,
+              updatedAt: nowIso(),
+            },
+            `Economía de ${linkedProject.projectNumber} sincronizada desde ${savedQuote.quoteNumber}`,
+          );
+        }
+      }
+    }
+
+    return savedQuote;
   }
 
   async changeQuoteStatus(
@@ -976,7 +1002,35 @@ export class AppUseCases {
       updatedAt: nowIso(),
     };
 
-    return this.repo.saveApu(updated, `APU actualizado: ${updated.code}`);
+    const savedApu = await this.repo.saveApu(updated, `APU actualizado: ${updated.code}`);
+    const nextApus = snapshot.apus.map((a) => (a.id === savedApu.id ? savedApu : a));
+    const quoteById = new Map(snapshot.quotes.map((q) => [q.id, q]));
+
+    for (const project of snapshot.projects) {
+      if (!project.quoteId) continue;
+      const linkedQuote = quoteById.get(project.quoteId);
+      if (!linkedQuote) continue;
+
+      const usesApu = linkedQuote.items.some(
+        (item) =>
+          item.apuId === savedApu.id ||
+          (item.apuCode &&
+            (item.apuCode.toLowerCase() === savedApu.code.toLowerCase() ||
+              item.apuCode.toLowerCase() === existing.code.toLowerCase())),
+      );
+      if (!usesApu) continue;
+
+      await this.repo.saveProject(
+        {
+          ...project,
+          budgetEstimates: deriveEstimatesFromQuote(linkedQuote, nextApus),
+          updatedAt: nowIso(),
+        },
+        `Estimados de ${project.projectNumber} actualizados desde ${savedApu.code}`,
+      );
+    }
+
+    return savedApu;
   }
 
   async deleteApu(user: Profile, apuId: string): Promise<void> {

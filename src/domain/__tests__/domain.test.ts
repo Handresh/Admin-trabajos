@@ -34,6 +34,7 @@ import {
   calculateProjectEconomySummary,
   createEmptyProjectEstimates,
   deriveEstimatesFromQuote,
+  resolveProjectEstimates,
   validateProjectExpenseInput,
 } from '../projectEconomy';
 import type { Apu, Profile, Project, Quote } from '../types';
@@ -627,5 +628,58 @@ describe('Economía del proyecto', () => {
         documentRef: '',
       }),
     ).toBe('El monto del gasto debe ser mayor a 0.');
+
+    const projectWithZeroManual = makeProject({
+      quoteId: quote.id,
+      budgetEstimates: createEmptyProjectEstimates(),
+    });
+    const resolvedFromApus = resolveProjectEstimates(
+      projectWithZeroManual,
+      quote,
+      [apuSample],
+    );
+    expect(resolvedFromApus.source).toBe('quote_apus');
+    expect(resolvedFromApus.matchedApuItems).toBe(1);
+    expect(resolvedFromApus.estimates).toEqual({
+      mano_obra: 60000,
+      materiales: 45000,
+      maquinarias_herramientas: 9000,
+      servicios: 6000,
+    });
+
+    const quoteByCodeOnly = makeQuote({
+      items: [
+        {
+          id: 'qi-2',
+          description: 'Punto eléctrico',
+          quantity: 2,
+          unitPrice: 40000,
+          subtotal: 80000,
+          apuId: null,
+          apuCode: 'apu-ele-001',
+          unit: 'Unid',
+        },
+      ],
+    });
+    const resolvedByCode = resolveProjectEstimates(
+      projectWithZeroManual,
+      quoteByCodeOnly,
+      [apuSample],
+    );
+    expect(resolvedByCode.source).toBe('quote_apus');
+    expect(resolvedByCode.estimates.mano_obra).toBe(40000);
+
+    const directProject = makeProject({
+      quoteId: null,
+      budgetEstimates: {
+        mano_obra: 100000,
+        materiales: 50000,
+        maquinarias_herramientas: 0,
+        servicios: 25000,
+      },
+    });
+    const resolvedManual = resolveProjectEstimates(directProject, null, [apuSample]);
+    expect(resolvedManual.source).toBe('manual');
+    expect(resolvedManual.estimates.mano_obra).toBe(100000);
   });
 });
