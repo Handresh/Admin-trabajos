@@ -6,12 +6,12 @@ import { getClientFacingQuoteItems } from '@/domain/quoteCalculator';
 import type { Client, CompanySettings, Quote } from '@/domain/types';
 import { QUOTE_STATUS_META } from '@/domain/workflows';
 
-export function downloadQuotePdf(
+function buildQuotePdfDocument(
   quote: Quote,
   client: Client | undefined,
   company: CompanySettings,
   creatorName?: string,
-): void {
+): jsPDF {
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -288,5 +288,26 @@ export function downloadQuotePdf(
     });
   }
 
+  return doc;
+}
+
+export function downloadQuotePdf(
+  quote: Quote,
+  client: Client | undefined,
+  company: CompanySettings,
+  creatorName?: string,
+): void {
+  const doc = buildQuotePdfDocument(quote, client, company, creatorName);
   doc.save(`Presupuesto-${quote.quoteNumber}.pdf`);
+}
+
+export function createQuotePdfBlobUrl(
+  quote: Quote,
+  client: Client | undefined,
+  company: CompanySettings,
+  creatorName?: string,
+): string {
+  const doc = buildQuotePdfDocument(quote, client, company, creatorName);
+  const blob = doc.output('blob');
+  return URL.createObjectURL(blob);
 }
