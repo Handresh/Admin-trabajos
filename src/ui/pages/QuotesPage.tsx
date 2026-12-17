@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
-  Download,
   Eye,
   FileText,
   FolderPlus,
@@ -30,7 +29,6 @@ import type {
   QuoteStatus,
 } from '@/domain/types';
 import { QUOTE_STATUS_META } from '@/domain/workflows';
-import { downloadQuotePdf } from '@/infrastructure/pdf/quotePdfGenerator';
 import { useApp } from '@/state/AppContext';
 import { EmptyState } from '@/ui/components/EmptyState';
 import { Modal } from '@/ui/components/Modal';
@@ -376,22 +374,6 @@ export const QuotesPage: React.FC = () => {
                           >
                             <Eye className="h-3.5 w-3.5" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              downloadQuotePdf(
-                                quote,
-                                client,
-                                workspace.company,
-                                creator?.fullName,
-                              )
-                            }
-                            className="mac-btn-secondary !p-2"
-                            title="Descargar PDF"
-                            aria-label="Descargar PDF"
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                          </button>
                           {canConvertQuoteToProject(currentUser, quote) && (
                             <button
                               type="button"
@@ -443,22 +425,6 @@ export const QuotesPage: React.FC = () => {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    downloadQuotePdf(
-                      editingQuote,
-                      clientById.get(editingQuote.clientId),
-                      workspace.company,
-                      profileById.get(editingQuote.createdBy)?.fullName,
-                    )
-                  }
-                  className="mac-btn-secondary !px-3 !py-1.5 text-xs"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Descargar PDF</span>
-                </button>
-
                 {canApproveOrRejectQuote(currentUser, editingQuote) && (
                   <>
                     {editingQuote.status !== 'enviado' && (

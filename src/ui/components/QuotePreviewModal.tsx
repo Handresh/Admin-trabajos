@@ -47,20 +47,9 @@ export const QuotePreviewModal: React.FC<QuotePreviewModalProps> = ({
       title={`Vista previa PDF — ${quote.quoteNumber}`}
       subtitle="Documento PDF exacto que recibirá el cliente."
       maxWidthClass="max-w-4xl"
-    >
-      <div className="space-y-4">
-        {pdfUrl ? (
-          <iframe
-            src={pdfUrl}
-            title={`Vista previa PDF ${quote.quoteNumber}`}
-            className="h-[72vh] w-full rounded-xl border border-black/10 bg-[#F5F5F7]"
-          />
-        ) : (
-          <div className="flex h-[72vh] items-center justify-center rounded-xl border border-black/10 bg-[#F5F5F7] text-xs text-[#6E6E73]">
-            Generando vista previa del PDF…
-          </div>
-        )}
-
+      panelClassName="h-[88vh]"
+      bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden p-4"
+      footer={
         <div className="flex flex-wrap items-center justify-end gap-2">
           {pdfUrl && (
             <button
@@ -84,7 +73,19 @@ export const QuotePreviewModal: React.FC<QuotePreviewModalProps> = ({
             <span>Descargar PDF</span>
           </button>
         </div>
-      </div>
+      }
+    >
+      {pdfUrl ? (
+        <iframe
+          src={pdfUrl}
+          title={`Vista previa PDF ${quote.quoteNumber}`}
+          className="h-full w-full flex-1 rounded-xl border border-black/10 bg-[#F5F5F7]"
+        />
+      ) : (
+        <div className="flex h-full flex-1 items-center justify-center rounded-xl border border-black/10 bg-[#F5F5F7] text-xs text-[#6E6E73]">
+          Generando vista previa del PDF…
+        </div>
+      )}
     </Modal>
   );
 };
