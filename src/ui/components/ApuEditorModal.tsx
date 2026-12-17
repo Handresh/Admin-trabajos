@@ -1,10 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import {
+  APU_COMMON_CATEGORIES,
   APU_COMMON_UNITS,
   APU_RESOURCE_CATEGORY_LABELS,
   APU_RESOURCE_CATEGORY_ORDER,
   calculateApuTotals,
+  generateNextApuCode,
+  normalizeApuCategoryPrefix,
 } from '@/domain/apuCalculator';
 import { formatCLP } from '@/domain/currency';
 import type { Apu, ApuInput, ApuResourceCategory, ApuResourceInput } from '@/domain/types';
@@ -13,6 +16,7 @@ import { Modal } from './Modal';
 interface ApuEditorModalProps {
   open: boolean;
   apu: Apu | null;
+  existingApus: Apu[];
   readOnly: boolean;
   onClose: () => void;
   onSave: (input: ApuInput, existingId?: string) => Promise<void>;
@@ -30,12 +34,12 @@ const createEmptyResource = (): ApuResourceInput => ({
 export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
   open,
   apu,
+  existingApus,
   readOnly,
   onClose,
   onSave,
   onDelete,
 }) => {
-  const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [unit, setUnit] = useState('UN');
   const [category, setCategory] = useState('General');
@@ -46,7 +50,6 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
   useEffect(() => {
     if (!open) return;
     if (apu) {
-      setCode(apu.code);
       setName(apu.name);
       setUnit(apu.unit);
       setCategory(apu.category);
@@ -64,7 +67,6 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
           : [createEmptyResource()],
       );
     } else {
-      setCode('');
       setName('');
       setUnit('UN');
       setCategory('General');
@@ -72,6 +74,27 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
       setResources([createEmptyResource()]);
     }
   }, [open, apu]);
+
+  const autoCode = useMemo(() => {
+    const otherCodes = existingApus
+      .filter((a) => !apu || a.id !== apu.id)
+      .map((a) => a.code);
+    if (apu) {
+      const nextPrefix = normalizeApuCategoryPrefix(category);
+      if (apu.code.toUpperCase().startsWith(`APU-${nextPrefix}-`)) {
+        return apu.code;
+      }
+    }
+    return generateNextApuCode(category, otherCodes);
+  }, [apu, category, existingApus]);
+
+  const unitOptions = useMemo(() => {
+    const list: string[] = [...APU_COMMON_UNITS];
+    if (unit && !list.includes(unit)) {
+      list.unshift(unit);
+    }
+    return list;
+  }, [unit]);
 
   const liveTotals = calculateApuTotals(resources);
 
@@ -97,7 +120,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
     try {
       await onSave(
         {
-          code,
+          code: autoCode,
           name,
           unit,
           category,
@@ -118,13 +141,13 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
       onClose={onClose}
       title={
         apu
-          ? `${readOnly ? 'Detalle APU' : 'Editar APU'} — ${apu.code}`
+          ? `${readOnly ? 'Detalle APU' : 'Editar APU'} — ${autoCode}`
           : 'Nuevo APU (Análisis de Precio Unitario)'
       }
       subtitle={
         readOnly
           ? 'Vista de solo lectura. Puedes agregar este APU al armar tus presupuestos.'
-          : 'Desglosa materiales, mano de obra, equipos y otros para calcular el precio unitario en CLP.'
+          : 'El código se genera automáticamente según la categoría (ej. APU-GAS-001).'
       }
       maxWidthClass="max-w-4xl"
       footer={
@@ -165,17 +188,17 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
     >
       <form id="apu-editor-form" onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-          <div className="sm:col-span-2">
-            <label className="mb-1 block text-xs font-medium text-[#48484A]">Código</label>
+          <div className="sm:col-span-3">
+            <label className="mb-1 block text-xs font-medium text-[#48484A]">
+              Código automático
+            </label>
             <input
-              disabled={readOnly}
-              className="mac-input"
-              placeholder="Auto (APU-001)"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
+              disabled
+              className="mac-input font-semibold text-[#5856D6]"
+              value={autoCode}
             />
           </div>
-          <div className="sm:col-span-5">
+          <div className="sm:col-span-4">
             <label className="mb-1 block text-xs font-medium text-[#48484A]">
               Nombre de la partida *
             </label>
@@ -183,36 +206,42 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
               required
               disabled={readOnly}
               className="mac-input"
-              placeholder="Ej: Instalación punto eléctrico embutido"
+              placeholder="Ej: Instalación punto eléctrico"
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
           </div>
           <div className="sm:col-span-2">
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Unidad *</label>
-            <input
+            <select
               required
               disabled={readOnly}
-              list="apu-common-units"
               className="mac-input"
               value={unit}
               onChange={(e) => setUnit(e.target.value)}
-            />
-            <datalist id="apu-common-units">
-              {APU_COMMON_UNITS.map((u) => (
-                <option key={u} value={u} />
+            >
+              {unitOptions.map((u) => (
+                <option key={u} value={u}>
+                  {u}
+                </option>
               ))}
-            </datalist>
+            </select>
           </div>
           <div className="sm:col-span-3">
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Categoría</label>
             <input
               disabled={readOnly}
+              list="apu-common-categories"
               className="mac-input"
-              placeholder="Ej: Eléctrico, Clima, Obra"
+              placeholder="Ej: Gasfitería, Eléctrico"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
             />
+            <datalist id="apu-common-categories">
+              {APU_COMMON_CATEGORIES.map((cat) => (
+                <option key={cat} value={cat} />
+              ))}
+            </datalist>
           </div>
         </div>
 
@@ -246,6 +275,12 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
               </button>
             )}
           </div>
+
+          <datalist id="apu-common-units">
+            {APU_COMMON_UNITS.map((u) => (
+              <option key={u} value={u} />
+            ))}
+          </datalist>
 
           <div className="hidden grid-cols-12 gap-2 px-2 pb-1.5 text-[11px] font-semibold text-[#6E6E73] sm:grid">
             <div className="col-span-2">Categoría</div>
@@ -294,6 +329,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                   <div className="col-span-3 sm:col-span-1">
                     <input
                       disabled={readOnly}
+                      list="apu-common-units"
                       className="mac-input !py-1.5 text-center text-xs"
                       placeholder="UN"
                       value={res.unit}

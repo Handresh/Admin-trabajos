@@ -15,7 +15,47 @@ export const APU_RESOURCE_CATEGORY_ORDER: ApuResourceCategory[] = [
   'otros',
 ];
 
-export const APU_COMMON_UNITS = ['UN', 'm²', 'm³', 'ml', 'gl', 'hr', 'día', 'kg'] as const;
+export const APU_COMMON_UNITS = ['UN', 'ml', 'm2', 'm3', 'Kg', 'Lt', 'GL', 'hr', 'día'] as const;
+
+export const APU_COMMON_CATEGORIES = [
+  'General',
+  'Eléctrico',
+  'Gasfitería',
+  'Climatización',
+  'Iluminación',
+  'Obras civiles',
+  'Pintura',
+  'Terminaciones',
+] as const;
+
+export function normalizeApuCategoryPrefix(category: string): string {
+  const cleaned = category
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toUpperCase();
+
+  if (!cleaned) return 'GEN';
+  return cleaned.slice(0, 3);
+}
+
+export function generateNextApuCode(category: string, existingCodes: string[]): string {
+  const prefix = normalizeApuCategoryPrefix(category);
+  const pattern = new RegExp(`^APU-${prefix}-(\\d+)$`, 'i');
+  let maxSeq = 0;
+
+  for (const code of existingCodes) {
+    const match = pattern.exec(code.trim());
+    if (match) {
+      const seq = Number.parseInt(match[1], 10);
+      if (Number.isFinite(seq) && seq > maxSeq) {
+        maxSeq = seq;
+      }
+    }
+  }
+
+  return `APU-${prefix}-${String(maxSeq + 1).padStart(3, '0')}`;
+}
 
 export interface ApuTotalsResult {
   resourcesWithSubtotal: ApuResource[];

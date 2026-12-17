@@ -430,7 +430,7 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
       return [
         {
           id: 'apu-1',
-          code: 'APU-001',
+          code: 'APU-ELE-001',
           name: 'Instalación punto eléctrico embutido 10A',
           unit: 'UN',
           category: 'Eléctrico',
@@ -447,7 +447,7 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
         },
         {
           id: 'apu-2',
-          code: 'APU-002',
+          code: 'APU-CLI-001',
           name: 'Mantención preventiva equipo split hasta 24.000 BTU',
           unit: 'UN',
           category: 'Climatización',
@@ -464,7 +464,7 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
         },
         {
           id: 'apu-3',
-          code: 'APU-003',
+          code: 'APU-ILU-001',
           name: 'Suministro e instalación luminaria LED industrial 150W',
           unit: 'UN',
           category: 'Iluminación',

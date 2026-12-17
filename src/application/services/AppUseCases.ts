@@ -1,5 +1,10 @@
 import { DEFAULT_TAX_PERCENT } from '@/domain/currency';
-import { calculateApuTotals, validateApuInput } from '@/domain/apuCalculator';
+import {
+  calculateApuTotals,
+  generateNextApuCode,
+  normalizeApuCategoryPrefix,
+  validateApuInput,
+} from '@/domain/apuCalculator';
 import {
   getClientDisplayName,
   normalizeClientFields,
@@ -765,18 +770,11 @@ export class AppUseCases {
     const cleanResources = input.resources.filter((r) => r.description.trim().length > 0);
     const totals = calculateApuTotals(cleanResources);
 
-    let code = input.code.trim().toUpperCase();
-    if (!code) {
-      let maxNum = 0;
-      for (const existing of snapshot.apus) {
-        const match = /^APU-(\d+)$/i.exec(existing.code);
-        if (match) {
-          const num = Number.parseInt(match[1], 10);
-          if (Number.isFinite(num) && num > maxNum) maxNum = num;
-        }
-      }
-      code = `APU-${String(maxNum + 1).padStart(3, '0')}`;
-    }
+    const category = input.category.trim() || 'General';
+    const code = generateNextApuCode(
+      category,
+      snapshot.apus.map((a) => a.code),
+    );
 
     const timestamp = nowIso();
     const apu: Apu = {
@@ -784,7 +782,7 @@ export class AppUseCases {
       code,
       name: input.name.trim(),
       unit: input.unit.trim(),
-      category: input.category.trim() || 'General',
+      category,
       description: input.description.trim(),
       resources: totals.resourcesWithSubtotal.map((r) => ({ ...r, id: createId() })),
       materialsTotal: totals.materialsTotal,
@@ -818,12 +816,22 @@ export class AppUseCases {
     const cleanResources = input.resources.filter((r) => r.description.trim().length > 0);
     const totals = calculateApuTotals(cleanResources);
 
+    const category = input.category.trim() || 'General';
+    const nextPrefix = normalizeApuCategoryPrefix(category);
+    const keepsSamePrefix = existing.code.toUpperCase().startsWith(`APU-${nextPrefix}-`);
+    const code = keepsSamePrefix
+      ? existing.code
+      : generateNextApuCode(
+          category,
+          snapshot.apus.filter((a) => a.id !== existing.id).map((a) => a.code),
+        );
+
     const updated: Apu = {
       ...existing,
-      code: input.code.trim().toUpperCase() || existing.code,
+      code,
       name: input.name.trim(),
       unit: input.unit.trim(),
-      category: input.category.trim() || 'General',
+      category,
       description: input.description.trim(),
       resources: totals.resourcesWithSubtotal.map((r) => ({
         ...r,

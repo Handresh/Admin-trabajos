@@ -11,7 +11,12 @@ import {
   canViewProjectBudget,
   canViewQuote,
 } from '../permissions';
-import { calculateApuTotals } from '../apuCalculator';
+import {
+  APU_COMMON_UNITS,
+  calculateApuTotals,
+  generateNextApuCode,
+  normalizeApuCategoryPrefix,
+} from '../apuCalculator';
 import {
   calculateProjectProgress,
   calculateQuoteTotals,
@@ -249,6 +254,19 @@ describe('APUs (Análisis de Precios Unitarios)', () => {
     expect(canViewApus(employeeA)).toBe(true);
     expect(canManageApus(adminUser)).toBe(true);
     expect(canManageApus(employeeA)).toBe(false);
+  });
+
+  it('genera código automático APU-<CATEGORIA>-<NNN> y soporta unidades requeridas', () => {
+    expect(normalizeApuCategoryPrefix('Gasfitería')).toBe('GAS');
+    expect(normalizeApuCategoryPrefix('Eléctrico')).toBe('ELE');
+    expect(normalizeApuCategoryPrefix('')).toBe('GEN');
+
+    const nextGas = generateNextApuCode('Gasfitería', ['APU-GAS-001', 'APU-ELE-004']);
+    expect(nextGas).toBe('APU-GAS-002');
+
+    for (const unit of ['ml', 'm2', 'm3', 'Kg', 'Lt', 'GL']) {
+      expect(APU_COMMON_UNITS).toContain(unit);
+    }
   });
 });
 

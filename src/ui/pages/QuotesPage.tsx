@@ -1271,6 +1271,7 @@ export const QuotesPage: React.FC = () => {
       <ApuEditorModal
         open={apuEditorOpen}
         apu={editingApu}
+        existingApus={workspace.apus}
         readOnly={!manageApus}
         onClose={() => setApuEditorOpen(false)}
         onSave={handleSaveApu}
