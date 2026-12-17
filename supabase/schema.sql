@@ -200,8 +200,22 @@ create table if not exists public.project_expenses (
 -- Índices recomendados
 create index if not exists idx_quotes_client on public.quotes (client_id);
 create index if not exists idx_quotes_created_by on public.quotes (created_by);
+create index if not exists idx_quotes_approved_by on public.quotes (approved_by);
+create index if not exists idx_quote_items_quote on public.quote_items (quote_id);
+create index if not exists idx_quote_items_apu on public.quote_items (apu_id);
+create index if not exists idx_apu_resources_apu on public.apu_resources (apu_id);
+create index if not exists idx_apu_resources_material on public.apu_resources (material_id);
+create index if not exists idx_apus_created_by on public.apus (created_by);
+create index if not exists idx_materials_created_by on public.materials (created_by);
 create index if not exists idx_projects_client on public.projects (client_id);
+create index if not exists idx_projects_quote on public.projects (quote_id);
+create index if not exists idx_projects_created_by on public.projects (created_by);
 create index if not exists idx_assignments_user on public.project_assignments (user_id);
+create index if not exists idx_project_tasks_project on public.project_tasks (project_id);
+create index if not exists idx_project_notes_project on public.project_notes (project_id);
+create index if not exists idx_project_notes_author on public.project_notes (author_id);
+create index if not exists idx_project_expenses_project on public.project_expenses (project_id);
+create index if not exists idx_project_expenses_created_by on public.project_expenses (created_by);
 
 -- -----------------------------------------------------------------------------
 -- 2. Funciones auxiliares y Triggers
@@ -216,9 +230,12 @@ set search_path = public
 as $$
   select exists (
     select 1 from public.profiles
-    where id = auth.uid() and role = 'admin' and active = true
+    where id = (select auth.uid()) and role = 'admin' and active = true
   );
 $$;
+
+revoke all on function public.is_admin() from public, anon;
+grant execute on function public.is_admin() to authenticated;
 
 create or replace function public.is_assigned_to_project(target_project_id uuid)
 returns boolean
@@ -229,13 +246,17 @@ set search_path = public
 as $$
   select exists (
     select 1 from public.project_assignments
-    where project_id = target_project_id and user_id = auth.uid()
+    where project_id = target_project_id and user_id = (select auth.uid())
   );
 $$;
+
+revoke all on function public.is_assigned_to_project(uuid) from public, anon;
+grant execute on function public.is_assigned_to_project(uuid) to authenticated;
 
 create or replace function public.set_updated_at()
 returns trigger
 language plpgsql
+set search_path = ''
 as $$
 begin
   new.updated_at = now();
@@ -269,14 +290,25 @@ language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  assigned_role text;
 begin
+  if not exists (select 1 from public.profiles) then
+    assigned_role := 'admin';
+  else
+    assigned_role := coalesce(new.raw_app_meta_data ->> 'role', 'employee');
+  end if;
+
   insert into public.profiles (id, full_name, email, role, job_title)
   values (
     new.id,
     coalesce(new.raw_user_meta_data ->> 'full_name', split_part(new.email, '@', 1)),
     new.email,
-    coalesce(new.raw_user_meta_data ->> 'role', 'employee'),
-    coalesce(new.raw_user_meta_data ->> 'job_title', 'Técnico')
+    assigned_role,
+    case
+      when assigned_role = 'admin' then 'Administrador General'
+      else coalesce(new.raw_user_meta_data ->> 'job_title', 'Técnico')
+    end
   )
   on conflict (id) do nothing;
   return new;
@@ -287,6 +319,8 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
 after insert on auth.users
 for each row execute function public.handle_new_user();
+
+revoke all on function public.handle_new_user() from public, anon, authenticated;
 
 -- -----------------------------------------------------------------------------
 -- 3. Row Level Security (RLS)
@@ -309,8 +343,12 @@ alter table public.materials enable row level security;
 -- company_settings: todos leen (para PDF), solo admin edita
 create policy "company_read_all" on public.company_settings
   for select to authenticated using (true);
-create policy "company_admin_write" on public.company_settings
-  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "company_admin_insert" on public.company_settings
+  for insert to authenticated with check (public.is_admin());
+create policy "company_admin_update" on public.company_settings
+  for update to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "company_admin_delete" on public.company_settings
+  for delete to authenticated using (public.is_admin());
 
 -- profiles: usuarios activos pueden leer equipo; solo admin gestiona roles
 create policy "profiles_read_all" on public.profiles
@@ -322,7 +360,7 @@ create policy "profiles_admin_update" on public.profiles
 create policy "clients_read_all" on public.clients
   for select to authenticated using (true);
 create policy "clients_insert_all" on public.clients
-  for insert to authenticated with check (true);
+  for insert to authenticated with check ((select auth.uid()) is not null);
 create policy "clients_admin_update" on public.clients
   for update to authenticated using (public.is_admin()) with check (public.is_admin());
 create policy "clients_admin_delete" on public.clients
@@ -331,21 +369,21 @@ create policy "clients_admin_delete" on public.clients
 -- quotes: admin ve/gestiona todo; empleado solo sus propios presupuestos y edita borradores
 create policy "quotes_select" on public.quotes
   for select to authenticated
-  using (public.is_admin() or created_by = auth.uid());
+  using (public.is_admin() or created_by = (select auth.uid()));
 
 create policy "quotes_insert" on public.quotes
   for insert to authenticated
   with check (
     public.is_admin()
-    or (created_by = auth.uid() and status in ('borrador', 'en_revision'))
+    or (created_by = (select auth.uid()) and status in ('borrador', 'en_revision'))
   );
 
 create policy "quotes_update" on public.quotes
   for update to authenticated
-  using (public.is_admin() or (created_by = auth.uid() and status = 'borrador'))
+  using (public.is_admin() or (created_by = (select auth.uid()) and status = 'borrador'))
   with check (
     public.is_admin()
-    or (created_by = auth.uid() and status in ('borrador', 'en_revision'))
+    or (created_by = (select auth.uid()) and status in ('borrador', 'en_revision'))
   );
 
 create policy "quotes_delete_admin" on public.quotes
@@ -357,22 +395,40 @@ create policy "quote_items_select" on public.quote_items
   using (
     exists (
       select 1 from public.quotes q
-      where q.id = quote_id and (public.is_admin() or q.created_by = auth.uid())
+      where q.id = quote_id and (public.is_admin() or q.created_by = (select auth.uid()))
     )
   );
 
-create policy "quote_items_write" on public.quote_items
-  for all to authenticated
+create policy "quote_items_insert" on public.quote_items
+  for insert to authenticated
+  with check (
+    exists (
+      select 1 from public.quotes q
+      where q.id = quote_id and (public.is_admin() or (q.created_by = (select auth.uid()) and q.status = 'borrador'))
+    )
+  );
+
+create policy "quote_items_update" on public.quote_items
+  for update to authenticated
   using (
     exists (
       select 1 from public.quotes q
-      where q.id = quote_id and (public.is_admin() or (q.created_by = auth.uid() and q.status = 'borrador'))
+      where q.id = quote_id and (public.is_admin() or (q.created_by = (select auth.uid()) and q.status = 'borrador'))
     )
   )
   with check (
     exists (
       select 1 from public.quotes q
-      where q.id = quote_id and (public.is_admin() or (q.created_by = auth.uid() and q.status = 'borrador'))
+      where q.id = quote_id and (public.is_admin() or (q.created_by = (select auth.uid()) and q.status = 'borrador'))
+    )
+  );
+
+create policy "quote_items_delete" on public.quote_items
+  for delete to authenticated
+  using (
+    exists (
+      select 1 from public.quotes q
+      where q.id = quote_id and (public.is_admin() or (q.created_by = (select auth.uid()) and q.status = 'borrador'))
     )
   );
 
@@ -395,20 +451,32 @@ create policy "projects_delete_admin" on public.projects
 -- project_assignments: lectura para involucrados/admin; escritura solo admin
 create policy "assignments_select" on public.project_assignments
   for select to authenticated
-  using (public.is_admin() or user_id = auth.uid() or public.is_assigned_to_project(project_id));
+  using (public.is_admin() or user_id = (select auth.uid()) or public.is_assigned_to_project(project_id));
 
-create policy "assignments_admin_write" on public.project_assignments
-  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "assignments_admin_insert" on public.project_assignments
+  for insert to authenticated with check (public.is_admin());
+create policy "assignments_admin_update" on public.project_assignments
+  for update to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "assignments_admin_delete" on public.project_assignments
+  for delete to authenticated using (public.is_admin());
 
 -- project_tasks y project_notes: admin o empleados asignados al proyecto
 create policy "tasks_select" on public.project_tasks
   for select to authenticated
   using (public.is_admin() or public.is_assigned_to_project(project_id));
 
-create policy "tasks_write" on public.project_tasks
-  for all to authenticated
+create policy "tasks_insert" on public.project_tasks
+  for insert to authenticated
+  with check (public.is_admin() or public.is_assigned_to_project(project_id));
+
+create policy "tasks_update" on public.project_tasks
+  for update to authenticated
   using (public.is_admin() or public.is_assigned_to_project(project_id))
   with check (public.is_admin() or public.is_assigned_to_project(project_id));
+
+create policy "tasks_delete" on public.project_tasks
+  for delete to authenticated
+  using (public.is_admin() or public.is_assigned_to_project(project_id));
 
 create policy "notes_select" on public.project_notes
   for select to authenticated
@@ -425,19 +493,31 @@ create policy "project_expenses_admin_all" on public.project_expenses
 -- apus y apu_resources: todos leen; solo admin crea, edita y elimina
 create policy "apus_read_all" on public.apus
   for select to authenticated using (true);
-create policy "apus_admin_write" on public.apus
-  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "apus_admin_insert" on public.apus
+  for insert to authenticated with check (public.is_admin());
+create policy "apus_admin_update" on public.apus
+  for update to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "apus_admin_delete" on public.apus
+  for delete to authenticated using (public.is_admin());
 
 create policy "apu_resources_read_all" on public.apu_resources
   for select to authenticated using (true);
-create policy "apu_resources_admin_write" on public.apu_resources
-  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "apu_resources_admin_insert" on public.apu_resources
+  for insert to authenticated with check (public.is_admin());
+create policy "apu_resources_admin_update" on public.apu_resources
+  for update to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "apu_resources_admin_delete" on public.apu_resources
+  for delete to authenticated using (public.is_admin());
 
 -- materials: todos leen; solo admin crea, edita y elimina
 create policy "materials_read_all" on public.materials
   for select to authenticated using (true);
-create policy "materials_admin_write" on public.materials
-  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "materials_admin_insert" on public.materials
+  for insert to authenticated with check (public.is_admin());
+create policy "materials_admin_update" on public.materials
+  for update to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "materials_admin_delete" on public.materials
+  for delete to authenticated using (public.is_admin());
 
 -- -----------------------------------------------------------------------------
 -- 4. Publicación Realtime

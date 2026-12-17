@@ -18,6 +18,11 @@ export interface DataRepository {
   getSnapshot(): Promise<WorkspaceSnapshot>;
   getCurrentUser(): Promise<Profile | null>;
   signIn(email: string, password: string): Promise<Profile>;
+  signUp?(
+    fullName: string,
+    email: string,
+    password: string,
+  ): Promise<{ profile: Profile | null; needsEmailConfirmation: boolean }>;
   signOut(): Promise<void>;
   switchDemoUser?(userId: string): Promise<Profile>;
   resetDemoData?(): Promise<WorkspaceSnapshot>;

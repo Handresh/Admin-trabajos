@@ -64,6 +64,47 @@ export class SupabaseDataRepository implements DataRepository {
     return profile;
   }
 
+  async signUp(
+    fullName: string,
+    email: string,
+    password: string,
+  ): Promise<{ profile: Profile | null; needsEmailConfirmation: boolean }> {
+    const cleanName = fullName.trim();
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanName) {
+      throw new Error('Ingresa tu nombre completo.');
+    }
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      throw new Error('Ingresa un correo electrónico válido.');
+    }
+    if (password.length < 6) {
+      throw new Error('La contraseña debe tener al menos 6 caracteres.');
+    }
+
+    const emailRedirectTo =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}${window.location.pathname}`
+        : undefined;
+
+    const { data, error } = await this.client.auth.signUp({
+      email: cleanEmail,
+      password,
+      options: {
+        data: { full_name: cleanName },
+        emailRedirectTo,
+      },
+    });
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    if (data.session) {
+      const profile = await this.getCurrentUser();
+      return { profile, needsEmailConfirmation: false };
+    }
+    return { profile: null, needsEmailConfirmation: true };
+  }
+
   async signOut(): Promise<void> {
     await this.client.auth.signOut();
   }
@@ -99,6 +140,7 @@ export class SupabaseDataRepository implements DataRepository {
       this.client.from('materials').select('*').order('name'),
     ]);
 
+    if (companyRes.error) throw new Error(companyRes.error.message);
     if (profilesRes.error) throw new Error(profilesRes.error.message);
     if (clientsRes.error) throw new Error(clientsRes.error.message);
     if (quotesRes.error) throw new Error(quotesRes.error.message);
@@ -404,38 +446,52 @@ export class SupabaseDataRepository implements DataRepository {
   }
 
   async saveProject(project: Project): Promise<Project> {
-    const { error } = await this.client.from('projects').upsert({
-      id: project.id,
-      project_number: project.projectNumber,
-      client_id: project.clientId,
-      quote_id: project.quoteId,
-      title: project.title,
-      description: project.description,
-      address: project.address,
-      status: project.status,
-      priority: project.priority,
-      start_date: project.startDate,
-      due_date: project.dueDate,
-      budget_amount: project.budgetAmount,
-      est_mano_obra: project.budgetEstimates.mano_obra,
-      est_materiales: project.budgetEstimates.materiales,
-      est_maquinarias_herramientas: project.budgetEstimates.maquinarias_herramientas,
-      est_servicios: project.budgetEstimates.servicios,
-      progress: project.progress,
-      created_by: project.createdBy,
-      updated_at: project.updatedAt,
-    });
-    if (error) throw new Error(error.message);
+    const current = await this.getCurrentUser();
+    const isAdminUser = current?.role === 'admin';
 
-    // Sincronizar asignaciones, tareas y notas
-    await this.client.from('project_assignments').delete().eq('project_id', project.id);
-    if (project.assignedUserIds.length > 0) {
-      await this.client.from('project_assignments').insert(
-        project.assignedUserIds.map((userId) => ({
-          project_id: project.id,
-          user_id: userId,
-        })),
-      );
+    if (isAdminUser) {
+      const { error } = await this.client.from('projects').upsert({
+        id: project.id,
+        project_number: project.projectNumber,
+        client_id: project.clientId,
+        quote_id: project.quoteId,
+        title: project.title,
+        description: project.description,
+        address: project.address,
+        status: project.status,
+        priority: project.priority,
+        start_date: project.startDate,
+        due_date: project.dueDate,
+        budget_amount: project.budgetAmount,
+        est_mano_obra: project.budgetEstimates.mano_obra,
+        est_materiales: project.budgetEstimates.materiales,
+        est_maquinarias_herramientas: project.budgetEstimates.maquinarias_herramientas,
+        est_servicios: project.budgetEstimates.servicios,
+        progress: project.progress,
+        created_by: project.createdBy,
+        updated_at: project.updatedAt,
+      });
+      if (error) throw new Error(error.message);
+
+      await this.client.from('project_assignments').delete().eq('project_id', project.id);
+      if (project.assignedUserIds.length > 0) {
+        await this.client.from('project_assignments').insert(
+          project.assignedUserIds.map((userId) => ({
+            project_id: project.id,
+            user_id: userId,
+          })),
+        );
+      }
+    } else {
+      const { error } = await this.client
+        .from('projects')
+        .update({
+          status: project.status,
+          progress: project.progress,
+          updated_at: project.updatedAt,
+        })
+        .eq('id', project.id);
+      if (error) throw new Error(error.message);
     }
 
     await this.client.from('project_tasks').delete().eq('project_id', project.id);
@@ -464,21 +520,23 @@ export class SupabaseDataRepository implements DataRepository {
       );
     }
 
-    await this.client.from('project_expenses').delete().eq('project_id', project.id);
-    if (project.expenses.length > 0) {
-      await this.client.from('project_expenses').insert(
-        project.expenses.map((exp) => ({
-          id: exp.id,
-          project_id: project.id,
-          category: exp.category,
-          description: exp.description,
-          amount: exp.amount,
-          expense_date: exp.date,
-          document_ref: exp.documentRef,
-          created_by: exp.createdBy,
-          created_at: exp.createdAt,
-        })),
-      );
+    if (isAdminUser) {
+      await this.client.from('project_expenses').delete().eq('project_id', project.id);
+      if (project.expenses.length > 0) {
+        await this.client.from('project_expenses').insert(
+          project.expenses.map((exp) => ({
+            id: exp.id,
+            project_id: project.id,
+            category: exp.category,
+            description: exp.description,
+            amount: exp.amount,
+            expense_date: exp.date,
+            document_ref: exp.documentRef,
+            created_by: exp.createdBy,
+            created_at: exp.createdAt,
+          })),
+        );
+      }
     }
 
     return project;

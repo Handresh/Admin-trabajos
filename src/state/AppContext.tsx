@@ -43,6 +43,11 @@ interface AppContextValue {
   notify: (title: string, tone?: ToastMessage['tone']) => void;
   refreshWorkspace: (silent?: boolean) => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
+  signUp: (
+    fullName: string,
+    email: string,
+    password: string,
+  ) => Promise<{ needsEmailConfirmation: boolean }>;
   signOut: () => Promise<void>;
   switchDemoUser: (userId: string) => Promise<void>;
   resetDemoData: () => Promise<void>;
@@ -198,6 +203,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, 'Sesión iniciada');
   };
 
+  const signUp = async (
+    fullName: string,
+    email: string,
+    password: string,
+  ): Promise<{ needsEmailConfirmation: boolean }> => {
+    if (!repo.signUp) {
+      throw new Error('El registro solo está disponible en modo Supabase.');
+    }
+    let needsEmailConfirmation = false;
+    await runAction(async () => {
+      const result = await repo.signUp!(fullName, email, password);
+      needsEmailConfirmation = result.needsEmailConfirmation;
+      if (result.profile) {
+        setCurrentUser(result.profile);
+      }
+    }, 'Cuenta creada correctamente');
+    return { needsEmailConfirmation };
+  };
+
   const signOut = async () => {
     await repo.signOut();
     setCurrentUser(null);
@@ -242,6 +266,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     notify,
     refreshWorkspace,
     signIn,
+    signUp,
     signOut,
     switchDemoUser,
     resetDemoData,

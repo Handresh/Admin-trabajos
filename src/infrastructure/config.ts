@@ -15,7 +15,9 @@ export function getAppConfig(): AppConfig {
   const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
 
   const mode: DataMode =
-    supabaseUrl.length > 0 && supabaseAnonKey.length > 0 ? 'supabase' : 'local';
+    environment === 'production' && supabaseUrl.length > 0 && supabaseAnonKey.length > 0
+      ? 'supabase'
+      : 'local';
 
   return {
     environment,
