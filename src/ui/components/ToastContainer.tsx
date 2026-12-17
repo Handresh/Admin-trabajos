@@ -7,7 +7,7 @@ export const ToastContainer: React.FC = () => {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="pointer-events-none fixed bottom-4 right-4 z-[60] flex max-w-sm flex-col gap-2">
+    <div className="pointer-events-none fixed right-4 top-16 z-[60] flex max-w-sm flex-col gap-2">
       {toasts.map((toast) => {
         const Icon =
           toast.tone === 'success'

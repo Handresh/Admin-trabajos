@@ -3,6 +3,7 @@ import { AppProvider, useApp } from '@/state/AppContext';
 import { Sidebar } from '@/ui/components/Sidebar';
 import { ToastContainer } from '@/ui/components/ToastContainer';
 import { TopBar } from '@/ui/components/TopBar';
+import { UpdateBanner } from '@/ui/components/UpdateBanner';
 import { ClientsPage } from '@/ui/pages/ClientsPage';
 import { DashboardPage } from '@/ui/pages/DashboardPage';
 import { LoginPage } from '@/ui/pages/LoginPage';
@@ -24,7 +25,12 @@ const MainShell: React.FC = () => {
   }
 
   if (!currentUser) {
-    return <LoginPage />;
+    return (
+      <>
+        <LoginPage />
+        <UpdateBanner />
+      </>
+    );
   }
 
   return (
@@ -41,6 +47,7 @@ const MainShell: React.FC = () => {
         </main>
       </div>
       <ToastContainer />
+      <UpdateBanner />
     </div>
   );
 };
