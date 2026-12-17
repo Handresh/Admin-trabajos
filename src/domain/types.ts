@@ -111,6 +111,7 @@ export interface Material {
   code: string;
   name: string;
   unit: string;
+  defaultYield: number;
   unitPrice: number;
   category: string;
   supplier: string;
@@ -123,6 +124,7 @@ export interface Material {
 export interface MaterialInput {
   name: string;
   unit: string;
+  defaultYield: number;
   unitPrice: number;
   category: string;
   supplier: string;

@@ -380,6 +380,7 @@ describe('Catálogo de Materiales para APUs', () => {
       validateMaterialInput({
         name: '  ',
         unit: 'Unid',
+        defaultYield: 1,
         unitPrice: 1000,
         category: 'General',
         supplier: '',
@@ -387,9 +388,22 @@ describe('Catálogo de Materiales para APUs', () => {
       }),
     ).toBe('El nombre del material es obligatorio.');
 
+    expect(
+      validateMaterialInput({
+        name: 'Cable',
+        unit: 'ml',
+        defaultYield: -1,
+        unitPrice: 1000,
+        category: 'Eléctrico',
+        supplier: '',
+        notes: '',
+      }),
+    ).toBe('El rendimiento debe ser mayor o igual a 0.');
+
     const normalized = normalizeMaterialFields({
       name: ' Tubería cobre 1/2" ',
       unit: '',
+      defaultYield: 1.23456,
       unitPrice: 6490.7,
       category: '',
       supplier: ' Nibsa ',
@@ -397,6 +411,7 @@ describe('Catálogo de Materiales para APUs', () => {
     });
     expect(normalized.name).toBe('Tubería cobre 1/2"');
     expect(normalized.unit).toBe('Unid');
+    expect(normalized.defaultYield).toBe(1.235);
     expect(normalized.unitPrice).toBe(6491);
     expect(normalized.category).toBe('General');
     expect(normalized.supplier).toBe('Nibsa');
@@ -409,6 +424,7 @@ describe('Catálogo de Materiales para APUs', () => {
         code: 'MAT-ELE-001',
         name: 'Tubo conduit PVC 20mm',
         unit: 'Unid',
+        defaultYield: 1,
         unitPrice: 1800,
         category: 'Eléctrico',
         supplier: 'Sodimac',
@@ -422,6 +438,7 @@ describe('Catálogo de Materiales para APUs', () => {
         code: 'MAT-GAS-001',
         name: 'Tubería cobre tipo L',
         unit: 'ml',
+        defaultYield: 3,
         unitPrice: 6490,
         category: 'Gasfitería',
         supplier: 'Nibsa',
@@ -435,6 +452,7 @@ describe('Catálogo de Materiales para APUs', () => {
         code: 'MAT-ELE-002',
         name: 'Cable EVA 2.5mm libre halógeno',
         unit: 'ml',
+        defaultYield: 10,
         unitPrice: 950,
         category: 'Eléctrico',
         supplier: 'Dartel',

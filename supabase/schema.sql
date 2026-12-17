@@ -100,6 +100,7 @@ create table if not exists public.materials (
   code text not null unique,
   name text not null,
   unit text not null default 'Unid',
+  default_yield numeric(12,3) not null default 1,
   unit_price bigint not null default 0,
   category text not null default 'General',
   supplier text not null default '',

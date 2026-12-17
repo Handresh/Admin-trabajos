@@ -339,6 +339,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                           updateResource(idx, {
                             description: mat.name,
                             unit: mat.unit,
+                            quantity: mat.defaultYield ?? 1,
                             unitPrice: mat.unitPrice,
                             materialId: mat.id,
                           })

@@ -35,6 +35,9 @@ export function validateMaterialInput(input: MaterialInput): string | null {
   if (!input.unit.trim()) {
     return 'La unidad de medida es obligatoria.';
   }
+  if (!Number.isFinite(input.defaultYield) || input.defaultYield < 0) {
+    return 'El rendimiento debe ser mayor o igual a 0.';
+  }
   if (!Number.isFinite(input.unitPrice) || input.unitPrice < 0) {
     return 'El precio unitario debe ser mayor o igual a 0.';
   }
@@ -45,6 +48,9 @@ export function normalizeMaterialFields(input: MaterialInput): MaterialInput {
   return {
     name: input.name.trim(),
     unit: input.unit.trim() || 'Unid',
+    defaultYield: Number.isFinite(input.defaultYield)
+      ? Math.max(0, Number(input.defaultYield.toFixed(3)))
+      : 1,
     unitPrice: roundCLP(Math.max(0, input.unitPrice)),
     category: input.category.trim() || 'General',
     supplier: input.supplier.trim(),

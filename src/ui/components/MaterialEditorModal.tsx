@@ -30,6 +30,7 @@ export const MaterialEditorModal: React.FC<MaterialEditorModalProps> = ({
 }) => {
   const [name, setName] = useState('');
   const [unit, setUnit] = useState('Unid');
+  const [defaultYieldText, setDefaultYieldText] = useState('');
   const [unitPriceText, setUnitPriceText] = useState('');
   const [category, setCategory] = useState('General');
   const [supplier, setSupplier] = useState('');
@@ -41,6 +42,7 @@ export const MaterialEditorModal: React.FC<MaterialEditorModalProps> = ({
     if (material) {
       setName(material.name);
       setUnit(material.unit);
+      setDefaultYieldText(String(material.defaultYield ?? 1));
       setUnitPriceText(String(material.unitPrice));
       setCategory(material.category);
       setSupplier(material.supplier);
@@ -48,6 +50,7 @@ export const MaterialEditorModal: React.FC<MaterialEditorModalProps> = ({
     } else {
       setName('');
       setUnit('Unid');
+      setDefaultYieldText('');
       setUnitPriceText('');
       setCategory('General');
       setSupplier('');
@@ -81,10 +84,13 @@ export const MaterialEditorModal: React.FC<MaterialEditorModalProps> = ({
     setSaving(true);
     try {
       const parsedPrice = Number(unitPriceText);
+      const parsedYield =
+        defaultYieldText.trim() === '' ? 1 : Number(defaultYieldText);
       await onSave(
         {
           name,
           unit,
+          defaultYield: Number.isFinite(parsedYield) && parsedYield >= 0 ? parsedYield : 1,
           unitPrice: Number.isFinite(parsedPrice) && parsedPrice >= 0 ? parsedPrice : 0,
           category,
           supplier,
@@ -177,7 +183,7 @@ export const MaterialEditorModal: React.FC<MaterialEditorModalProps> = ({
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-          <div className="sm:col-span-4">
+          <div className="sm:col-span-3">
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Unidad *</label>
             <select
               required
@@ -193,7 +199,22 @@ export const MaterialEditorModal: React.FC<MaterialEditorModalProps> = ({
               ))}
             </select>
           </div>
-          <div className="sm:col-span-4">
+          <div className="sm:col-span-3">
+            <label className="mb-1 block text-xs font-medium text-[#48484A]">
+              Rendimiento
+            </label>
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              disabled={readOnly}
+              className="mac-input text-right"
+              placeholder="1"
+              value={defaultYieldText}
+              onChange={(e) => setDefaultYieldText(e.target.value)}
+            />
+          </div>
+          <div className="sm:col-span-3">
             <label className="mb-1 block text-xs font-medium text-[#48484A]">
               Precio Unitario (CLP) *
             </label>
@@ -209,7 +230,7 @@ export const MaterialEditorModal: React.FC<MaterialEditorModalProps> = ({
               onChange={(e) => setUnitPriceText(e.target.value)}
             />
           </div>
-          <div className="sm:col-span-4">
+          <div className="sm:col-span-3">
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Categoría</label>
             <input
               disabled={readOnly}

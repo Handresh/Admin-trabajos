@@ -85,11 +85,18 @@ export class LocalDataRepository implements DataRepository {
           : this.environment === 'demo'
             ? createSeedSnapshot().apus
             : [],
-        materials: Array.isArray(parsed.materials)
+        materials: (Array.isArray(parsed.materials)
           ? parsed.materials
           : this.environment === 'demo'
             ? createSeedSnapshot().materials
-            : [],
+            : []
+        ).map((m) => ({
+          ...m,
+          defaultYield:
+            typeof m.defaultYield === 'number' && Number.isFinite(m.defaultYield)
+              ? m.defaultYield
+              : 1,
+        })),
       };
     } catch {
       const initial = this.createInitialSnapshot();

@@ -554,6 +554,7 @@ export const QuotesPage: React.FC = () => {
                       <th className="px-4 py-3">Código</th>
                       <th className="px-4 py-3">Material / Categoría</th>
                       <th className="px-4 py-3">Und.</th>
+                      <th className="px-4 py-3 text-right">Rend.</th>
                       <th className="px-4 py-3">Proveedor</th>
                       <th className="px-4 py-3 text-right">Precio Unit. CLP</th>
                       <th className="px-4 py-3 text-right">Acciones</th>
@@ -580,6 +581,11 @@ export const QuotesPage: React.FC = () => {
                           </p>
                         </td>
                         <td className="px-4 py-3.5 text-[#48484A]">{mat.unit}</td>
+                        <td className="px-4 py-3.5 text-right font-medium text-[#48484A]">
+                          {(mat.defaultYield ?? 1).toLocaleString('es-CL', {
+                            maximumFractionDigits: 3,
+                          })}
+                        </td>
                         <td className="px-4 py-3.5 text-[#48484A]">
                           {mat.supplier || '—'}
                         </td>
