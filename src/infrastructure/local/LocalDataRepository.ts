@@ -1,4 +1,5 @@
 import type { DataRepository } from '@/application/ports/DataRepository';
+import { migrateLegacyClient } from '@/domain/clientHelpers';
 import type {
   AppEnvironment,
   Client,
@@ -68,7 +69,11 @@ export class LocalDataRepository implements DataRepository {
       return initial;
     }
     try {
-      return JSON.parse(raw) as WorkspaceSnapshot;
+      const parsed = JSON.parse(raw) as WorkspaceSnapshot;
+      return {
+        ...parsed,
+        clients: (parsed.clients ?? []).map((c) => migrateLegacyClient(c)),
+      };
     } catch {
       const initial = this.createInitialSnapshot();
       localStorage.setItem(this.storageKey, JSON.stringify(initial));

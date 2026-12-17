@@ -8,6 +8,7 @@ import {
   FolderKanban,
   Users,
 } from 'lucide-react';
+import { getClientDisplayName } from '@/domain/clientHelpers';
 import { formatCLP, formatDateCL } from '@/domain/currency';
 import { isAdmin } from '@/domain/permissions';
 import { PROJECT_STATUS_META, QUOTE_STATUS_META } from '@/domain/workflows';
@@ -202,7 +203,7 @@ export const DashboardPage: React.FC = () => {
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-[11px] font-medium text-[#6E6E73]">
-                        {project.projectNumber} • {client?.company || client?.name || 'Cliente'}
+                        {project.projectNumber} • {getClientDisplayName(client)}
                       </p>
                       <p className="truncate text-sm font-semibold text-[#1D1D1F]">
                         {project.title}
@@ -272,7 +273,7 @@ export const DashboardPage: React.FC = () => {
                       {quote.title}
                     </p>
                     <p className="truncate text-[11px] text-[#6E6E73]">
-                      {client?.company || client?.name || 'Cliente'}
+                      {getClientDisplayName(client)}
                     </p>
                   </div>
                   <div className="text-right">

@@ -1,5 +1,10 @@
 import { DEFAULT_TAX_PERCENT } from '@/domain/currency';
 import {
+  getClientDisplayName,
+  normalizeClientFields,
+  validateClientInput,
+} from '@/domain/clientHelpers';
+import {
   canConvertQuoteToProject,
   canCreateClient,
   canCreateDirectProject,
@@ -95,26 +100,21 @@ export class AppUseCases {
     if (!canCreateClient(user)) {
       throw new Error('No tienes permisos para crear clientes.');
     }
-    const name = input.name.trim();
-    if (!name) {
-      throw new Error('El nombre del contacto es obligatorio.');
+    const validationError = validateClientInput(input);
+    if (validationError) {
+      throw new Error(validationError);
     }
 
+    const clean = normalizeClientFields(input);
     const timestamp = nowIso();
     const client: Client = {
       id: createId(),
-      name,
-      company: input.company.trim(),
-      rut: input.rut.trim(),
-      email: input.email.trim(),
-      phone: input.phone.trim(),
-      address: input.address.trim(),
-      notes: input.notes.trim(),
+      ...clean,
       createdAt: timestamp,
       updatedAt: timestamp,
     };
 
-    return this.repo.saveClient(client, `Nuevo cliente: ${client.company || client.name}`);
+    return this.repo.saveClient(client, `Nuevo cliente: ${getClientDisplayName(client)}`);
   }
 
   async updateClient(user: Profile, clientId: string, input: ClientInput): Promise<Client> {
@@ -127,24 +127,19 @@ export class AppUseCases {
       throw new Error('Cliente no encontrado.');
     }
 
-    const name = input.name.trim();
-    if (!name) {
-      throw new Error('El nombre del contacto es obligatorio.');
+    const validationError = validateClientInput(input);
+    if (validationError) {
+      throw new Error(validationError);
     }
 
+    const clean = normalizeClientFields(input);
     const updated: Client = {
       ...existing,
-      name,
-      company: input.company.trim(),
-      rut: input.rut.trim(),
-      email: input.email.trim(),
-      phone: input.phone.trim(),
-      address: input.address.trim(),
-      notes: input.notes.trim(),
+      ...clean,
       updatedAt: nowIso(),
     };
 
-    return this.repo.saveClient(updated, `Cliente actualizado: ${updated.company || updated.name}`);
+    return this.repo.saveClient(updated, `Cliente actualizado: ${getClientDisplayName(updated)}`);
   }
 
   async deleteClient(user: Profile, clientId: string): Promise<void> {

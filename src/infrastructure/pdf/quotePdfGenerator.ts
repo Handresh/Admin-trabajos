@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { getClientDisplayName } from '@/domain/clientHelpers';
 import { formatCLP, formatDateCL } from '@/domain/currency';
 import type { Client, CompanySettings, Quote } from '@/domain/types';
 import { QUOTE_STATUS_META } from '@/domain/workflows';
@@ -72,33 +73,64 @@ export function downloadQuotePdf(
 
   // Datos del cliente
   let currentY = Math.max(leftY + 6, 45);
+  const isCompanyClient = client?.clientType === 'empresa';
+  const clientBoxHeight = isCompanyClient ? 31 : 26;
   doc.setFillColor(250, 250, 252);
   doc.setDrawColor(228, 228, 232);
-  doc.roundedRect(margin, currentY, pageWidth - margin * 2, 26, 2.5, 2.5, 'FD');
+  doc.roundedRect(margin, currentY, pageWidth - margin * 2, clientBoxHeight, 2.5, 2.5, 'FD');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(110, 110, 115);
-  doc.text('CLIENTE', margin + 4, currentY + 6);
+  doc.text(isCompanyClient ? 'CLIENTE EMPRESA' : 'CLIENTE', margin + 4, currentY + 6);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.setTextColor(29, 29, 31);
-  doc.text(client?.company || client?.name || 'Cliente no especificado', margin + 4, currentY + 12);
+  doc.text(getClientDisplayName(client), margin + 4, currentY + 12);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
+  doc.setFontSize(8.8);
   doc.setTextColor(80, 80, 85);
-  const clientInfo1 = [
-    client?.name && client?.company ? `Contacto: ${client.name}` : null,
-    client?.rut ? `RUT: ${client.rut}` : null,
-    client?.phone ? `Tel: ${client.phone}` : null,
-  ]
-    .filter(Boolean)
-    .join('   •   ');
-  const clientInfo2 = [client?.email, client?.address].filter(Boolean).join('   •   ');
-  if (clientInfo1) doc.text(clientInfo1, margin + 4, currentY + 17.5);
-  if (clientInfo2) doc.text(clientInfo2, margin + 4, currentY + 22.5);
+
+  if (isCompanyClient && client) {
+    const line1 = [
+      client.rut ? `RUT: ${client.rut}` : null,
+      client.phone ? `Tel: ${client.phone}` : null,
+      client.email,
+    ]
+      .filter(Boolean)
+      .join('   •   ');
+    const line2 = [
+      client.address ? `Matriz: ${client.address}` : null,
+      client.branchAddress ? `Local: ${client.branchAddress}` : null,
+    ]
+      .filter(Boolean)
+      .join('   •   ');
+    const line3 = [
+      client.contactName ? `Contacto: ${client.contactName}` : null,
+      client.contactRut ? `RUT: ${client.contactRut}` : null,
+      client.contactPhone,
+      client.contactEmail,
+    ]
+      .filter(Boolean)
+      .join('   •   ');
+
+    if (line1) doc.text(line1, margin + 4, currentY + 17.5);
+    if (line2) doc.text(line2, margin + 4, currentY + 22.5);
+    if (line3) doc.text(line3, margin + 4, currentY + 27.5);
+  } else {
+    const clientInfo1 = [
+      client?.rut ? `RUT: ${client.rut}` : null,
+      client?.phone ? `Tel: ${client.phone}` : null,
+      client?.email,
+    ]
+      .filter(Boolean)
+      .join('   •   ');
+    const clientInfo2 = client?.address ?? '';
+    if (clientInfo1) doc.text(clientInfo1, margin + 4, currentY + 17.5);
+    if (clientInfo2) doc.text(clientInfo2, margin + 4, currentY + 22.5);
+  }
 
   // Estado y responsable
   const statusLabel = QUOTE_STATUS_META[quote.status].label;
@@ -115,7 +147,7 @@ export function downloadQuotePdf(
   }
 
   // Título del presupuesto y descripción
-  currentY += 34;
+  currentY += clientBoxHeight + 8;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12);
   doc.setTextColor(29, 29, 31);

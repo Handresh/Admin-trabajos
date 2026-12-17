@@ -9,6 +9,7 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
+import { getClientDisplayName, getClientPrimaryAddress } from '@/domain/clientHelpers';
 import { DEFAULT_TAX_PERCENT, formatCLP, formatDateCL } from '@/domain/currency';
 import {
   canApproveOrRejectQuote,
@@ -150,7 +151,7 @@ export const QuotesPage: React.FC = () => {
     setConvertForm({
       title: quote.title,
       description: quote.description,
-      address: client?.address ?? '',
+      address: getClientPrimaryAddress(client),
       priority: 'media',
       startDate: new Date().toISOString().slice(0, 10),
       dueDate: due.toISOString().slice(0, 10),
@@ -319,7 +320,7 @@ export const QuotesPage: React.FC = () => {
                       <td className="px-4 py-3.5">
                         <p className="font-semibold text-[#1D1D1F]">{quote.title}</p>
                         <p className="text-[11px] text-[#6E6E73]">
-                          {client?.company || client?.name || 'Cliente'} • Válido:{' '}
+                          {getClientDisplayName(client)} • Válido:{' '}
                           {formatDateCL(quote.validUntil)}
                         </p>
                       </td>
@@ -527,7 +528,7 @@ export const QuotesPage: React.FC = () => {
                 <option value="">Seleccionar cliente…</option>
                 {workspace.clients.map((client) => (
                   <option key={client.id} value={client.id}>
-                    {client.company || client.name}
+                    {getClientDisplayName(client)}
                   </option>
                 ))}
               </select>

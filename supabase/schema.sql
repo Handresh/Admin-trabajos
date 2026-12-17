@@ -33,12 +33,19 @@ create table if not exists public.profiles (
 
 create table if not exists public.clients (
   id uuid primary key default gen_random_uuid(),
+  client_type text not null default 'empresa'
+    check (client_type in ('persona_natural', 'empresa')),
   name text not null,
   company text not null default '',
   rut text not null default '',
   email text not null default '',
   phone text not null default '',
   address text not null default '',
+  branch_address text not null default '',
+  contact_name text not null default '',
+  contact_rut text not null default '',
+  contact_email text not null default '',
+  contact_phone text not null default '',
   notes text not null default '',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

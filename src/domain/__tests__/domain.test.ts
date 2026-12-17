@@ -13,6 +13,12 @@ import { calculateProjectProgress, calculateQuoteTotals } from '../quoteCalculat
 import type { Profile, Project, Quote } from '../types';
 import { canTransitionQuoteStatus, getAllowedQuoteTransitions } from '../workflows';
 import { createCleanProductionSnapshot } from '../../infrastructure/local/cleanData';
+import {
+  getClientDisplayName,
+  migrateLegacyClient,
+  normalizeClientFields,
+  validateClientInput,
+} from '../clientHelpers';
 
 const adminUser: Profile = {
   id: 'u-admin',
@@ -182,5 +188,94 @@ describe('Entorno de Producción limpia', () => {
     expect(clean.company.defaultTaxPercent).toBe(19);
     expect(clean.profiles).toHaveLength(1);
     expect(clean.profiles[0].role).toBe('admin');
+  });
+});
+
+describe('Clientes: Persona Natural vs Empresa', () => {
+  it('valida y normaliza campos para Persona Natural', () => {
+    const invalid = validateClientInput({
+      clientType: 'persona_natural',
+      name: '  ',
+      company: '',
+      rut: '',
+      email: '',
+      phone: '',
+      address: '',
+      branchAddress: '',
+      contactName: '',
+      contactRut: '',
+      contactEmail: '',
+      contactPhone: '',
+      notes: '',
+    });
+    expect(invalid).toBe('El nombre es obligatorio.');
+
+    const normalized = normalizeClientFields({
+      clientType: 'persona_natural',
+      name: ' Juan Pérez ',
+      company: 'Ignorado',
+      rut: ' 12.345.678-9 ',
+      email: ' juan@correo.cl ',
+      phone: ' +56 9 1234 5678 ',
+      address: ' Los Alerces 123 ',
+      branchAddress: 'Ignorado',
+      contactName: 'Ignorado',
+      contactRut: 'Ignorado',
+      contactEmail: 'Ignorado',
+      contactPhone: 'Ignorado',
+      notes: ' Cliente particular ',
+    });
+    expect(normalized.company).toBe('');
+    expect(normalized.branchAddress).toBe('');
+    expect(normalized.contactName).toBe('');
+    expect(normalized.notes).toBe('Cliente particular');
+  });
+
+  it('valida y normaliza campos para Empresa', () => {
+    const invalid = validateClientInput({
+      clientType: 'empresa',
+      name: '',
+      company: '',
+      rut: '',
+      email: '',
+      phone: '',
+      address: '',
+      branchAddress: '',
+      contactName: '',
+      contactRut: '',
+      contactEmail: '',
+      contactPhone: '',
+      notes: '',
+    });
+    expect(invalid).toBe('La razón social es obligatoria.');
+
+    const normalized = normalizeClientFields({
+      clientType: 'empresa',
+      name: '',
+      company: ' Comercial Sur SpA ',
+      rut: ' 76.111.222-3 ',
+      email: ' contacto@sur.cl ',
+      phone: ' +56 2 2222 3333 ',
+      address: ' Casa Matriz 100 ',
+      branchAddress: ' Sucursal 200 ',
+      contactName: ' Ana Gómez ',
+      contactRut: ' 15.222.333-4 ',
+      contactEmail: ' ana@sur.cl ',
+      contactPhone: ' +56 9 8888 7777 ',
+      notes: 'Ignorado',
+    });
+    expect(normalized.name).toBe('Ana Gómez');
+    expect(normalized.branchAddress).toBe('Sucursal 200');
+    expect(normalized.contactRut).toBe('15.222.333-4');
+    expect(normalized.notes).toBe('');
+
+    const migrated = migrateLegacyClient({
+      id: 'c-old',
+      name: 'Pedro',
+      company: 'Antigua Ltda.',
+    });
+    expect(migrated.clientType).toBe('empresa');
+    expect(migrated.contactName).toBe('Pedro');
+    expect(getClientDisplayName(migrated)).toBe('Antigua Ltda.');
   });
 });

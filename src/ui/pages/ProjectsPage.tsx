@@ -10,6 +10,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
+import { getClientDisplayName } from '@/domain/clientHelpers';
 import { formatCLP, formatDateCL, formatDateTimeCL } from '@/domain/currency';
 import {
   canCreateDirectProject,
@@ -216,7 +217,7 @@ export const ProjectsPage: React.FC = () => {
                           {project.title}
                         </h4>
                         <p className="mt-0.5 truncate text-[11px] text-[#6E6E73]">
-                          {client?.company || client?.name || 'Cliente'}
+                          {getClientDisplayName(client)}
                         </p>
 
                         <div className="mt-3 flex items-center gap-2">
@@ -278,7 +279,7 @@ export const ProjectsPage: React.FC = () => {
                       <td className="px-4 py-3.5">
                         <p className="font-semibold text-[#1D1D1F]">{project.title}</p>
                         <p className="text-[11px] text-[#6E6E73]">
-                          {client?.company || client?.name || 'Cliente'}
+                          {getClientDisplayName(client)}
                         </p>
                       </td>
                       <td className="px-4 py-3.5">
@@ -314,7 +315,7 @@ export const ProjectsPage: React.FC = () => {
         title={selectedProject ? `${selectedProject.projectNumber} — ${selectedProject.title}` : ''}
         subtitle={
           selectedProject
-            ? `Cliente: ${clientById.get(selectedProject.clientId)?.company || clientById.get(selectedProject.clientId)?.name || 'Cliente'}`
+            ? `Cliente: ${getClientDisplayName(clientById.get(selectedProject.clientId))}`
             : undefined
         }
         maxWidthClass="max-w-4xl"
@@ -601,7 +602,7 @@ export const ProjectsPage: React.FC = () => {
                 <option value="">Seleccionar cliente…</option>
                 {workspace.clients.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.company || c.name}
+                    {getClientDisplayName(c)}
                   </option>
                 ))}
               </select>

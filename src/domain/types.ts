@@ -22,6 +22,8 @@ export type DataMode = 'local' | 'supabase';
 
 export type AppEnvironment = 'production' | 'demo';
 
+export type ClientType = 'persona_natural' | 'empresa';
+
 export interface CreateProfileInput {
   fullName: string;
   email: string;
@@ -53,12 +55,18 @@ export interface CompanySettings {
 
 export interface Client {
   id: string;
+  clientType: ClientType;
   name: string;
   company: string;
   rut: string;
   email: string;
   phone: string;
   address: string;
+  branchAddress: string;
+  contactName: string;
+  contactRut: string;
+  contactEmail: string;
+  contactPhone: string;
   notes: string;
   createdAt: string;
   updatedAt: string;
@@ -150,12 +158,18 @@ export interface RealtimeNotification {
 }
 
 export interface ClientInput {
+  clientType: ClientType;
   name: string;
   company: string;
   rut: string;
   email: string;
   phone: string;
   address: string;
+  branchAddress: string;
+  contactName: string;
+  contactRut: string;
+  contactEmail: string;
+  contactPhone: string;
   notes: string;
 }
 

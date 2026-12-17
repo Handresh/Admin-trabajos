@@ -162,12 +162,18 @@ export class SupabaseDataRepository implements DataRepository {
 
     const clients: Client[] = (clientsRes.data ?? []).map((row) => ({
       id: row.id,
+      clientType: row.client_type === 'persona_natural' ? 'persona_natural' : 'empresa',
       name: row.name,
       company: row.company ?? '',
       rut: row.rut ?? '',
       email: row.email ?? '',
       phone: row.phone ?? '',
       address: row.address ?? '',
+      branchAddress: row.branch_address ?? '',
+      contactName: row.contact_name ?? '',
+      contactRut: row.contact_rut ?? '',
+      contactEmail: row.contact_email ?? '',
+      contactPhone: row.contact_phone ?? '',
       notes: row.notes ?? '',
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -226,12 +232,18 @@ export class SupabaseDataRepository implements DataRepository {
   async saveClient(client: Client): Promise<Client> {
     const { error } = await this.client.from('clients').upsert({
       id: client.id,
+      client_type: client.clientType,
       name: client.name,
       company: client.company,
       rut: client.rut,
       email: client.email,
       phone: client.phone,
       address: client.address,
+      branch_address: client.branchAddress,
+      contact_name: client.contactName,
+      contact_rut: client.contactRut,
+      contact_email: client.contactEmail,
+      contact_phone: client.contactPhone,
       notes: client.notes,
       updated_at: client.updatedAt,
     });

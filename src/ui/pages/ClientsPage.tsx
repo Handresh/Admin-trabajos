@@ -1,31 +1,51 @@
 import React, { useMemo, useState } from 'react';
-import { Building2, Mail, MapPin, Pencil, Phone, Plus, Search, Trash2, Users } from 'lucide-react';
+import {
+  Building2,
+  Mail,
+  MapPin,
+  Pencil,
+  Phone,
+  Plus,
+  Search,
+  Trash2,
+  User,
+  Users,
+} from 'lucide-react';
+import { getClientDisplayName, getClientSubtitle } from '@/domain/clientHelpers';
 import { formatCLP } from '@/domain/currency';
 import { canCreateClient, canDeleteClient, canEditClient } from '@/domain/permissions';
-import type { Client, ClientInput } from '@/domain/types';
+import type { Client, ClientInput, ClientType } from '@/domain/types';
 import { PROJECT_STATUS_META, QUOTE_STATUS_META } from '@/domain/workflows';
 import { useApp } from '@/state/AppContext';
 import { EmptyState } from '@/ui/components/EmptyState';
 import { Modal } from '@/ui/components/Modal';
+import { SegmentedControl } from '@/ui/components/SegmentedControl';
 import { StatusBadge } from '@/ui/components/StatusBadge';
 
-const emptyForm: ClientInput = {
+const createEmptyForm = (clientType: ClientType = 'persona_natural'): ClientInput => ({
+  clientType,
   name: '',
   company: '',
   rut: '',
   email: '',
   phone: '',
   address: '',
+  branchAddress: '',
+  contactName: '',
+  contactRut: '',
+  contactEmail: '',
+  contactPhone: '',
   notes: '',
-};
+});
 
 export const ClientsPage: React.FC = () => {
   const { currentUser, workspace, createClient, updateClient, deleteClient } = useApp();
   const [search, setSearch] = useState('');
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [typeSelected, setTypeSelected] = useState(false);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
-  const [form, setForm] = useState<ClientInput>(emptyForm);
+  const [form, setForm] = useState<ClientInput>(() => createEmptyForm());
   const [saving, setSaving] = useState(false);
 
   const filteredClients = useMemo(() => {
@@ -33,9 +53,19 @@ export const ClientsPage: React.FC = () => {
     const term = search.trim().toLowerCase();
     if (!term) return workspace.clients;
     return workspace.clients.filter((c) =>
-      [c.name, c.company, c.rut, c.email, c.phone].some((v) =>
-        v.toLowerCase().includes(term),
-      ),
+      [
+        c.name,
+        c.company,
+        c.rut,
+        c.email,
+        c.phone,
+        c.address,
+        c.branchAddress,
+        c.contactName,
+        c.contactRut,
+        c.contactEmail,
+        c.contactPhone,
+      ].some((v) => v.toLowerCase().includes(term)),
     );
   }, [search, workspace]);
 
@@ -53,21 +83,34 @@ export const ClientsPage: React.FC = () => {
 
   const openCreate = () => {
     setEditingClient(null);
-    setForm(emptyForm);
+    setForm(createEmptyForm('persona_natural'));
+    setTypeSelected(false);
     setModalOpen(true);
+  };
+
+  const selectInitialType = (clientType: ClientType) => {
+    setForm(createEmptyForm(clientType));
+    setTypeSelected(true);
   };
 
   const openEdit = (client: Client) => {
     setEditingClient(client);
     setForm({
+      clientType: client.clientType,
       name: client.name,
       company: client.company,
       rut: client.rut,
       email: client.email,
       phone: client.phone,
       address: client.address,
+      branchAddress: client.branchAddress,
+      contactName: client.contactName,
+      contactRut: client.contactRut,
+      contactEmail: client.contactEmail,
+      contactPhone: client.contactPhone,
       notes: client.notes,
     });
+    setTypeSelected(true);
     setModalOpen(true);
   };
 
@@ -87,7 +130,7 @@ export const ClientsPage: React.FC = () => {
   };
 
   const handleDelete = async (client: Client) => {
-    if (!window.confirm(`¿Eliminar al cliente "${client.company || client.name}"?`)) return;
+    if (!window.confirm(`¿Eliminar al cliente "${getClientDisplayName(client)}"?`)) return;
     await deleteClient(client.id);
     if (selectedClientId === client.id) setSelectedClientId(null);
   };
@@ -101,7 +144,7 @@ export const ClientsPage: React.FC = () => {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar por empresa, contacto, RUT o correo…"
+            placeholder="Buscar por nombre, razón social, RUT, contacto o correo…"
             className="mac-input pl-9"
           />
         </div>
@@ -118,7 +161,7 @@ export const ClientsPage: React.FC = () => {
         <EmptyState
           icon={<Users className="h-6 w-6" />}
           title="No se encontraron clientes"
-          description="Agrega tu primer cliente para comenzar a emitir presupuestos y gestionar proyectos."
+          description="Agrega tu primer cliente (Persona Natural o Empresa) para emitir presupuestos y gestionar proyectos."
           action={
             canCreateClient(currentUser) ? (
               <button type="button" onClick={openCreate} className="mac-btn-primary">
@@ -140,6 +183,7 @@ export const ClientsPage: React.FC = () => {
             <div className="divide-y divide-black/[0.06]">
               {filteredClients.map((client) => {
                 const active = selectedClient?.id === client.id;
+                const isCompany = client.clientType === 'empresa';
                 return (
                   <button
                     key={client.id}
@@ -150,11 +194,18 @@ export const ClientsPage: React.FC = () => {
                     }`}
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-[#1D1D1F]">
-                        {client.company || client.name}
-                      </p>
-                      <p className="truncate text-xs text-[#6E6E73]">
-                        {client.company ? `Contacto: ${client.name}` : client.email || 'Sin correo'}
+                      <div className="flex items-center gap-1.5">
+                        {isCompany ? (
+                          <Building2 className="h-3.5 w-3.5 shrink-0 text-[#007AFF]" />
+                        ) : (
+                          <User className="h-3.5 w-3.5 shrink-0 text-[#34C759]" />
+                        )}
+                        <p className="truncate text-sm font-semibold text-[#1D1D1F]">
+                          {getClientDisplayName(client)}
+                        </p>
+                      </div>
+                      <p className="mt-0.5 truncate text-xs text-[#6E6E73]">
+                        {getClientSubtitle(client)}
                       </p>
                     </div>
                     {client.rut && (
@@ -174,16 +225,29 @@ export const ClientsPage: React.FC = () => {
               <div className="mac-surface p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <div className="flex items-center gap-2">
-                      <Building2 className="h-4 w-4 text-[#007AFF]" />
+                    <div className="flex flex-wrap items-center gap-2">
+                      {selectedClient.clientType === 'empresa' ? (
+                        <Building2 className="h-4 w-4 text-[#007AFF]" />
+                      ) : (
+                        <User className="h-4 w-4 text-[#34C759]" />
+                      )}
                       <h3 className="text-base font-semibold text-[#1D1D1F]">
-                        {selectedClient.company || selectedClient.name}
+                        {getClientDisplayName(selectedClient)}
                       </h3>
+                      <StatusBadge
+                        label={
+                          selectedClient.clientType === 'empresa'
+                            ? 'Empresa'
+                            : 'Persona Natural'
+                        }
+                        tone={selectedClient.clientType === 'empresa' ? 'blue' : 'green'}
+                      />
                     </div>
-                    <p className="mt-1 text-xs text-[#6E6E73]">
-                      Contacto principal: <strong className="text-[#1D1D1F]">{selectedClient.name}</strong>
-                      {selectedClient.rut ? ` • RUT ${selectedClient.rut}` : ''}
-                    </p>
+                    {selectedClient.rut && (
+                      <p className="mt-1 text-xs text-[#6E6E73]">
+                        RUT: <strong className="text-[#1D1D1F]">{selectedClient.rut}</strong>
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -210,25 +274,88 @@ export const ClientsPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="mt-4 grid grid-cols-1 gap-3 text-xs text-[#48484A] sm:grid-cols-2">
-                  <div className="flex items-center gap-2 rounded-xl bg-[#F5F5F7] px-3 py-2.5">
-                    <Mail className="h-3.5 w-3.5 text-[#6E6E73]" />
-                    <span className="truncate">{selectedClient.email || 'Sin correo'}</span>
-                  </div>
-                  <div className="flex items-center gap-2 rounded-xl bg-[#F5F5F7] px-3 py-2.5">
-                    <Phone className="h-3.5 w-3.5 text-[#6E6E73]" />
-                    <span className="truncate">{selectedClient.phone || 'Sin teléfono'}</span>
-                  </div>
-                  <div className="flex items-center gap-2 rounded-xl bg-[#F5F5F7] px-3 py-2.5 sm:col-span-2">
-                    <MapPin className="h-3.5 w-3.5 shrink-0 text-[#6E6E73]" />
-                    <span>{selectedClient.address || 'Sin dirección registrada'}</span>
-                  </div>
-                </div>
+                {selectedClient.clientType === 'empresa' ? (
+                  <div className="mt-4 space-y-4">
+                    <div className="grid grid-cols-1 gap-3 text-xs text-[#48484A] sm:grid-cols-2">
+                      <div className="flex items-center gap-2 rounded-xl bg-[#F5F5F7] px-3 py-2.5">
+                        <Phone className="h-3.5 w-3.5 text-[#6E6E73]" />
+                        <span className="truncate">{selectedClient.phone || 'Sin teléfono'}</span>
+                      </div>
+                      <div className="flex items-center gap-2 rounded-xl bg-[#F5F5F7] px-3 py-2.5">
+                        <Mail className="h-3.5 w-3.5 text-[#6E6E73]" />
+                        <span className="truncate">{selectedClient.email || 'Sin correo'}</span>
+                      </div>
+                      <div className="flex items-start gap-2 rounded-xl bg-[#F5F5F7] px-3 py-2.5">
+                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#6E6E73]" />
+                        <div>
+                          <span className="block text-[10px] font-semibold uppercase text-[#8E8E93]">
+                            Dirección matriz
+                          </span>
+                          <span>{selectedClient.address || 'Sin dirección matriz'}</span>
+                        </div>
+                      </div>
+                      <div className="flex items-start gap-2 rounded-xl bg-[#F5F5F7] px-3 py-2.5">
+                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#6E6E73]" />
+                        <div>
+                          <span className="block text-[10px] font-semibold uppercase text-[#8E8E93]">
+                            Dirección local
+                          </span>
+                          <span>{selectedClient.branchAddress || 'Sin dirección local'}</span>
+                        </div>
+                      </div>
+                    </div>
 
-                {selectedClient.notes && (
-                  <p className="mt-3 rounded-xl border border-black/[0.06] bg-[#FAFAFC] p-3 text-xs text-[#48484A]">
-                    {selectedClient.notes}
-                  </p>
+                    <div className="rounded-xl border border-black/[0.06] bg-[#FAFAFC] p-3.5 text-xs">
+                      <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#6E6E73]">
+                        Datos de contacto
+                      </p>
+                      <div className="grid grid-cols-1 gap-2 text-[#48484A] sm:grid-cols-2">
+                        <p>
+                          <span className="text-[#8E8E93]">Nombre: </span>
+                          <strong className="text-[#1D1D1F]">
+                            {selectedClient.contactName || '—'}
+                          </strong>
+                        </p>
+                        <p>
+                          <span className="text-[#8E8E93]">RUT: </span>
+                          <strong className="text-[#1D1D1F]">
+                            {selectedClient.contactRut || '—'}
+                          </strong>
+                        </p>
+                        <p>
+                          <span className="text-[#8E8E93]">Correo: </span>
+                          <span>{selectedClient.contactEmail || '—'}</span>
+                        </p>
+                        <p>
+                          <span className="text-[#8E8E93]">Teléfono: </span>
+                          <span>{selectedClient.contactPhone || '—'}</span>
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="mt-4 grid grid-cols-1 gap-3 text-xs text-[#48484A] sm:grid-cols-2">
+                      <div className="flex items-center gap-2 rounded-xl bg-[#F5F5F7] px-3 py-2.5">
+                        <Phone className="h-3.5 w-3.5 text-[#6E6E73]" />
+                        <span className="truncate">{selectedClient.phone || 'Sin teléfono'}</span>
+                      </div>
+                      <div className="flex items-center gap-2 rounded-xl bg-[#F5F5F7] px-3 py-2.5">
+                        <Mail className="h-3.5 w-3.5 text-[#6E6E73]" />
+                        <span className="truncate">{selectedClient.email || 'Sin correo'}</span>
+                      </div>
+                      <div className="flex items-center gap-2 rounded-xl bg-[#F5F5F7] px-3 py-2.5 sm:col-span-2">
+                        <MapPin className="h-3.5 w-3.5 shrink-0 text-[#6E6E73]" />
+                        <span>{selectedClient.address || 'Sin dirección registrada'}</span>
+                      </div>
+                    </div>
+
+                    {selectedClient.notes && (
+                      <p className="mt-3 rounded-xl border border-black/[0.06] bg-[#FAFAFC] p-3 text-xs text-[#48484A]">
+                        {selectedClient.notes}
+                      </p>
+                    )}
+                  </>
                 )}
               </div>
 
@@ -297,100 +424,292 @@ export const ClientsPage: React.FC = () => {
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editingClient ? 'Editar Cliente' : 'Nuevo Cliente'}
-        subtitle="Completa los datos comerciales para emitir presupuestos y asignar trabajos."
-        maxWidthClass="max-w-lg"
+        title={
+          editingClient
+            ? 'Editar Cliente'
+            : !typeSelected
+              ? 'Nuevo Cliente'
+              : form.clientType === 'persona_natural'
+                ? 'Nuevo Cliente — Persona Natural'
+                : 'Nuevo Cliente — Empresa'
+        }
+        subtitle={
+          !typeSelected
+            ? 'Primero selecciona si el cliente es Persona Natural o Empresa.'
+            : 'Completa los datos para registrar al cliente.'
+        }
+        maxWidthClass="max-w-xl"
       >
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[#48484A]">
-                Nombre contacto *
-              </label>
-              <input
-                required
-                className="mac-input"
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                placeholder="Ej: Rodrigo Fuentes"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[#48484A]">
-                Empresa / Razón Social
-              </label>
-              <input
-                className="mac-input"
-                value={form.company}
-                onChange={(e) => setForm({ ...form, company: e.target.value })}
-                placeholder="Ej: Bodegas del Pacífico Ltda."
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[#48484A]">RUT</label>
-              <input
-                className="mac-input"
-                value={form.rut}
-                onChange={(e) => setForm({ ...form, rut: e.target.value })}
-                placeholder="77.123.456-8"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[#48484A]">Teléfono</label>
-              <input
-                className="mac-input"
-                value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                placeholder="+56 9 8421 3301"
-              />
+        {!typeSelected ? (
+          <div className="space-y-4 py-2">
+            <p className="text-sm font-medium text-[#1D1D1F]">
+              ¿Qué tipo de cliente deseas registrar?
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => selectInitialType('persona_natural')}
+                className="group flex flex-col items-start gap-2 rounded-2xl border border-black/10 bg-[#FAFAFC] p-4 text-left transition hover:border-[#007AFF] hover:bg-[#007AFF]/[0.04]"
+              >
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#34C759]/15 text-[#1E7E34]">
+                  <User className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-[#1D1D1F]">Persona Natural</p>
+                  <p className="mt-0.5 text-xs text-[#6E6E73]">
+                    Nombre, RUT, teléfono, correo, dirección y notas.
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => selectInitialType('empresa')}
+                className="group flex flex-col items-start gap-2 rounded-2xl border border-black/10 bg-[#FAFAFC] p-4 text-left transition hover:border-[#007AFF] hover:bg-[#007AFF]/[0.04]"
+              >
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#007AFF]/12 text-[#007AFF]">
+                  <Building2 className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-[#1D1D1F]">Empresa</p>
+                  <p className="mt-0.5 text-xs text-[#6E6E73]">
+                    Razón social, RUT, dirección matriz/local y datos del contacto.
+                  </p>
+                </div>
+              </button>
             </div>
           </div>
+        ) : (
+          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+            <div className="flex items-center justify-between border-b border-black/[0.06] pb-3">
+              <span className="text-xs font-medium text-[#6E6E73]">Tipo de cliente</span>
+              <SegmentedControl
+                value={form.clientType}
+                onChange={(nextType) => setForm((prev) => ({ ...prev, clientType: nextType }))}
+                options={[
+                  { value: 'persona_natural', label: 'Persona Natural' },
+                  { value: 'empresa', label: 'Empresa' },
+                ]}
+              />
+            </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-medium text-[#48484A]">Correo</label>
-            <input
-              type="email"
-              className="mac-input"
-              value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
-              placeholder="contacto@empresa.cl"
-            />
-          </div>
+            {form.clientType === 'persona_natural' ? (
+              <div className="space-y-3.5">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                      Nombre *
+                    </label>
+                    <input
+                      required
+                      className="mac-input"
+                      value={form.name}
+                      onChange={(e) => setForm({ ...form, name: e.target.value })}
+                      placeholder="Nombre completo"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#48484A]">RUT</label>
+                    <input
+                      className="mac-input"
+                      value={form.rut}
+                      onChange={(e) => setForm({ ...form, rut: e.target.value })}
+                      placeholder="12.345.678-9"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                      Teléfono
+                    </label>
+                    <input
+                      className="mac-input"
+                      value={form.phone}
+                      onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                      placeholder="+56 9 1234 5678"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                      Correo
+                    </label>
+                    <input
+                      type="email"
+                      className="mac-input"
+                      value={form.email}
+                      onChange={(e) => setForm({ ...form, email: e.target.value })}
+                      placeholder="nombre@correo.cl"
+                    />
+                  </div>
+                </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-medium text-[#48484A]">Dirección</label>
-            <input
-              className="mac-input"
-              value={form.address}
-              onChange={(e) => setForm({ ...form, address: e.target.value })}
-              placeholder="Dirección comercial o de faena"
-            />
-          </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                    Dirección
+                  </label>
+                  <input
+                    className="mac-input"
+                    value={form.address}
+                    onChange={(e) => setForm({ ...form, address: e.target.value })}
+                    placeholder="Calle, número, comuna, ciudad"
+                  />
+                </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-medium text-[#48484A]">Notas internas</label>
-            <textarea
-              rows={2}
-              className="mac-input"
-              value={form.notes}
-              onChange={(e) => setForm({ ...form, notes: e.target.value })}
-              placeholder="Requisitos de acceso, horarios, facturación…"
-            />
-          </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#48484A]">Notas</label>
+                  <textarea
+                    rows={3}
+                    className="mac-input"
+                    value={form.notes}
+                    onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                    placeholder="Observaciones o indicaciones del cliente…"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="space-y-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6E6E73]">
+                    Datos de la empresa
+                  </p>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                        Razón social *
+                      </label>
+                      <input
+                        required
+                        className="mac-input"
+                        value={form.company}
+                        onChange={(e) => setForm({ ...form, company: e.target.value })}
+                        placeholder="Ej: Comercial Andes SpA"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#48484A]">RUT</label>
+                      <input
+                        className="mac-input"
+                        value={form.rut}
+                        onChange={(e) => setForm({ ...form, rut: e.target.value })}
+                        placeholder="76.123.456-7"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                        Dirección matriz
+                      </label>
+                      <input
+                        className="mac-input"
+                        value={form.address}
+                        onChange={(e) => setForm({ ...form, address: e.target.value })}
+                        placeholder="Casa matriz"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                        Dirección local
+                      </label>
+                      <input
+                        className="mac-input"
+                        value={form.branchAddress}
+                        onChange={(e) => setForm({ ...form, branchAddress: e.target.value })}
+                        placeholder="Sucursal o faena"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                        Teléfono
+                      </label>
+                      <input
+                        className="mac-input"
+                        value={form.phone}
+                        onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                        placeholder="+56 2 2345 6789"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                        Correo
+                      </label>
+                      <input
+                        type="email"
+                        className="mac-input"
+                        value={form.email}
+                        onChange={(e) => setForm({ ...form, email: e.target.value })}
+                        placeholder="contacto@empresa.cl"
+                      />
+                    </div>
+                  </div>
+                </div>
 
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setModalOpen(false)}
-              className="mac-btn-secondary"
-            >
-              Cancelar
-            </button>
-            <button type="submit" disabled={saving} className="mac-btn-primary">
-              {saving ? 'Guardando…' : editingClient ? 'Guardar cambios' : 'Crear cliente'}
-            </button>
-          </div>
-        </form>
+                <div className="space-y-3 rounded-xl border border-black/[0.06] bg-[#FAFAFC] p-3.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6E6E73]">
+                    Datos de contacto
+                  </p>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                        Nombre de contacto
+                      </label>
+                      <input
+                        className="mac-input"
+                        value={form.contactName}
+                        onChange={(e) => setForm({ ...form, contactName: e.target.value })}
+                        placeholder="Ej: Rodrigo Fuentes"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                        RUT del contacto
+                      </label>
+                      <input
+                        className="mac-input"
+                        value={form.contactRut}
+                        onChange={(e) => setForm({ ...form, contactRut: e.target.value })}
+                        placeholder="15.432.198-7"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                        Correo del contacto
+                      </label>
+                      <input
+                        type="email"
+                        className="mac-input"
+                        value={form.contactEmail}
+                        onChange={(e) => setForm({ ...form, contactEmail: e.target.value })}
+                        placeholder="persona@empresa.cl"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                        Teléfono del contacto
+                      </label>
+                      <input
+                        className="mac-input"
+                        value={form.contactPhone}
+                        onChange={(e) => setForm({ ...form, contactPhone: e.target.value })}
+                        placeholder="+56 9 8765 4321"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="mac-btn-secondary"
+              >
+                Cancelar
+              </button>
+              <button type="submit" disabled={saving} className="mac-btn-primary">
+                {saving ? 'Guardando…' : editingClient ? 'Guardar cambios' : 'Crear cliente'}
+              </button>
+            </div>
+          </form>
+        )}
       </Modal>
     </div>
   );
