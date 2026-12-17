@@ -1,55 +1,123 @@
 import { registerSW } from 'virtual:pwa-register';
 
 let triggerSwUpdate: ((reloadPage?: boolean) => Promise<void>) | null = null;
+let activeRegistration: ServiceWorkerRegistration | undefined;
+
+export function isNewerBuild(currentBuildId: string, remoteBuildId?: string | null): boolean {
+  if (!currentBuildId || !remoteBuildId) return false;
+  return currentBuildId.trim() !== remoteBuildId.trim();
+}
+
+async function checkRemoteVersion(onUpdateAvailable: () => void): Promise<void> {
+  if (import.meta.env.DEV) return;
+  try {
+    const base = import.meta.env.BASE_URL || '/';
+    const normalizedBase = base.endsWith('/') ? base : `${base}/`;
+    const response = await fetch(`${normalizedBase}version.json?t=${Date.now()}`, {
+      cache: 'no-store',
+    });
+    if (!response.ok) return;
+
+    const data = (await response.json()) as { buildId?: string };
+    const currentId = typeof __APP_BUILD_ID__ !== 'undefined' ? __APP_BUILD_ID__ : '';
+    if (isNewerBuild(currentId, data?.buildId)) {
+      onUpdateAvailable();
+    }
+  } catch {
+    // Ignorar errores transitorios de red o modo offline
+  }
+}
 
 /**
- * Registra el Service Worker en modo prompt y notifica cuando exista una nueva
- * versión lista para aplicarse. Comprueba actualizaciones cada 5 minutos y al
- * volver a enfocar la pestaña.
+ * Combina detección por Service Worker (PWA prompt) y comprobación de version.json
+ * sin caché para avisar de nuevas versiones incluso si el host cachea sw.js.
  */
 export function initPwaUpdater(onUpdateAvailable: () => void): () => void {
-  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+  if (typeof window === 'undefined') {
     return () => {};
   }
 
-  let intervalId: number | undefined;
-  let activeRegistration: ServiceWorkerRegistration | undefined;
+  let notified = false;
+  const notifyOnce = () => {
+    if (notified) return;
+    notified = true;
+    onUpdateAvailable();
+  };
 
-  triggerSwUpdate = registerSW({
-    immediate: true,
-    onNeedRefresh() {
-      onUpdateAvailable();
-    },
-    onRegisteredSW(_swUrl, registration) {
-      if (!registration) return;
-      activeRegistration = registration;
+  if ('serviceWorker' in navigator) {
+    triggerSwUpdate = registerSW({
+      immediate: true,
+      onNeedRefresh() {
+        notifyOnce();
+      },
+      onRegisteredSW(_swUrl, registration) {
+        if (!registration) return;
+        activeRegistration = registration;
+        if (registration.waiting) {
+          notifyOnce();
+        }
+      },
+    });
+  }
 
-      intervalId = window.setInterval(() => {
-        void registration.update();
-      }, 5 * 60 * 1000);
-    },
-  });
-
-  const handleVisibilityChange = () => {
-    if (document.visibilityState === 'visible' && activeRegistration) {
+  const runChecks = () => {
+    void checkRemoteVersion(notifyOnce);
+    if (activeRegistration) {
       void activeRegistration.update();
     }
   };
 
+  const initialTimer = window.setTimeout(runChecks, 5000);
+  const intervalId = window.setInterval(runChecks, 45 * 1000);
+
+  const handleVisibilityChange = () => {
+    if (document.visibilityState === 'visible') {
+      runChecks();
+    }
+  };
+
+  const handleFocus = () => {
+    runChecks();
+  };
+
   document.addEventListener('visibilitychange', handleVisibilityChange);
+  window.addEventListener('focus', handleFocus);
 
   return () => {
-    if (intervalId !== undefined) {
-      window.clearInterval(intervalId);
-    }
+    window.clearTimeout(initialTimer);
+    window.clearInterval(intervalId);
     document.removeEventListener('visibilitychange', handleVisibilityChange);
+    window.removeEventListener('focus', handleFocus);
   };
 }
 
 export async function applyPwaUpdate(): Promise<void> {
-  if (triggerSwUpdate) {
+  if (activeRegistration) {
+    try {
+      await activeRegistration.update();
+    } catch {
+      // Continuar con limpieza de caché si falla update()
+    }
+  }
+
+  if (activeRegistration?.waiting && triggerSwUpdate) {
     await triggerSwUpdate(true);
     return;
   }
+
+  if ('caches' in window) {
+    const cacheKeys = await caches.keys();
+    await Promise.all(
+      cacheKeys
+        .filter((key) => key.startsWith('workbox-'))
+        .map((key) => caches.delete(key)),
+    );
+  }
+
+  if ('serviceWorker' in navigator) {
+    const registrations = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(registrations.map((reg) => reg.unregister()));
+  }
+
   window.location.reload();
 }

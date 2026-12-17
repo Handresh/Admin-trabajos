@@ -1,24 +1,52 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'path';
 
+function versionFilePlugin(buildId: string): Plugin {
+  return {
+    name: 'workdesk-version-file',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'version.json',
+        source: JSON.stringify(
+          {
+            buildId,
+            builtAt: new Date().toISOString(),
+          },
+          null,
+          2,
+        ),
+      });
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const base = process.env.VITE_BASE_PATH || '/';
   const isDemo = mode === 'demo' || process.env.VITE_APP_ENV === 'demo';
+  const buildId = String(Date.now());
 
   return {
     base,
+    define: {
+      __APP_BUILD_ID__: JSON.stringify(buildId),
+    },
     plugins: [
       react(),
+      versionFilePlugin(buildId),
       VitePWA({
         registerType: 'prompt',
         includeAssets: ['icon.svg', 'icon-maskable.svg'],
-        workbox: isDemo
-          ? undefined
-          : {
-              navigateFallbackDenylist: [/^\/Admin-trabajos\/demo/, /^\/demo/],
-            },
+        workbox: {
+          globIgnores: ['**/version.json'],
+          ...(isDemo
+            ? {}
+            : {
+                navigateFallbackDenylist: [/^\/Admin-trabajos\/demo/, /^\/demo/],
+              }),
+        },
         manifest: {
           name: isDemo ? 'WorkDesk — Entorno de Prueba' : 'WorkDesk — Gestión de Trabajos',
           short_name: isDemo ? 'WorkDesk Demo' : 'WorkDesk',
