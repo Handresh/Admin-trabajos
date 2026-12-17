@@ -293,10 +293,11 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span
-                      className="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold"
+                      className="inline-flex items-center whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-semibold"
                       style={{ backgroundColor: meta.softBg, color: meta.accent }}
+                      title={meta.label}
                     >
-                      {meta.label}
+                      {meta.shortLabel}
                     </span>
                     <span className="text-[11px] font-semibold text-[#6E6E73]">
                       {catSummary.usagePercent}%
