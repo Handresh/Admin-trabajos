@@ -580,6 +580,13 @@ export const QuotesPage: React.FC = () => {
               )}
             </div>
 
+            <div className="hidden grid-cols-12 gap-2 px-2 pb-1.5 text-[11px] font-semibold text-[#6E6E73] sm:grid">
+              <div className="col-span-6">Descripción del servicio</div>
+              <div className="col-span-2 text-right">Cantidad</div>
+              <div className="col-span-2 text-right">Precio unitario</div>
+              <div className="col-span-2 text-right">Total</div>
+            </div>
+
             <div className="space-y-2">
               {form.items.map((item, idx) => {
                 const lineSubtotal = liveTotals.itemsWithSubtotal[idx]?.subtotal ?? 0;
@@ -589,6 +596,9 @@ export const QuotesPage: React.FC = () => {
                     className="grid grid-cols-12 items-center gap-2 rounded-xl border border-black/[0.07] bg-[#FAFAFC] p-2"
                   >
                     <div className="col-span-12 sm:col-span-6">
+                      <label className="mb-1 block text-[10px] font-semibold text-[#6E6E73] sm:hidden">
+                        Descripción del servicio
+                      </label>
                       <input
                         disabled={isFormReadOnly}
                         className="mac-input !py-1.5 text-xs"
@@ -598,6 +608,9 @@ export const QuotesPage: React.FC = () => {
                       />
                     </div>
                     <div className="col-span-4 sm:col-span-2">
+                      <label className="mb-1 block text-[10px] font-semibold text-[#6E6E73] sm:hidden">
+                        Cantidad
+                      </label>
                       <input
                         type="number"
                         min={0}
@@ -612,6 +625,9 @@ export const QuotesPage: React.FC = () => {
                       />
                     </div>
                     <div className="col-span-5 sm:col-span-2">
+                      <label className="mb-1 block text-[10px] font-semibold text-[#6E6E73] sm:hidden">
+                        Precio unitario
+                      </label>
                       <input
                         type="number"
                         min={0}
@@ -625,20 +641,25 @@ export const QuotesPage: React.FC = () => {
                         }
                       />
                     </div>
-                    <div className="col-span-3 flex items-center justify-end gap-1.5 sm:col-span-2">
-                      <span className="text-xs font-semibold text-[#1D1D1F]">
-                        {formatCLP(lineSubtotal)}
+                    <div className="col-span-3 flex flex-col items-end justify-end sm:col-span-2">
+                      <span className="mb-1 text-[10px] font-semibold text-[#6E6E73] sm:hidden">
+                        Total
                       </span>
-                      {!isFormReadOnly && form.items.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => removeItemRow(idx)}
-                          className="rounded-md p-1 text-[#8E8E93] hover:bg-black/5 hover:text-[#FF3B30]"
-                          title="Quitar línea"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
+                      <div className="flex items-center justify-end gap-1.5">
+                        <span className="text-xs font-semibold text-[#1D1D1F]">
+                          {formatCLP(lineSubtotal)}
+                        </span>
+                        {!isFormReadOnly && form.items.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removeItemRow(idx)}
+                            className="rounded-md p-1 text-[#8E8E93] hover:bg-black/5 hover:text-[#FF3B30]"
+                            title="Quitar línea"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
