@@ -5,10 +5,13 @@ import {
   canConvertQuoteToProject,
   canEditClient,
   canEditQuote,
+  canManageApus,
+  canViewApus,
   canViewProject,
   canViewProjectBudget,
   canViewQuote,
 } from '../permissions';
+import { calculateApuTotals } from '../apuCalculator';
 import {
   calculateProjectProgress,
   calculateQuoteTotals,
@@ -221,6 +224,31 @@ describe('Entorno de Producción limpia', () => {
     expect(clean.company.defaultTaxPercent).toBe(19);
     expect(clean.profiles).toHaveLength(1);
     expect(clean.profiles[0].role).toBe('admin');
+    expect(clean.apus).toHaveLength(0);
+  });
+});
+
+describe('APUs (Análisis de Precios Unitarios)', () => {
+  it('calcula totales por categoría y precio unitario entero CLP', () => {
+    const res = calculateApuTotals([
+      { category: 'materiales', description: 'Cable EVA 2.5mm', unit: 'ml', quantity: 12.5, unitPrice: 890 },
+      { category: 'mano_obra', description: 'Maestro eléctrico', unit: 'hr', quantity: 1.5, unitPrice: 12000 },
+      { category: 'equipos', description: 'Taladro percutor', unit: 'hr', quantity: 0.5, unitPrice: 4500 },
+      { category: 'otros', description: 'Fijaciones y cintas', unit: 'gl', quantity: 1, unitPrice: 2500 },
+    ]);
+
+    expect(res.materialsTotal).toBe(11125);
+    expect(res.laborTotal).toBe(18000);
+    expect(res.equipmentTotal).toBe(2250);
+    expect(res.otherTotal).toBe(2500);
+    expect(res.unitPrice).toBe(33875);
+  });
+
+  it('permite ver APUs a ambos roles pero gestionarlos solo al Administrador', () => {
+    expect(canViewApus(adminUser)).toBe(true);
+    expect(canViewApus(employeeA)).toBe(true);
+    expect(canManageApus(adminUser)).toBe(true);
+    expect(canManageApus(employeeA)).toBe(false);
   });
 });
 

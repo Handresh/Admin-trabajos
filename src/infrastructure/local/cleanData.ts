@@ -30,5 +30,6 @@ export function createCleanProductionSnapshot(): WorkspaceSnapshot {
     clients: [],
     quotes: [],
     projects: [],
+    apus: [],
   };
 }

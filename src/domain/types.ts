@@ -78,6 +78,57 @@ export interface QuoteItem {
   quantity: number;
   unitPrice: number;
   subtotal: number;
+  apuId?: string | null;
+  apuCode?: string | null;
+  unit?: string;
+}
+
+export type ApuResourceCategory = 'materiales' | 'mano_obra' | 'equipos' | 'otros';
+
+export interface ApuResource {
+  id: string;
+  category: ApuResourceCategory;
+  description: string;
+  unit: string;
+  quantity: number;
+  unitPrice: number;
+  subtotal: number;
+}
+
+export interface ApuResourceInput {
+  id?: string;
+  category: ApuResourceCategory;
+  description: string;
+  unit: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface Apu {
+  id: string;
+  code: string;
+  name: string;
+  unit: string;
+  category: string;
+  description: string;
+  resources: ApuResource[];
+  materialsTotal: number;
+  laborTotal: number;
+  equipmentTotal: number;
+  otherTotal: number;
+  unitPrice: number;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ApuInput {
+  code: string;
+  name: string;
+  unit: string;
+  category: string;
+  description: string;
+  resources: ApuResourceInput[];
 }
 
 export interface Quote {
@@ -150,6 +201,7 @@ export interface WorkspaceSnapshot {
   clients: Client[];
   quotes: Quote[];
   projects: Project[];
+  apus: Apu[];
 }
 
 export interface RealtimeNotification {
@@ -180,6 +232,9 @@ export interface QuoteItemInput {
   description: string;
   quantity: number;
   unitPrice: number;
+  apuId?: string | null;
+  apuCode?: string | null;
+  unit?: string;
 }
 
 export interface QuoteInput {

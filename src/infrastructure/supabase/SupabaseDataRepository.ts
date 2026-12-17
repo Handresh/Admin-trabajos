@@ -1,6 +1,9 @@
 import type { DataRepository } from '@/application/ports/DataRepository';
 import type {
   AppEnvironment,
+  Apu,
+  ApuResource,
+  ApuResourceCategory,
   Client,
   CompanySettings,
   Profile,
@@ -73,6 +76,8 @@ export class SupabaseDataRepository implements DataRepository {
       assignmentsRes,
       tasksRes,
       notesRes,
+      apusRes,
+      apuResourcesRes,
     ] = await Promise.all([
       this.client.from('company_settings').select('*').limit(1).maybeSingle(),
       this.client.from('profiles').select('*').order('full_name'),
@@ -83,12 +88,15 @@ export class SupabaseDataRepository implements DataRepository {
       this.client.from('project_assignments').select('*'),
       this.client.from('project_tasks').select('*').order('created_at'),
       this.client.from('project_notes').select('*').order('created_at', { ascending: false }),
+      this.client.from('apus').select('*').order('updated_at', { ascending: false }),
+      this.client.from('apu_resources').select('*').order('position'),
     ]);
 
     if (profilesRes.error) throw new Error(profilesRes.error.message);
     if (clientsRes.error) throw new Error(clientsRes.error.message);
     if (quotesRes.error) throw new Error(quotesRes.error.message);
     if (projectsRes.error) throw new Error(projectsRes.error.message);
+    if (apusRes.error) throw new Error(apusRes.error.message);
 
     const profiles = (profilesRes.data ?? []).map(mapProfile);
     const itemsByQuote = new Map<string, QuoteItem[]>();
@@ -100,8 +108,26 @@ export class SupabaseDataRepository implements DataRepository {
         quantity: Number(row.quantity),
         unitPrice: Number(row.unit_price),
         subtotal: Number(row.subtotal),
+        apuId: row.apu_id ?? null,
+        apuCode: row.apu_code ?? null,
+        unit: row.unit ?? undefined,
       });
       itemsByQuote.set(row.quote_id, list);
+    }
+
+    const resourcesByApu = new Map<string, ApuResource[]>();
+    for (const row of apuResourcesRes.data ?? []) {
+      const list = resourcesByApu.get(row.apu_id) ?? [];
+      list.push({
+        id: row.id,
+        category: (row.category as ApuResourceCategory) ?? 'otros',
+        description: row.description,
+        unit: row.unit ?? 'UN',
+        quantity: Number(row.quantity),
+        unitPrice: Number(row.unit_price),
+        subtotal: Number(row.subtotal),
+      });
+      resourcesByApu.set(row.apu_id, list);
     }
 
     const assignmentsByProject = new Map<string, string[]>();
@@ -228,7 +254,25 @@ export class SupabaseDataRepository implements DataRepository {
       updatedAt: row.updated_at,
     }));
 
-    return { company, profiles, clients, quotes, projects };
+    const apus: Apu[] = (apusRes.data ?? []).map((row) => ({
+      id: row.id,
+      code: row.code,
+      name: row.name,
+      unit: row.unit,
+      category: row.category ?? 'General',
+      description: row.description ?? '',
+      resources: resourcesByApu.get(row.id) ?? [],
+      materialsTotal: Number(row.materials_total ?? 0),
+      laborTotal: Number(row.labor_total ?? 0),
+      equipmentTotal: Number(row.equipment_total ?? 0),
+      otherTotal: Number(row.other_total ?? 0),
+      unitPrice: Number(row.unit_price ?? 0),
+      createdBy: row.created_by,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+
+    return { company, profiles, clients, quotes, projects, apus };
   }
 
   async saveClient(client: Client): Promise<Client> {
@@ -295,6 +339,9 @@ export class SupabaseDataRepository implements DataRepository {
           quantity: item.quantity,
           unit_price: item.unitPrice,
           subtotal: item.subtotal,
+          apu_id: item.apuId ?? null,
+          apu_code: item.apuCode ?? null,
+          unit: item.unit ?? null,
           position: idx,
         })),
       );
@@ -374,6 +421,49 @@ export class SupabaseDataRepository implements DataRepository {
     if (error) throw new Error(error.message);
   }
 
+  async saveApu(apu: Apu): Promise<Apu> {
+    const { error } = await this.client.from('apus').upsert({
+      id: apu.id,
+      code: apu.code,
+      name: apu.name,
+      unit: apu.unit,
+      category: apu.category,
+      description: apu.description,
+      materials_total: apu.materialsTotal,
+      labor_total: apu.laborTotal,
+      equipment_total: apu.equipmentTotal,
+      other_total: apu.otherTotal,
+      unit_price: apu.unitPrice,
+      created_by: apu.createdBy,
+      updated_at: apu.updatedAt,
+    });
+    if (error) throw new Error(error.message);
+
+    await this.client.from('apu_resources').delete().eq('apu_id', apu.id);
+    if (apu.resources.length > 0) {
+      const { error: resError } = await this.client.from('apu_resources').insert(
+        apu.resources.map((res, idx) => ({
+          id: res.id,
+          apu_id: apu.id,
+          category: res.category,
+          description: res.description,
+          unit: res.unit,
+          quantity: res.quantity,
+          unit_price: res.unitPrice,
+          subtotal: res.subtotal,
+          position: idx,
+        })),
+      );
+      if (resError) throw new Error(resError.message);
+    }
+    return apu;
+  }
+
+  async deleteApu(apuId: string): Promise<void> {
+    const { error } = await this.client.from('apus').delete().eq('id', apuId);
+    if (error) throw new Error(error.message);
+  }
+
   async updateProfile(profile: Profile): Promise<Profile> {
     const { error } = await this.client
       .from('profiles')
@@ -415,6 +505,8 @@ export class SupabaseDataRepository implements DataRepository {
       'project_notes',
       'profiles',
       'company_settings',
+      'apus',
+      'apu_resources',
     ];
 
     const channel = this.client.channel('workdesk-realtime-sync');

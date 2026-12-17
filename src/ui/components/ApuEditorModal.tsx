@@ -1,0 +1,396 @@
+import React, { useEffect, useState } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
+import {
+  APU_COMMON_UNITS,
+  APU_RESOURCE_CATEGORY_LABELS,
+  APU_RESOURCE_CATEGORY_ORDER,
+  calculateApuTotals,
+} from '@/domain/apuCalculator';
+import { formatCLP } from '@/domain/currency';
+import type { Apu, ApuInput, ApuResourceCategory, ApuResourceInput } from '@/domain/types';
+import { Modal } from './Modal';
+
+interface ApuEditorModalProps {
+  open: boolean;
+  apu: Apu | null;
+  readOnly: boolean;
+  onClose: () => void;
+  onSave: (input: ApuInput, existingId?: string) => Promise<void>;
+  onDelete?: (apu: Apu) => Promise<void>;
+}
+
+const createEmptyResource = (): ApuResourceInput => ({
+  category: 'materiales',
+  description: '',
+  unit: 'UN',
+  quantity: 1,
+  unitPrice: 0,
+});
+
+export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
+  open,
+  apu,
+  readOnly,
+  onClose,
+  onSave,
+  onDelete,
+}) => {
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const [unit, setUnit] = useState('UN');
+  const [category, setCategory] = useState('General');
+  const [description, setDescription] = useState('');
+  const [resources, setResources] = useState<ApuResourceInput[]>([createEmptyResource()]);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    if (apu) {
+      setCode(apu.code);
+      setName(apu.name);
+      setUnit(apu.unit);
+      setCategory(apu.category);
+      setDescription(apu.description);
+      setResources(
+        apu.resources.length > 0
+          ? apu.resources.map((r) => ({
+              id: r.id,
+              category: r.category,
+              description: r.description,
+              unit: r.unit,
+              quantity: r.quantity,
+              unitPrice: r.unitPrice,
+            }))
+          : [createEmptyResource()],
+      );
+    } else {
+      setCode('');
+      setName('');
+      setUnit('UN');
+      setCategory('General');
+      setDescription('');
+      setResources([createEmptyResource()]);
+    }
+  }, [open, apu]);
+
+  const liveTotals = calculateApuTotals(resources);
+
+  const updateResource = (index: number, patch: Partial<ApuResourceInput>) => {
+    setResources((prev) =>
+      prev.map((row, idx) => (idx === index ? { ...row, ...patch } : row)),
+    );
+  };
+
+  const addResource = () => {
+    setResources((prev) => [...prev, createEmptyResource()]);
+  };
+
+  const removeResource = (index: number) => {
+    setResources((prev) =>
+      prev.length > 1 ? prev.filter((_, idx) => idx !== index) : prev,
+    );
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await onSave(
+        {
+          code,
+          name,
+          unit,
+          category,
+          description,
+          resources,
+        },
+        apu?.id,
+      );
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={
+        apu
+          ? `${readOnly ? 'Detalle APU' : 'Editar APU'} — ${apu.code}`
+          : 'Nuevo APU (Análisis de Precio Unitario)'
+      }
+      subtitle={
+        readOnly
+          ? 'Vista de solo lectura. Puedes agregar este APU al armar tus presupuestos.'
+          : 'Desglosa materiales, mano de obra, equipos y otros para calcular el precio unitario en CLP.'
+      }
+      maxWidthClass="max-w-4xl"
+      footer={
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            {apu && !readOnly && onDelete && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm(`¿Eliminar el APU ${apu.code} (${apu.name})?`)) {
+                    void onDelete(apu).then(onClose);
+                  }
+                }}
+                className="mac-btn-secondary !px-3 !py-1.5 text-xs text-[#FF3B30]"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Eliminar APU</span>
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={onClose} className="mac-btn-secondary">
+              {readOnly ? 'Cerrar' : 'Cancelar'}
+            </button>
+            {!readOnly && (
+              <button
+                type="submit"
+                form="apu-editor-form"
+                disabled={saving}
+                className="mac-btn-primary"
+              >
+                {saving ? 'Guardando…' : apu ? 'Guardar cambios' : 'Guardar APU'}
+              </button>
+            )}
+          </div>
+        </div>
+      }
+    >
+      <form id="apu-editor-form" onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-xs font-medium text-[#48484A]">Código</label>
+            <input
+              disabled={readOnly}
+              className="mac-input"
+              placeholder="Auto (APU-001)"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+            />
+          </div>
+          <div className="sm:col-span-5">
+            <label className="mb-1 block text-xs font-medium text-[#48484A]">
+              Nombre de la partida *
+            </label>
+            <input
+              required
+              disabled={readOnly}
+              className="mac-input"
+              placeholder="Ej: Instalación punto eléctrico embutido"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-xs font-medium text-[#48484A]">Unidad *</label>
+            <input
+              required
+              disabled={readOnly}
+              list="apu-common-units"
+              className="mac-input"
+              value={unit}
+              onChange={(e) => setUnit(e.target.value)}
+            />
+            <datalist id="apu-common-units">
+              {APU_COMMON_UNITS.map((u) => (
+                <option key={u} value={u} />
+              ))}
+            </datalist>
+          </div>
+          <div className="sm:col-span-3">
+            <label className="mb-1 block text-xs font-medium text-[#48484A]">Categoría</label>
+            <input
+              disabled={readOnly}
+              className="mac-input"
+              placeholder="Ej: Eléctrico, Clima, Obra"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-medium text-[#48484A]">
+            Descripción / Especificación técnica
+          </label>
+          <input
+            disabled={readOnly}
+            className="mac-input"
+            placeholder="Detalle técnico o alcance incluido en esta partida"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </div>
+
+        {/* Desglose de recursos */}
+        <div>
+          <div className="mb-2 flex items-center justify-between">
+            <label className="text-xs font-semibold text-[#1D1D1F]">
+              Desglose de recursos (CLP)
+            </label>
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={addResource}
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#007AFF] hover:underline"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Agregar recurso</span>
+              </button>
+            )}
+          </div>
+
+          <div className="hidden grid-cols-12 gap-2 px-2 pb-1.5 text-[11px] font-semibold text-[#6E6E73] sm:grid">
+            <div className="col-span-2">Categoría</div>
+            <div className="col-span-4">Descripción del recurso</div>
+            <div className="col-span-1 text-center">Und.</div>
+            <div className="col-span-1 text-right">Rend.</div>
+            <div className="col-span-2 text-right">Precio Unit.</div>
+            <div className="col-span-2 text-right">Subtotal</div>
+          </div>
+
+          <div className="space-y-2">
+            {resources.map((res, idx) => {
+              const rowSubtotal = liveTotals.resourcesWithSubtotal[idx]?.subtotal ?? 0;
+              return (
+                <div
+                  key={idx}
+                  className="grid grid-cols-12 items-center gap-2 rounded-xl border border-black/[0.07] bg-[#FAFAFC] p-2"
+                >
+                  <div className="col-span-12 sm:col-span-2">
+                    <select
+                      disabled={readOnly}
+                      className="mac-input !py-1.5 text-xs"
+                      value={res.category}
+                      onChange={(e) =>
+                        updateResource(idx, {
+                          category: e.target.value as ApuResourceCategory,
+                        })
+                      }
+                    >
+                      {APU_RESOURCE_CATEGORY_ORDER.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {APU_RESOURCE_CATEGORY_LABELS[cat]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="col-span-12 sm:col-span-4">
+                    <input
+                      disabled={readOnly}
+                      className="mac-input !py-1.5 text-xs"
+                      placeholder="Material, mano de obra o equipo"
+                      value={res.description}
+                      onChange={(e) => updateResource(idx, { description: e.target.value })}
+                    />
+                  </div>
+                  <div className="col-span-3 sm:col-span-1">
+                    <input
+                      disabled={readOnly}
+                      className="mac-input !py-1.5 text-center text-xs"
+                      placeholder="UN"
+                      value={res.unit}
+                      onChange={(e) => updateResource(idx, { unit: e.target.value })}
+                    />
+                  </div>
+                  <div className="col-span-3 sm:col-span-1">
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      disabled={readOnly}
+                      className="mac-input !py-1.5 text-right text-xs"
+                      value={res.quantity}
+                      onChange={(e) =>
+                        updateResource(idx, { quantity: Number(e.target.value) || 0 })
+                      }
+                    />
+                  </div>
+                  <div className="col-span-3 sm:col-span-2">
+                    <input
+                      type="number"
+                      min={0}
+                      step="1"
+                      disabled={readOnly}
+                      className="mac-input !py-1.5 text-right text-xs"
+                      value={res.unitPrice}
+                      onChange={(e) =>
+                        updateResource(idx, { unitPrice: Number(e.target.value) || 0 })
+                      }
+                    />
+                  </div>
+                  <div className="col-span-3 flex items-center justify-end gap-1 sm:col-span-2">
+                    <span className="text-xs font-semibold text-[#1D1D1F]">
+                      {formatCLP(rowSubtotal)}
+                    </span>
+                    {!readOnly && resources.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => removeResource(idx)}
+                        className="rounded-md p-1 text-[#8E8E93] hover:bg-black/5 hover:text-[#FF3B30]"
+                        title="Quitar recurso"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Resumen de costos del APU */}
+        <div className="grid grid-cols-2 gap-2.5 rounded-2xl border border-black/[0.07] bg-[#F5F5F7] p-3.5 text-xs sm:grid-cols-5">
+          <div>
+            <span className="block text-[10px] font-semibold uppercase text-[#6E6E73]">
+              Materiales
+            </span>
+            <span className="font-semibold text-[#1D1D1F]">
+              {formatCLP(liveTotals.materialsTotal)}
+            </span>
+          </div>
+          <div>
+            <span className="block text-[10px] font-semibold uppercase text-[#6E6E73]">
+              Mano de obra
+            </span>
+            <span className="font-semibold text-[#1D1D1F]">
+              {formatCLP(liveTotals.laborTotal)}
+            </span>
+          </div>
+          <div>
+            <span className="block text-[10px] font-semibold uppercase text-[#6E6E73]">
+              Equipos
+            </span>
+            <span className="font-semibold text-[#1D1D1F]">
+              {formatCLP(liveTotals.equipmentTotal)}
+            </span>
+          </div>
+          <div>
+            <span className="block text-[10px] font-semibold uppercase text-[#6E6E73]">
+              Otros
+            </span>
+            <span className="font-semibold text-[#1D1D1F]">
+              {formatCLP(liveTotals.otherTotal)}
+            </span>
+          </div>
+          <div className="col-span-2 border-t border-black/10 pt-2 sm:col-span-1 sm:border-l sm:border-t-0 sm:pl-3 sm:pt-0">
+            <span className="block text-[10px] font-semibold uppercase text-[#007AFF]">
+              Precio Unit. APU
+            </span>
+            <span className="text-base font-bold text-[#007AFF]">
+              {formatCLP(liveTotals.unitPrice)}
+            </span>
+          </div>
+        </div>
+      </form>
+    </Modal>
+  );
+};

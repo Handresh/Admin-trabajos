@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type {
   AppEnvironment,
+  ApuInput,
   ClientInput,
   CompanySettings,
   ConvertQuoteToProjectInput,
@@ -62,6 +63,9 @@ interface AppContextValue {
   updateTeamMemberRole: (targetUserId: string, role: UserRole) => Promise<void>;
   toggleTeamMemberActive: (targetUserId: string) => Promise<void>;
   updateCompanySettings: (settings: Omit<CompanySettings, 'id' | 'updatedAt'>) => Promise<void>;
+  createApu: (input: ApuInput) => Promise<void>;
+  updateApu: (apuId: string, input: ApuInput) => Promise<void>;
+  deleteApu: (apuId: string) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -312,6 +316,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       runAction(async () => {
         await useCases.updateCompanySettings(requireUser(), settings);
       }, 'Datos de la empresa guardados'),
+    createApu: (input) =>
+      runAction(async () => {
+        await useCases.createApu(requireUser(), input);
+      }, 'APU guardado en biblioteca'),
+    updateApu: (apuId, input) =>
+      runAction(async () => {
+        await useCases.updateApu(requireUser(), apuId, input);
+      }, 'APU actualizado'),
+    deleteApu: (apuId) =>
+      runAction(async () => {
+        await useCases.deleteApu(requireUser(), apuId);
+      }, 'APU eliminado'),
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

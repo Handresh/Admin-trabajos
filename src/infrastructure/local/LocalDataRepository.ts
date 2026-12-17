@@ -2,6 +2,7 @@ import type { DataRepository } from '@/application/ports/DataRepository';
 import { migrateLegacyClient } from '@/domain/clientHelpers';
 import type {
   AppEnvironment,
+  Apu,
   Client,
   CompanySettings,
   Profile,
@@ -78,6 +79,7 @@ export class LocalDataRepository implements DataRepository {
           profitMarginPercent: q.profitMarginPercent ?? 0,
           profitAmount: q.profitAmount ?? 0,
         })),
+        apus: parsed.apus ?? [],
       };
     } catch {
       const initial = this.createInitialSnapshot();
@@ -210,6 +212,22 @@ export class LocalDataRepository implements DataRepository {
     const snapshot = this.readSnapshot();
     const projects = snapshot.projects.filter((p) => p.id !== projectId);
     this.writeSnapshot({ ...snapshot, projects }, summary);
+  }
+
+  async saveApu(apu: Apu, summary = 'APU guardado'): Promise<Apu> {
+    const snapshot = this.readSnapshot();
+    const currentApus = snapshot.apus ?? [];
+    const idx = currentApus.findIndex((a) => a.id === apu.id);
+    const apus =
+      idx >= 0 ? currentApus.map((a) => (a.id === apu.id ? apu : a)) : [apu, ...currentApus];
+    this.writeSnapshot({ ...snapshot, apus }, summary);
+    return apu;
+  }
+
+  async deleteApu(apuId: string, summary = 'APU eliminado'): Promise<void> {
+    const snapshot = this.readSnapshot();
+    const apus = (snapshot.apus ?? []).filter((a) => a.id !== apuId);
+    this.writeSnapshot({ ...snapshot, apus }, summary);
   }
 
   async createProfile(profile: Profile, summary = 'Nuevo usuario agregado'): Promise<Profile> {

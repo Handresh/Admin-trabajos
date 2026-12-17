@@ -78,6 +78,35 @@ create table if not exists public.quotes (
   updated_at timestamptz not null default now()
 );
 
+create table if not exists public.apus (
+  id uuid primary key default gen_random_uuid(),
+  code text not null unique,
+  name text not null,
+  unit text not null default 'UN',
+  category text not null default 'General',
+  description text not null default '',
+  materials_total bigint not null default 0,
+  labor_total bigint not null default 0,
+  equipment_total bigint not null default 0,
+  other_total bigint not null default 0,
+  unit_price bigint not null default 0,
+  created_by uuid not null references public.profiles (id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.apu_resources (
+  id uuid primary key default gen_random_uuid(),
+  apu_id uuid not null references public.apus (id) on delete cascade,
+  category text not null check (category in ('materiales', 'mano_obra', 'equipos', 'otros')),
+  description text not null,
+  unit text not null default 'UN',
+  quantity numeric(12,3) not null default 1,
+  unit_price bigint not null default 0,
+  subtotal bigint not null default 0,
+  position integer not null default 0
+);
+
 create table if not exists public.quote_items (
   id uuid primary key default gen_random_uuid(),
   quote_id uuid not null references public.quotes (id) on delete cascade,
@@ -85,6 +114,9 @@ create table if not exists public.quote_items (
   quantity numeric(12,2) not null default 1,
   unit_price bigint not null default 0,
   subtotal bigint not null default 0,
+  apu_id uuid references public.apus (id) on delete set null,
+  apu_code text,
+  unit text,
   position integer not null default 0
 );
 
@@ -191,6 +223,10 @@ drop trigger if exists trg_projects_updated_at on public.projects;
 create trigger trg_projects_updated_at before update on public.projects
 for each row execute function public.set_updated_at();
 
+drop trigger if exists trg_apus_updated_at on public.apus;
+create trigger trg_apus_updated_at before update on public.apus
+for each row execute function public.set_updated_at();
+
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
@@ -229,6 +265,8 @@ alter table public.projects enable row level security;
 alter table public.project_assignments enable row level security;
 alter table public.project_tasks enable row level security;
 alter table public.project_notes enable row level security;
+alter table public.apus enable row level security;
+alter table public.apu_resources enable row level security;
 
 -- company_settings: todos leen (para PDF), solo admin edita
 create policy "company_read_all" on public.company_settings
@@ -342,6 +380,17 @@ create policy "notes_insert" on public.project_notes
   for insert to authenticated
   with check (public.is_admin() or public.is_assigned_to_project(project_id));
 
+-- apus y apu_resources: todos leen; solo admin crea, edita y elimina
+create policy "apus_read_all" on public.apus
+  for select to authenticated using (true);
+create policy "apus_admin_write" on public.apus
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+create policy "apu_resources_read_all" on public.apu_resources
+  for select to authenticated using (true);
+create policy "apu_resources_admin_write" on public.apu_resources
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
 -- -----------------------------------------------------------------------------
 -- 4. Publicación Realtime
 -- -----------------------------------------------------------------------------
@@ -354,7 +403,9 @@ alter publication supabase_realtime add table
   public.projects,
   public.project_assignments,
   public.project_tasks,
-  public.project_notes;
+  public.project_notes,
+  public.apus,
+  public.apu_resources;
 
 -- Empresa inicial por defecto (limpia para producción)
 insert into public.company_settings (company_name, default_tax_percent)

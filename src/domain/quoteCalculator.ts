@@ -51,6 +51,9 @@ export function calculateQuoteTotals(
       quantity,
       unitPrice,
       subtotal,
+      apuId: item.apuId ?? null,
+      apuCode: item.apuCode ?? null,
+      unit: item.unit,
     };
   });
 

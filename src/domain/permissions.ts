@@ -104,3 +104,11 @@ export function canManageTeam(user: Profile): boolean {
 export function canEditCompanySettings(user: Profile): boolean {
   return isAdmin(user);
 }
+
+export function canViewApus(_user: Profile): boolean {
+  return true;
+}
+
+export function canManageApus(user: Profile): boolean {
+  return isAdmin(user);
+}

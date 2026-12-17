@@ -1,4 +1,5 @@
 import { DEFAULT_TAX_PERCENT } from '@/domain/currency';
+import { calculateApuTotals, validateApuInput } from '@/domain/apuCalculator';
 import {
   getClientDisplayName,
   normalizeClientFields,
@@ -16,6 +17,7 @@ import {
   canEditCompanySettings,
   canEditProjectDetails,
   canEditQuote,
+  canManageApus,
   canManageTeam,
   canUpdateProjectWork,
   canViewProject,
@@ -25,6 +27,8 @@ import {
 } from '@/domain/permissions';
 import { calculateProjectProgress, calculateQuoteTotals } from '@/domain/quoteCalculator';
 import type {
+  Apu,
+  ApuInput,
   Client,
   ClientInput,
   CompanySettings,
@@ -93,6 +97,7 @@ export class AppUseCases {
       clients: snapshot.clients,
       quotes: visibleQuotes,
       projects: visibleProjects,
+      apus: snapshot.apus,
     };
   }
 
@@ -745,5 +750,105 @@ export class AppUseCases {
       updatedAt: nowIso(),
     };
     return this.repo.saveCompanySettings(updated, 'Datos de la empresa actualizados');
+  }
+
+  async createApu(user: Profile, input: ApuInput): Promise<Apu> {
+    if (!canManageApus(user)) {
+      throw new Error('Solo el Administrador puede crear APUs.');
+    }
+    const validationError = validateApuInput(input);
+    if (validationError) {
+      throw new Error(validationError);
+    }
+
+    const snapshot = await this.repo.getSnapshot();
+    const cleanResources = input.resources.filter((r) => r.description.trim().length > 0);
+    const totals = calculateApuTotals(cleanResources);
+
+    let code = input.code.trim().toUpperCase();
+    if (!code) {
+      let maxNum = 0;
+      for (const existing of snapshot.apus) {
+        const match = /^APU-(\d+)$/i.exec(existing.code);
+        if (match) {
+          const num = Number.parseInt(match[1], 10);
+          if (Number.isFinite(num) && num > maxNum) maxNum = num;
+        }
+      }
+      code = `APU-${String(maxNum + 1).padStart(3, '0')}`;
+    }
+
+    const timestamp = nowIso();
+    const apu: Apu = {
+      id: createId(),
+      code,
+      name: input.name.trim(),
+      unit: input.unit.trim(),
+      category: input.category.trim() || 'General',
+      description: input.description.trim(),
+      resources: totals.resourcesWithSubtotal.map((r) => ({ ...r, id: createId() })),
+      materialsTotal: totals.materialsTotal,
+      laborTotal: totals.laborTotal,
+      equipmentTotal: totals.equipmentTotal,
+      otherTotal: totals.otherTotal,
+      unitPrice: totals.unitPrice,
+      createdBy: user.id,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+
+    return this.repo.saveApu(apu, `Nuevo APU guardado: ${apu.code} — ${apu.name}`);
+  }
+
+  async updateApu(user: Profile, apuId: string, input: ApuInput): Promise<Apu> {
+    if (!canManageApus(user)) {
+      throw new Error('Solo el Administrador puede editar APUs.');
+    }
+    const validationError = validateApuInput(input);
+    if (validationError) {
+      throw new Error(validationError);
+    }
+
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.apus.find((a) => a.id === apuId);
+    if (!existing) {
+      throw new Error('APU no encontrado.');
+    }
+
+    const cleanResources = input.resources.filter((r) => r.description.trim().length > 0);
+    const totals = calculateApuTotals(cleanResources);
+
+    const updated: Apu = {
+      ...existing,
+      code: input.code.trim().toUpperCase() || existing.code,
+      name: input.name.trim(),
+      unit: input.unit.trim(),
+      category: input.category.trim() || 'General',
+      description: input.description.trim(),
+      resources: totals.resourcesWithSubtotal.map((r) => ({
+        ...r,
+        id: r.id.startsWith('res-') ? createId() : r.id,
+      })),
+      materialsTotal: totals.materialsTotal,
+      laborTotal: totals.laborTotal,
+      equipmentTotal: totals.equipmentTotal,
+      otherTotal: totals.otherTotal,
+      unitPrice: totals.unitPrice,
+      updatedAt: nowIso(),
+    };
+
+    return this.repo.saveApu(updated, `APU actualizado: ${updated.code}`);
+  }
+
+  async deleteApu(user: Profile, apuId: string): Promise<void> {
+    if (!canManageApus(user)) {
+      throw new Error('Solo el Administrador puede eliminar APUs.');
+    }
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.apus.find((a) => a.id === apuId);
+    if (!existing) {
+      throw new Error('APU no encontrado.');
+    }
+    await this.repo.deleteApu(apuId, `APU ${existing.code} eliminado`);
   }
 }

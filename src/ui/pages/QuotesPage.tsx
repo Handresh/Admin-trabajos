@@ -4,7 +4,10 @@ import {
   Eye,
   FileText,
   FolderPlus,
+  Layers,
+  Pencil,
   Plus,
+  Search,
   Send,
   Trash2,
   XCircle,
@@ -17,11 +20,14 @@ import {
   canCreateQuote,
   canDeleteQuote,
   canEditQuote,
+  canManageApus,
   canSubmitQuoteForReview,
   isAdmin,
 } from '@/domain/permissions';
 import { calculateQuoteTotals } from '@/domain/quoteCalculator';
 import type {
+  Apu,
+  ApuInput,
   ConvertQuoteToProjectInput,
   ProjectPriority,
   Quote,
@@ -30,6 +36,8 @@ import type {
 } from '@/domain/types';
 import { QUOTE_STATUS_META } from '@/domain/workflows';
 import { useApp } from '@/state/AppContext';
+import { ApuEditorModal } from '@/ui/components/ApuEditorModal';
+import { ApuPickerModal } from '@/ui/components/ApuPickerModal';
 import { EmptyState } from '@/ui/components/EmptyState';
 import { Modal } from '@/ui/components/Modal';
 import { QuotePreviewModal } from '@/ui/components/QuotePreviewModal';
@@ -37,6 +45,7 @@ import { SegmentedControl } from '@/ui/components/SegmentedControl';
 import { StatusBadge } from '@/ui/components/StatusBadge';
 
 type FilterStatus = 'all' | QuoteStatus;
+type SectionTab = 'quotes' | 'apus';
 
 interface QuoteFormState {
   clientId: string;
@@ -59,7 +68,16 @@ export const QuotesPage: React.FC = () => {
     changeQuoteStatus,
     deleteQuote,
     convertQuoteToProject,
+    createApu,
+    updateApu,
+    deleteApu,
   } = useApp();
+
+  const [sectionTab, setSectionTab] = useState<SectionTab>('quotes');
+  const [apuSearch, setApuSearch] = useState('');
+  const [apuEditorOpen, setApuEditorOpen] = useState(false);
+  const [editingApu, setEditingApu] = useState<Apu | null>(null);
+  const [apuPickerOpen, setApuPickerOpen] = useState(false);
 
   const [filter, setFilter] = useState<FilterStatus>('all');
   const [editorOpen, setEditorOpen] = useState(false);
@@ -97,9 +115,21 @@ export const QuotesPage: React.FC = () => {
     return workspace.quotes.filter((q) => q.status === filter);
   }, [filter, workspace]);
 
+  const filteredApus = useMemo(() => {
+    if (!workspace) return [];
+    const term = apuSearch.trim().toLowerCase();
+    if (!term) return workspace.apus;
+    return workspace.apus.filter((a) =>
+      [a.code, a.name, a.category, a.description].some((v) =>
+        v.toLowerCase().includes(term),
+      ),
+    );
+  }, [apuSearch, workspace]);
+
   if (!currentUser || !workspace) return null;
 
   const admin = isAdmin(currentUser);
+  const manageApus = canManageApus(currentUser);
   const clientById = new Map(workspace.clients.map((c) => [c.id, c]));
   const profileById = new Map(workspace.profiles.map((p) => [p.id, p]));
 
@@ -153,6 +183,9 @@ export const QuotesPage: React.FC = () => {
               description: item.description,
               quantity: item.quantity,
               unitPrice: item.unitPrice,
+              apuId: item.apuId ?? null,
+              apuCode: item.apuCode ?? null,
+              unit: item.unit,
             }))
           : [{ description: '', quantity: 1, unitPrice: 0 }],
     });
@@ -191,11 +224,67 @@ export const QuotesPage: React.FC = () => {
   };
 
   const removeItemRow = (index: number) => {
-    setForm((prev) => ({
-      ...prev,
-      items:
-        prev.items.length > 1 ? prev.items.filter((_, idx) => idx !== index) : prev.items,
-    }));
+    setForm((prev) => {
+      if (prev.items.length <= 1) {
+        return {
+          ...prev,
+          items: [{ description: '', quantity: 1, unitPrice: 0 }],
+        };
+      }
+      return {
+        ...prev,
+        items: prev.items.filter((_, idx) => idx !== index),
+      };
+    });
+  };
+
+  const handleAddApuToQuote = (apu: Apu) => {
+    setForm((prev) => {
+      const hasOnlyBlankRow =
+        prev.items.length === 1 &&
+        !prev.items[0].description.trim() &&
+        prev.items[0].unitPrice === 0 &&
+        !prev.items[0].apuId;
+
+      const newItem: QuoteItemInput = {
+        description: apu.name,
+        quantity: 1,
+        unitPrice: apu.unitPrice,
+        apuId: apu.id,
+        apuCode: apu.code,
+        unit: apu.unit,
+      };
+
+      return {
+        ...prev,
+        items: hasOnlyBlankRow ? [newItem] : [...prev.items, newItem],
+      };
+    });
+  };
+
+  const handleRemoveApuFromQuote = (apuId: string) => {
+    setForm((prev) => {
+      const remaining = prev.items.filter((item) => item.apuId !== apuId);
+      return {
+        ...prev,
+        items:
+          remaining.length > 0
+            ? remaining
+            : [{ description: '', quantity: 1, unitPrice: 0 }],
+      };
+    });
+  };
+
+  const selectedApuIds = form.items
+    .map((item) => item.apuId)
+    .filter((id): id is string => Boolean(id));
+
+  const handleSaveApu = async (input: ApuInput, existingId?: string) => {
+    if (existingId) {
+      await updateApu(existingId, input);
+    } else {
+      await createApu(input);
+    }
   };
 
   const handleSave = async (submitForReview = false) => {
@@ -279,16 +368,174 @@ export const QuotesPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <SegmentedControl options={filterOptions} value={filter} onChange={setFilter} />
+      {/* Conmutador superior Presupuestos / Biblioteca de APUs */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.06] pb-3">
+        <SegmentedControl
+          value={sectionTab}
+          onChange={setSectionTab}
+          options={[
+            { value: 'quotes', label: 'Presupuestos', count: workspace.quotes.length },
+            { value: 'apus', label: 'APUs', count: workspace.apus.length },
+          ]}
+        />
 
-        {canCreateQuote(currentUser) && (
+        {sectionTab === 'quotes' && canCreateQuote(currentUser) && (
           <button type="button" onClick={openCreate} className="mac-btn-primary">
             <Plus className="h-4 w-4" />
             <span>{admin ? 'Nuevo Presupuesto' : 'Nuevo Borrador'}</span>
           </button>
         )}
+
+        {sectionTab === 'apus' && manageApus && (
+          <button
+            type="button"
+            onClick={() => {
+              setEditingApu(null);
+              setApuEditorOpen(true);
+            }}
+            className="mac-btn-primary"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Nuevo APU</span>
+          </button>
+        )}
       </div>
+
+      {sectionTab === 'apus' ? (
+        <div className="space-y-4">
+          <div className="relative max-w-md">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8E8E93]" />
+            <input
+              type="text"
+              className="mac-input pl-9"
+              placeholder="Buscar APU por código, nombre o categoría…"
+              value={apuSearch}
+              onChange={(e) => setApuSearch(e.target.value)}
+            />
+          </div>
+
+          {filteredApus.length === 0 ? (
+            <EmptyState
+              icon={<Layers className="h-6 w-6" />}
+              title="No hay APUs guardados"
+              description={
+                manageApus
+                  ? 'Crea tu biblioteca de Análisis de Precios Unitarios (materiales, mano de obra y equipos) para reutilizarlos en presupuestos.'
+                  : 'Cuando el Administrador cree APUs aparecerán aquí para que puedas agregarlos a tus presupuestos.'
+              }
+              action={
+                manageApus ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingApu(null);
+                      setApuEditorOpen(true);
+                    }}
+                    className="mac-btn-primary"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Crear primer APU</span>
+                  </button>
+                ) : undefined
+              }
+            />
+          ) : (
+            <div className="mac-surface overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[740px] border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-black/[0.07] bg-[#FAFAFC] text-[11px] font-semibold uppercase tracking-wider text-[#6E6E73]">
+                      <th className="px-4 py-3">Código</th>
+                      <th className="px-4 py-3">Partida / Categoría</th>
+                      <th className="px-4 py-3">Und.</th>
+                      <th className="px-4 py-3 text-right">Materiales</th>
+                      <th className="px-4 py-3 text-right">Mano de obra</th>
+                      <th className="px-4 py-3 text-right">Precio Unit. CLP</th>
+                      <th className="px-4 py-3 text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-black/[0.06]">
+                    {filteredApus.map((apu) => (
+                      <tr
+                        key={apu.id}
+                        onClick={() => {
+                          setEditingApu(apu);
+                          setApuEditorOpen(true);
+                        }}
+                        className="cursor-pointer transition hover:bg-[#007AFF]/[0.03]"
+                      >
+                        <td className="px-4 py-3.5 font-semibold text-[#007AFF]">
+                          {apu.code}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <p className="font-semibold text-[#1D1D1F]">{apu.name}</p>
+                          <p className="text-[11px] text-[#6E6E73]">
+                            {apu.category} • {apu.resources.length} recurso(s)
+                          </p>
+                        </td>
+                        <td className="px-4 py-3.5 text-[#48484A]">{apu.unit}</td>
+                        <td className="px-4 py-3.5 text-right text-[#48484A]">
+                          {formatCLP(apu.materialsTotal)}
+                        </td>
+                        <td className="px-4 py-3.5 text-right text-[#48484A]">
+                          {formatCLP(apu.laborTotal)}
+                        </td>
+                        <td className="px-4 py-3.5 text-right font-bold text-[#1D1D1F]">
+                          {formatCLP(apu.unitPrice)}
+                        </td>
+                        <td
+                          className="px-4 py-3.5 text-right"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingApu(apu);
+                                setApuEditorOpen(true);
+                              }}
+                              className="mac-btn-secondary !p-2"
+                              title={manageApus ? 'Editar APU' : 'Ver detalle APU'}
+                              aria-label={manageApus ? 'Editar APU' : 'Ver detalle APU'}
+                            >
+                              {manageApus ? (
+                                <Pencil className="h-3.5 w-3.5" />
+                              ) : (
+                                <Eye className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                            {manageApus && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (
+                                    window.confirm(`¿Eliminar el APU ${apu.code} (${apu.name})?`)
+                                  ) {
+                                    void deleteApu(apu.id);
+                                  }
+                                }}
+                                className="mac-btn-secondary !p-2 text-[#FF3B30]"
+                                title="Eliminar APU"
+                                aria-label="Eliminar APU"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <SegmentedControl options={filterOptions} value={filter} onChange={setFilter} />
+          </div>
 
       {filteredQuotes.length === 0 ? (
         <EmptyState
@@ -571,14 +818,24 @@ export const QuotesPage: React.FC = () => {
                 Ítems del presupuesto (CLP)
               </label>
               {!isFormReadOnly && (
-                <button
-                  type="button"
-                  onClick={addItemRow}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-[#007AFF] hover:underline"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>Agregar línea</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setApuPickerOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#007AFF]/10 px-2.5 py-1 text-xs font-semibold text-[#007AFF] transition hover:bg-[#007AFF]/15"
+                  >
+                    <Layers className="h-3.5 w-3.5" />
+                    <span>Agregar / quitar APU</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={addItemRow}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[#007AFF] hover:underline"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Agregar línea</span>
+                  </button>
+                </div>
               )}
             </div>
 
@@ -601,6 +858,18 @@ export const QuotesPage: React.FC = () => {
                       <label className="mb-1 block text-[10px] font-semibold text-[#6E6E73] sm:hidden">
                         Descripción del servicio
                       </label>
+                      {item.apuCode && (
+                        <div className="mb-1 flex items-center gap-1.5">
+                          <span className="rounded bg-[#007AFF]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#007AFF]">
+                            {item.apuCode}
+                          </span>
+                          {item.unit && (
+                            <span className="rounded bg-black/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-[#48484A]">
+                              {item.unit}
+                            </span>
+                          )}
+                        </div>
+                      )}
                       <input
                         disabled={isFormReadOnly}
                         className="mac-input !py-1.5 text-xs"
@@ -651,7 +920,7 @@ export const QuotesPage: React.FC = () => {
                         <span className="text-xs font-semibold text-[#1D1D1F]">
                           {formatCLP(lineSubtotal)}
                         </span>
-                        {!isFormReadOnly && form.items.length > 1 && (
+                        {!isFormReadOnly && (form.items.length > 1 || Boolean(item.apuId)) && (
                           <button
                             type="button"
                             onClick={() => removeItemRow(idx)}
@@ -960,6 +1229,28 @@ export const QuotesPage: React.FC = () => {
         }
         onClose={() => setPreviewQuote(null)}
       />
+
+      <ApuEditorModal
+        open={apuEditorOpen}
+        apu={editingApu}
+        readOnly={!manageApus}
+        onClose={() => setApuEditorOpen(false)}
+        onSave={handleSaveApu}
+        onDelete={async (apu) => {
+          await deleteApu(apu.id);
+        }}
+      />
+
+      <ApuPickerModal
+        open={apuPickerOpen}
+        apus={workspace.apus}
+        selectedApuIds={selectedApuIds}
+        onAddApu={handleAddApuToQuote}
+        onRemoveApu={handleRemoveApuFromQuote}
+        onClose={() => setApuPickerOpen(false)}
+      />
+        </>
+      )}
     </div>
   );
 };

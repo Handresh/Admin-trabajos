@@ -1,5 +1,6 @@
 import type {
   AppEnvironment,
+  Apu,
   Client,
   CompanySettings,
   DataMode,
@@ -28,6 +29,9 @@ export interface DataRepository {
 
   saveProject(project: Project, summary?: string): Promise<Project>;
   deleteProject(projectId: string, summary?: string): Promise<void>;
+
+  saveApu(apu: Apu, summary?: string): Promise<Apu>;
+  deleteApu(apuId: string, summary?: string): Promise<void>;
 
   createProfile?(profile: Profile, summary?: string): Promise<Profile>;
   updateProfile(profile: Profile, summary?: string): Promise<Profile>;

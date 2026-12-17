@@ -1,3 +1,4 @@
+import { calculateApuTotals } from '@/domain/apuCalculator';
 import { calculateQuoteTotals } from '@/domain/quoteCalculator';
 import type { WorkspaceSnapshot } from '@/domain/types';
 
@@ -406,5 +407,79 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
         updatedAt: iso(-1),
       },
     ],
+    apus: (() => {
+      const a1 = calculateApuTotals([
+        { category: 'materiales', description: 'Cable libre de halógeno EVA 2.5mm', unit: 'ml', quantity: 10, unitPrice: 950 },
+        { category: 'materiales', description: 'Tubo conduit PVC 20mm + caja embutida', unit: 'UN', quantity: 1, unitPrice: 4800 },
+        { category: 'mano_obra', description: 'Instalador eléctrico certificado', unit: 'hr', quantity: 1.5, unitPrice: 12000 },
+        { category: 'equipos', description: 'Herramientas menores y multímetro', unit: 'hr', quantity: 1, unitPrice: 2500 },
+      ]);
+      const a2 = calculateApuTotals([
+        { category: 'materiales', description: 'Kit limpieza serpentín y sanitizante', unit: 'gl', quantity: 1, unitPrice: 14500 },
+        { category: 'mano_obra', description: 'Técnico climatización', unit: 'hr', quantity: 2, unitPrice: 18000 },
+        { category: 'equipos', description: 'Hidrolavadora portátil y manómetro', unit: 'hr', quantity: 2, unitPrice: 4500 },
+        { category: 'otros', description: 'Traslado técnico en Santiago', unit: 'gl', quantity: 1, unitPrice: 5500 },
+      ]);
+      const a3 = calculateApuTotals([
+        { category: 'materiales', description: 'Campana LED industrial 150W IP65', unit: 'UN', quantity: 1, unitPrice: 32000 },
+        { category: 'materiales', description: 'Cadena galvanizada y conector hermético', unit: 'UN', quantity: 1, unitPrice: 4200 },
+        { category: 'mano_obra', description: 'Maestro eléctrico + ayudante en altura', unit: 'hr', quantity: 0.75, unitPrice: 15000 },
+        { category: 'equipos', description: 'Andamio / escala telescópica', unit: 'hr', quantity: 0.5, unitPrice: 3000 },
+      ]);
+
+      return [
+        {
+          id: 'apu-1',
+          code: 'APU-001',
+          name: 'Instalación punto eléctrico embutido 10A',
+          unit: 'UN',
+          category: 'Eléctrico',
+          description: 'Incluye canalización, cableado EVA 2.5mm y módulo enchufe armado.',
+          resources: a1.resourcesWithSubtotal,
+          materialsTotal: a1.materialsTotal,
+          laborTotal: a1.laborTotal,
+          equipmentTotal: a1.equipmentTotal,
+          otherTotal: a1.otherTotal,
+          unitPrice: a1.unitPrice,
+          createdBy: adminId,
+          createdAt: iso(-20),
+          updatedAt: iso(-10),
+        },
+        {
+          id: 'apu-2',
+          code: 'APU-002',
+          name: 'Mantención preventiva equipo split hasta 24.000 BTU',
+          unit: 'UN',
+          category: 'Climatización',
+          description: 'Limpieza de unidad interior/exterior, drenaje y control de presiones.',
+          resources: a2.resourcesWithSubtotal,
+          materialsTotal: a2.materialsTotal,
+          laborTotal: a2.laborTotal,
+          equipmentTotal: a2.equipmentTotal,
+          otherTotal: a2.otherTotal,
+          unitPrice: a2.unitPrice,
+          createdBy: adminId,
+          createdAt: iso(-18),
+          updatedAt: iso(-8),
+        },
+        {
+          id: 'apu-3',
+          code: 'APU-003',
+          name: 'Suministro e instalación luminaria LED industrial 150W',
+          unit: 'UN',
+          category: 'Iluminación',
+          description: 'Montaje en galpón hasta 6 metros de altura con pruebas de encendido.',
+          resources: a3.resourcesWithSubtotal,
+          materialsTotal: a3.materialsTotal,
+          laborTotal: a3.laborTotal,
+          equipmentTotal: a3.equipmentTotal,
+          otherTotal: a3.otherTotal,
+          unitPrice: a3.unitPrice,
+          createdBy: adminId,
+          createdAt: iso(-12),
+          updatedAt: iso(-5),
+        },
+      ];
+    })(),
   };
 }
