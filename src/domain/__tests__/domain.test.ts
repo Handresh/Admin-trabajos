@@ -73,7 +73,7 @@ const employeeB: Profile = {
 function makeQuote(overrides: Partial<Quote> = {}): Quote {
   return {
     id: 'q-1',
-    quoteNumber: 'PRES-2026-001',
+    quoteNumber: 'COT-2026-001',
     clientId: 'c-1',
     title: 'Instalación eléctrica',
     description: 'Trabajo general',

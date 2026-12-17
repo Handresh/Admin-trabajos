@@ -77,6 +77,7 @@ export class LocalDataRepository implements DataRepository {
         clients: (parsed.clients ?? []).map((c) => migrateLegacyClient(c)),
         quotes: (parsed.quotes ?? []).map((q) => ({
           ...q,
+          quoteNumber: q.quoteNumber.replace(/^PRES-/i, 'COT-'),
           profitMarginPercent: q.profitMarginPercent ?? 0,
           profitAmount: q.profitAmount ?? 0,
         })),

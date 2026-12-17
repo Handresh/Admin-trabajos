@@ -172,7 +172,7 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
     quotes: [
       {
         id: 'quote-1',
-        quoteNumber: 'PRES-2026-001',
+        quoteNumber: 'COT-2026-001',
         clientId: 'client-1',
         title: 'Normalización tablero eléctrico general',
         description: 'Actualización de tablero principal según normativa SEC vigente.',
@@ -198,7 +198,7 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
       },
       {
         id: 'quote-2',
-        quoteNumber: 'PRES-2026-002',
+        quoteNumber: 'COT-2026-002',
         clientId: 'client-2',
         title: 'Mantención semestral climatización boxes',
         description: 'Limpieza de filtros, revisión de drenajes y control de presiones.',
@@ -224,7 +224,7 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
       },
       {
         id: 'quote-3',
-        quoteNumber: 'PRES-2026-003',
+        quoteNumber: 'COT-2026-003',
         clientId: 'client-3',
         title: 'Iluminación LED galpón logístico norte',
         description: 'Reemplazo de focos halógenos por campanas LED de alta eficiencia.',
@@ -250,7 +250,7 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
       },
       {
         id: 'quote-4',
-        quoteNumber: 'PRES-2026-004',
+        quoteNumber: 'COT-2026-004',
         clientId: 'client-4',
         title: 'Cableado estructurado caja y oficina',
         description: 'Instalación de puntos de red para POS y administración.',

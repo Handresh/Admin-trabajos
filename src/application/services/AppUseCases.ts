@@ -211,7 +211,7 @@ export class AppUseCases {
     const timestamp = nowIso();
     const status: QuoteStatus = submitForReview ? 'en_revision' : 'borrador';
     const quoteNumber = nextCorrelativeNumber(
-      'PRES',
+      'COT',
       snapshot.quotes.map((q) => q.quoteNumber),
     );
 
