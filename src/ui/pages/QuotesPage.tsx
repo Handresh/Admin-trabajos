@@ -890,24 +890,25 @@ export const QuotesPage: React.FC = () => {
                 return (
                   <div
                     key={idx}
-                    className="grid grid-cols-12 items-center gap-2 rounded-xl border border-black/[0.07] bg-[#FAFAFC] p-2"
+                    className="rounded-xl border border-black/[0.07] bg-[#FAFAFC] p-2"
                   >
-                    <div className="col-span-12 sm:col-span-6">
-                      <label className="mb-1 block text-[10px] font-semibold text-[#6E6E73] sm:hidden">
-                        Descripción del servicio
-                      </label>
-                      {item.apuCode && (
-                        <div className="mb-1 flex items-center gap-1.5">
-                          <span className="rounded bg-[#007AFF]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#007AFF]">
-                            {item.apuCode}
+                    {item.apuCode && (
+                      <div className="mb-1.5 flex items-center gap-1.5">
+                        <span className="rounded bg-[#007AFF]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#007AFF]">
+                          {item.apuCode}
+                        </span>
+                        {item.unit && (
+                          <span className="rounded bg-black/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-[#48484A]">
+                            {item.unit}
                           </span>
-                          {item.unit && (
-                            <span className="rounded bg-black/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-[#48484A]">
-                              {item.unit}
-                            </span>
-                          )}
-                        </div>
-                      )}
+                        )}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-12 items-center gap-2">
+                      <div className="col-span-12 sm:col-span-6">
+                        <label className="mb-1 block text-[10px] font-semibold text-[#6E6E73] sm:hidden">
+                          Descripción del servicio
+                        </label>
                       <input
                         disabled={isFormReadOnly}
                         className="mac-input !py-1.5 text-xs"
@@ -969,6 +970,7 @@ export const QuotesPage: React.FC = () => {
                           </button>
                         )}
                       </div>
+                    </div>
                     </div>
                   </div>
                 );
