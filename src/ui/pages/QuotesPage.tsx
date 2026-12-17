@@ -43,8 +43,8 @@ interface QuoteFormState {
   title: string;
   description: string;
   validUntil: string;
-  profitMarginPercent: number;
-  discountPercent: number;
+  profitMarginPercent: string;
+  discountPercent: string;
   taxPercent: number;
   notes: string;
   items: QuoteItemInput[];
@@ -83,8 +83,8 @@ export const QuotesPage: React.FC = () => {
     title: '',
     description: '',
     validUntil: '',
-    profitMarginPercent: 0,
-    discountPercent: 0,
+    profitMarginPercent: '',
+    discountPercent: '',
     taxPercent: DEFAULT_TAX_PERCENT,
     notes: '',
     items: [{ description: '', quantity: 1, unitPrice: 0 }],
@@ -102,11 +102,14 @@ export const QuotesPage: React.FC = () => {
   const clientById = new Map(workspace.clients.map((c) => [c.id, c]));
   const profileById = new Map(workspace.profiles.map((p) => [p.id, p]));
 
+  const parsedProfit = Math.max(0, Number(form.profitMarginPercent) || 0);
+  const parsedDiscount = Math.min(100, Math.max(0, Number(form.discountPercent) || 0));
+
   const liveTotals = calculateQuoteTotals(
     form.items,
-    form.discountPercent,
+    parsedDiscount,
     form.taxPercent,
-    form.profitMarginPercent,
+    parsedProfit,
   );
   const isFormReadOnly = editingQuote ? !canEditQuote(currentUser, editingQuote) : false;
 
@@ -119,8 +122,8 @@ export const QuotesPage: React.FC = () => {
       title: '',
       description: '',
       validUntil: defaultValid.toISOString().slice(0, 10),
-      profitMarginPercent: 0,
-      discountPercent: 0,
+      profitMarginPercent: '',
+      discountPercent: '',
       taxPercent: workspace.company.defaultTaxPercent ?? DEFAULT_TAX_PERCENT,
       notes: workspace.company.defaultQuoteNotes,
       items: [{ description: '', quantity: 1, unitPrice: 0 }],
@@ -135,8 +138,11 @@ export const QuotesPage: React.FC = () => {
       title: quote.title,
       description: quote.description,
       validUntil: quote.validUntil ?? '',
-      profitMarginPercent: quote.profitMarginPercent ?? 0,
-      discountPercent: quote.discountPercent,
+      profitMarginPercent:
+        quote.profitMarginPercent && quote.profitMarginPercent > 0
+          ? String(quote.profitMarginPercent)
+          : '',
+      discountPercent: quote.discountPercent > 0 ? String(quote.discountPercent) : '',
       taxPercent: quote.taxPercent,
       notes: quote.notes,
       items:
@@ -200,8 +206,8 @@ export const QuotesPage: React.FC = () => {
         description: form.description,
         validUntil: form.validUntil || null,
         items: form.items.filter((i) => i.description.trim().length > 0),
-        profitMarginPercent: form.profitMarginPercent,
-        discountPercent: form.discountPercent,
+        profitMarginPercent: parsedProfit,
+        discountPercent: parsedDiscount,
         taxPercent: form.taxPercent,
         notes: form.notes,
       };
@@ -691,11 +697,12 @@ export const QuotesPage: React.FC = () => {
                     step="0.5"
                     disabled={isFormReadOnly || !admin}
                     className="mac-input"
+                    placeholder=""
                     value={form.profitMarginPercent}
                     onChange={(e) =>
                       setForm({
                         ...form,
-                        profitMarginPercent: Math.max(0, Number(e.target.value) || 0),
+                        profitMarginPercent: e.target.value,
                       })
                     }
                   />
@@ -710,9 +717,10 @@ export const QuotesPage: React.FC = () => {
                     max={100}
                     disabled={isFormReadOnly}
                     className="mac-input"
+                    placeholder=""
                     value={form.discountPercent}
                     onChange={(e) =>
-                      setForm({ ...form, discountPercent: Number(e.target.value) || 0 })
+                      setForm({ ...form, discountPercent: e.target.value })
                     }
                   />
                 </div>
