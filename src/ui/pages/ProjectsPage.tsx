@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import {
   Calendar,
   CheckSquare,
+  Eye,
+  FileText,
   FolderKanban,
   MapPin,
   MessageSquare,
@@ -24,10 +26,12 @@ import {
   PROJECT_PRIORITY_META,
   PROJECT_STATUS_META,
   PROJECT_STATUS_ORDER,
+  QUOTE_STATUS_META,
 } from '@/domain/workflows';
 import { useApp } from '@/state/AppContext';
 import { EmptyState } from '@/ui/components/EmptyState';
 import { Modal } from '@/ui/components/Modal';
+import { QuotePreviewModal } from '@/ui/components/QuotePreviewModal';
 import { SegmentedControl } from '@/ui/components/SegmentedControl';
 import { StatusBadge } from '@/ui/components/StatusBadge';
 
@@ -49,6 +53,7 @@ export const ProjectsPage: React.FC = () => {
 
   const [viewMode, setViewMode] = useState<ViewMode>('board');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [previewQuoteId, setPreviewQuoteId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newNoteText, setNewNoteText] = useState('');
@@ -79,6 +84,11 @@ export const ProjectsPage: React.FC = () => {
   const canEditMeta = canEditProjectDetails(currentUser);
   const clientById = new Map(workspace.clients.map((c) => [c.id, c]));
   const profileById = new Map(workspace.profiles.map((p) => [p.id, p]));
+  const quoteById = new Map(workspace.quotes.map((q) => [q.id, q]));
+  const linkedQuote = selectedProject?.quoteId
+    ? quoteById.get(selectedProject.quoteId) ?? null
+    : null;
+  const previewQuote = previewQuoteId ? quoteById.get(previewQuoteId) ?? null : null;
 
   const openCreateModal = () => {
     const due = new Date();
@@ -380,6 +390,48 @@ export const ProjectsPage: React.FC = () => {
               )}
             </div>
 
+            {/* Cotización de origen vinculada */}
+            {linkedQuote ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#007AFF]/20 bg-[#007AFF]/[0.05] px-4 py-3">
+                <div className="flex min-w-0 items-start gap-2.5">
+                  <FileText className="mt-0.5 h-4 w-4 shrink-0 text-[#007AFF]" />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-[#007AFF]">
+                        Cotización de origen
+                      </span>
+                      <span className="text-xs font-bold text-[#1D1D1F]">
+                        {linkedQuote.quoteNumber}
+                      </span>
+                      <StatusBadge
+                        label={QUOTE_STATUS_META[linkedQuote.status].label}
+                        tone={QUOTE_STATUS_META[linkedQuote.status].tone}
+                      />
+                    </div>
+                    <p className="mt-0.5 truncate text-xs text-[#48484A]">
+                      {linkedQuote.title}
+                      {canSeeBudget ? ` • ${formatCLP(linkedQuote.total)}` : ''}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviewQuoteId(linkedQuote.id)}
+                  className="mac-btn-primary !px-3 !py-1.5 text-xs"
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  <span>Revisar cotización</span>
+                </button>
+              </div>
+            ) : selectedProject.quoteId ? (
+              <div className="flex items-center gap-2 rounded-xl border border-black/[0.07] bg-[#FAFAFC] px-3.5 py-2.5 text-xs text-[#6E6E73]">
+                <FileText className="h-3.5 w-3.5 shrink-0 text-[#8E8E93]" />
+                <span>
+                  Origen: Cotización aprobada (detalle económico reservado al Administrador).
+                </span>
+              </div>
+            ) : null}
+
             {/* Información y equipo asignado */}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div className="rounded-xl border border-black/[0.07] p-4 text-xs">
@@ -399,6 +451,12 @@ export const ProjectsPage: React.FC = () => {
                       {formatDateCL(selectedProject.dueDate)}
                     </span>
                   </p>
+                  {!selectedProject.quoteId && (
+                    <p className="flex items-center gap-1.5">
+                      <FileText className="h-3.5 w-3.5" />
+                      <span>Origen: Proyecto directo (sin cotización previa)</span>
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -712,6 +770,16 @@ export const ProjectsPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <QuotePreviewModal
+        quote={previewQuote}
+        client={previewQuote ? clientById.get(previewQuote.clientId) : undefined}
+        company={workspace.company}
+        creatorName={
+          previewQuote ? profileById.get(previewQuote.createdBy)?.fullName : undefined
+        }
+        onClose={() => setPreviewQuoteId(null)}
+      />
     </div>
   );
 };
