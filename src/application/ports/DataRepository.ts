@@ -1,4 +1,5 @@
 import type {
+  AppEnvironment,
   Client,
   CompanySettings,
   DataMode,
@@ -10,6 +11,7 @@ import type {
 } from '@/domain/types';
 
 export interface DataRepository {
+  readonly environment: AppEnvironment;
   readonly mode: DataMode;
   getSnapshot(): Promise<WorkspaceSnapshot>;
   getCurrentUser(): Promise<Profile | null>;
@@ -27,6 +29,7 @@ export interface DataRepository {
   saveProject(project: Project, summary?: string): Promise<Project>;
   deleteProject(projectId: string, summary?: string): Promise<void>;
 
+  createProfile?(profile: Profile, summary?: string): Promise<Profile>;
   updateProfile(profile: Profile, summary?: string): Promise<Profile>;
   saveCompanySettings(settings: CompanySettings, summary?: string): Promise<CompanySettings>;
 

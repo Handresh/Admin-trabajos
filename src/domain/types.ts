@@ -20,6 +20,15 @@ export type RealtimeStatus = 'live' | 'syncing' | 'offline';
 
 export type DataMode = 'local' | 'supabase';
 
+export type AppEnvironment = 'production' | 'demo';
+
+export interface CreateProfileInput {
+  fullName: string;
+  email: string;
+  role: UserRole;
+  jobTitle: string;
+}
+
 export interface Profile {
   id: string;
   fullName: string;

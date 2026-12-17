@@ -30,6 +30,7 @@ export const TopBar: React.FC = () => {
     activeTab,
     currentUser,
     workspace,
+    environment,
     mode,
     realtimeStatus,
     switchDemoUser,
@@ -65,6 +66,11 @@ export const TopBar: React.FC = () => {
             />
             {realtimeStatus === 'syncing' ? 'Sincronizando…' : 'En vivo'}
           </span>
+          {environment === 'demo' && (
+            <span className="rounded-full border border-[#FF9500]/30 bg-[#FF9500]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#B25E00]">
+              PRUEBA
+            </span>
+          )}
         </div>
         <p className="hidden truncate text-xs text-[#6E6E73] sm:block">{meta.subtitle}</p>
       </div>
@@ -72,36 +78,45 @@ export const TopBar: React.FC = () => {
       <div className="flex flex-wrap items-center gap-2">
         {mode === 'local' ? (
           <>
-            <div className="flex items-center gap-1.5 rounded-[10px] border border-black/10 bg-white px-2.5 py-1.5 shadow-sm">
-              {currentUser.role === 'admin' ? (
+            {environment === 'demo' || workspace.profiles.filter((p) => p.active).length > 1 ? (
+              <div className="flex items-center gap-1.5 rounded-[10px] border border-black/10 bg-white px-2.5 py-1.5 shadow-sm">
+                {currentUser.role === 'admin' ? (
+                  <ShieldCheck className="h-3.5 w-3.5 text-[#007AFF]" />
+                ) : (
+                  <UserCheck className="h-3.5 w-3.5 text-[#34C759]" />
+                )}
+                <select
+                  aria-label="Cambiar cuenta activa"
+                  value={currentUser.id}
+                  onChange={(e) => void switchDemoUser(e.target.value)}
+                  className="bg-transparent text-xs font-medium text-[#1D1D1F] focus:outline-none"
+                >
+                  {workspace.profiles
+                    .filter((p) => p.active)
+                    .map((profile) => (
+                      <option key={profile.id} value={profile.id}>
+                        {profile.fullName} ({profile.role === 'admin' ? 'Admin' : 'Empleado'})
+                      </option>
+                    ))}
+                </select>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5 rounded-[10px] border border-black/10 bg-white px-3 py-1.5 text-xs shadow-sm">
                 <ShieldCheck className="h-3.5 w-3.5 text-[#007AFF]" />
-              ) : (
-                <UserCheck className="h-3.5 w-3.5 text-[#34C759]" />
-              )}
-              <select
-                aria-label="Cambiar cuenta de prueba"
-                value={currentUser.id}
-                onChange={(e) => void switchDemoUser(e.target.value)}
-                className="bg-transparent text-xs font-medium text-[#1D1D1F] focus:outline-none"
+                <span className="font-medium text-[#1D1D1F]">{currentUser.fullName}</span>
+              </div>
+            )}
+            {environment === 'demo' && (
+              <button
+                type="button"
+                onClick={openSecondWindowHint}
+                className="mac-btn-secondary hidden sm:inline-flex"
+                title="Abre otra pestaña para probar cambios en tiempo real entre dos usuarios"
               >
-                {workspace.profiles
-                  .filter((p) => p.active)
-                  .map((profile) => (
-                    <option key={profile.id} value={profile.id}>
-                      {profile.fullName} ({profile.role === 'admin' ? 'Admin' : 'Empleado'})
-                    </option>
-                  ))}
-              </select>
-            </div>
-            <button
-              type="button"
-              onClick={openSecondWindowHint}
-              className="mac-btn-secondary hidden sm:inline-flex"
-              title="Abre otra pestaña para probar cambios en tiempo real entre dos usuarios"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              <span className="text-xs">Probar 2ª pestaña</span>
-            </button>
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span className="text-xs">Probar 2ª pestaña</span>
+              </button>
+            )}
           </>
         ) : (
           <div className="flex items-center gap-2">

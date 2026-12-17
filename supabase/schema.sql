@@ -347,7 +347,7 @@ alter publication supabase_realtime add table
   public.project_tasks,
   public.project_notes;
 
--- Empresa inicial por defecto
+-- Empresa inicial por defecto (limpia para producción)
 insert into public.company_settings (company_name, default_tax_percent)
-select 'Andes Ingeniería & Servicios SpA', 19
+select 'Mi Empresa', 19
 where not exists (select 1 from public.company_settings);

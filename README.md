@@ -2,7 +2,8 @@
 
 Aplicación web responsiva / PWA con estética inspirada en **macOS** para gestionar **Clientes**, **Presupuestos** (en pesos chilenos **CLP** + **IVA 19%**, con descarga en **PDF**) y **Proyectos** con sincronización en tiempo real entre cuentas.
 
-🌐 **Demo en vivo (GitHub Pages):** https://handresh.github.io/Admin-trabajos/
+🌐 **Producción (limpia):** https://handresh.github.io/Admin-trabajos/  
+🧪 **Entorno de Prueba (con datos demo):** https://handresh.github.io/Admin-trabajos/demo/
 
 ## Características principales
 - **Roles diferenciados (`Administrador` y `Empleado / Técnico`)**:
@@ -17,7 +18,8 @@ Aplicación web responsiva / PWA con estética inspirada en **macOS** para gesti
 
 ```bash
 npm install
-npm run dev
+npm run dev       # Producción limpia (0 datos ficticios)
+npm run dev:demo  # Entorno de prueba con datos de ejemplo
 ```
 
 Para probar la sincronización en tiempo real en local:

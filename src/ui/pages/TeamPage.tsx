@@ -1,18 +1,29 @@
 import React, { useState } from 'react';
-import { Building, RotateCcw, ShieldCheck, UserCheck } from 'lucide-react';
+import { Building, Plus, RotateCcw, ShieldCheck, UserCheck } from 'lucide-react';
 import { canManageTeam } from '@/domain/permissions';
+import type { CreateProfileInput } from '@/domain/types';
 import { useApp } from '@/state/AppContext';
 
 export const TeamPage: React.FC = () => {
   const {
     currentUser,
     workspace,
+    environment,
     mode,
+    createTeamMember,
     updateTeamMemberRole,
     toggleTeamMemberActive,
     updateCompanySettings,
     resetDemoData,
   } = useApp();
+
+  const [newMember, setNewMember] = useState<CreateProfileInput>({
+    fullName: '',
+    email: '',
+    role: 'employee',
+    jobTitle: '',
+  });
+  const [creatingMember, setCreatingMember] = useState(false);
 
   const [companyForm, setCompanyForm] = useState(() => ({
     companyName: workspace?.company.companyName ?? '',
@@ -32,6 +43,17 @@ export const TeamPage: React.FC = () => {
       </div>
     );
   }
+
+  const handleCreateMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreatingMember(true);
+    try {
+      await createTeamMember(newMember);
+      setNewMember({ fullName: '', email: '', role: 'employee', jobTitle: '' });
+    } finally {
+      setCreatingMember(false);
+    }
+  };
 
   const handleSaveCompany = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,7 +76,7 @@ export const TeamPage: React.FC = () => {
               Controla quién administra presupuestos/proyectos y quién ejecuta trabajos.
             </p>
           </div>
-          {mode === 'local' && (
+          {environment === 'demo' && mode === 'local' && (
             <button
               type="button"
               onClick={() => {
@@ -140,9 +162,64 @@ export const TeamPage: React.FC = () => {
           })}
         </div>
 
+        {mode === 'local' && (
+          <form
+            onSubmit={(e) => void handleCreateMember(e)}
+            className="mt-4 space-y-3 rounded-xl border border-black/[0.07] bg-[#FAFAFC] p-3.5"
+          >
+            <p className="text-xs font-semibold text-[#1D1D1F]">Agregar miembro al equipo</p>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <input
+                required
+                className="mac-input !py-1.5 text-xs"
+                placeholder="Nombre completo *"
+                value={newMember.fullName}
+                onChange={(e) => setNewMember({ ...newMember, fullName: e.target.value })}
+              />
+              <input
+                type="email"
+                required
+                className="mac-input !py-1.5 text-xs"
+                placeholder="Correo electrónico *"
+                value={newMember.email}
+                onChange={(e) => setNewMember({ ...newMember, email: e.target.value })}
+              />
+              <input
+                className="mac-input !py-1.5 text-xs"
+                placeholder="Cargo (ej: Técnico, Supervisor)"
+                value={newMember.jobTitle}
+                onChange={(e) => setNewMember({ ...newMember, jobTitle: e.target.value })}
+              />
+              <select
+                className="mac-input !py-1.5 text-xs"
+                value={newMember.role}
+                onChange={(e) =>
+                  setNewMember({
+                    ...newMember,
+                    role: e.target.value as 'admin' | 'employee',
+                  })
+                }
+              >
+                <option value="employee">Empleado / Técnico</option>
+                <option value="admin">Administrador</option>
+              </select>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={creatingMember}
+                className="mac-btn-primary !px-3 !py-1.5 text-xs"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{creatingMember ? 'Agregando…' : 'Agregar usuario'}</span>
+              </button>
+            </div>
+          </form>
+        )}
+
         <div className="mt-4 rounded-xl border border-[#007AFF]/20 bg-[#007AFF]/[0.06] p-3 text-xs text-[#48484A]">
           {mode === 'local'
-            ? 'En Modo Local puedes alternar entre estas cuentas desde el selector superior y abrir 2 pestañas para probar la sincronización en tiempo real.'
+            ? 'Al agregar usuarios, podrás seleccionarlos desde la barra superior o abrir otra pestaña para trabajar en tiempo real.'
             : 'Para invitar nuevos usuarios en producción, créalos desde Authentication → Users en tu panel de Supabase; su perfil aparecerá aquí automáticamente.'}
         </div>
       </section>

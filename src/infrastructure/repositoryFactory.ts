@@ -12,7 +12,9 @@ export function getDataRepository(): DataRepository {
 
   const config = getAppConfig();
   cachedRepository =
-    config.mode === 'supabase' ? new SupabaseDataRepository() : new LocalDataRepository();
+    config.mode === 'supabase'
+      ? new SupabaseDataRepository(config.environment)
+      : new LocalDataRepository(config.environment);
 
   return cachedRepository;
 }

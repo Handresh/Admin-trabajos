@@ -11,7 +11,7 @@ import { canManageTeam } from '@/domain/permissions';
 import { useApp, type NavTab } from '@/state/AppContext';
 
 export const Sidebar: React.FC = () => {
-  const { activeTab, setActiveTab, currentUser, workspace, mode } = useApp();
+  const { activeTab, setActiveTab, currentUser, workspace, mode, environment } = useApp();
   if (!currentUser || !workspace) return null;
 
   const reviewCount = workspace.quotes.filter((q) => q.status === 'en_revision').length;
@@ -118,14 +118,24 @@ export const Sidebar: React.FC = () => {
         <div className="rounded-xl border border-black/[0.07] bg-white/75 p-3">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold text-[#1D1D1F]">
-              {mode === 'local' ? 'Modo Local (Demo)' : 'Supabase Cloud'}
+              {environment === 'demo'
+                ? 'Entorno de Prueba'
+                : mode === 'supabase'
+                  ? 'Producción • Supabase'
+                  : 'Producción'}
             </span>
-            <span className="h-2 w-2 rounded-full bg-[#34C759]" />
+            <span
+              className={`h-2 w-2 rounded-full ${
+                environment === 'demo' ? 'bg-[#FF9500]' : 'bg-[#34C759]'
+              }`}
+            />
           </div>
           <p className="mt-1 text-[11px] leading-relaxed text-[#6E6E73]">
-            {mode === 'local'
-              ? 'Sincronización en vivo entre pestañas del navegador.'
-              : 'Base de datos y Realtime conectados.'}
+            {environment === 'demo'
+              ? 'Datos de demostración aislados para probar en vivo.'
+              : mode === 'supabase'
+                ? 'Base de datos y Realtime conectados.'
+                : 'Espacio limpio en local, listo para conectar Supabase.'}
           </p>
         </div>
       </aside>

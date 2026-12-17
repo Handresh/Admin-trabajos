@@ -24,6 +24,7 @@ import type {
   ClientInput,
   CompanySettings,
   ConvertQuoteToProjectInput,
+  CreateProfileInput,
   Profile,
   Project,
   ProjectInput,
@@ -641,6 +642,38 @@ export class AppUseCases {
     }
 
     await this.repo.deleteProject(projectId, `Proyecto ${existing.projectNumber} eliminado`);
+  }
+
+  async createTeamMember(user: Profile, input: CreateProfileInput): Promise<Profile> {
+    if (!canManageTeam(user)) {
+      throw new Error('Solo el Administrador puede agregar usuarios.');
+    }
+    if (!this.repo.createProfile) {
+      throw new Error(
+        'En modo Supabase, invita nuevos usuarios desde Authentication → Users en tu panel.',
+      );
+    }
+
+    const fullName = input.fullName.trim();
+    const email = input.email.trim().toLowerCase();
+    if (!fullName) {
+      throw new Error('El nombre completo es obligatorio.');
+    }
+    if (!email || !email.includes('@')) {
+      throw new Error('Ingresa un correo electrónico válido.');
+    }
+
+    const newProfile: Profile = {
+      id: createId(),
+      fullName,
+      email,
+      role: input.role,
+      jobTitle: input.jobTitle.trim() || (input.role === 'admin' ? 'Administrador' : 'Técnico'),
+      active: true,
+      createdAt: nowIso(),
+    };
+
+    return this.repo.createProfile(newProfile, `Nuevo usuario: ${newProfile.fullName}`);
   }
 
   async updateTeamMemberRole(

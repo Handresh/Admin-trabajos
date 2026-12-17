@@ -1,5 +1,6 @@
 import type { DataRepository } from '@/application/ports/DataRepository';
 import type {
+  AppEnvironment,
   Client,
   CompanySettings,
   Profile,
@@ -8,20 +9,30 @@ import type {
   RealtimeNotification,
   WorkspaceSnapshot,
 } from '@/domain/types';
+import { createCleanProductionSnapshot } from './cleanData';
 import { createSeedSnapshot } from './seedData';
 
-const STORAGE_KEY = 'workdesk_state_v1';
-const SESSION_USER_KEY = 'workdesk_session_user_v1';
-const CHANNEL_NAME = 'workdesk_realtime_v1';
-
 export class LocalDataRepository implements DataRepository {
+  readonly environment: AppEnvironment;
   readonly mode = 'local' as const;
+  private readonly storageKey: string;
+  private readonly sessionUserKey: string;
+  private readonly channelName: string;
   private readonly tabId = `tab-${Math.random().toString(36).slice(2, 10)}`;
   private readonly channel: BroadcastChannel | null;
   private listeners = new Set<(event: RealtimeNotification) => void>();
 
-  constructor() {
-    this.channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(CHANNEL_NAME) : null;
+  constructor(environment: AppEnvironment = 'production') {
+    this.environment = environment;
+    this.storageKey =
+      environment === 'demo' ? 'workdesk_demo_state_v1' : 'workdesk_prod_state_v1';
+    this.sessionUserKey =
+      environment === 'demo' ? 'workdesk_demo_session_v1' : 'workdesk_prod_session_v1';
+    this.channelName =
+      environment === 'demo' ? 'workdesk_demo_realtime_v1' : 'workdesk_prod_realtime_v1';
+
+    this.channel =
+      typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(this.channelName) : null;
 
     if (this.channel) {
       this.channel.onmessage = (msg: MessageEvent<RealtimeNotification>) => {
@@ -32,7 +43,7 @@ export class LocalDataRepository implements DataRepository {
 
     if (typeof window !== 'undefined') {
       window.addEventListener('storage', (event: StorageEvent) => {
-        if (event.key === STORAGE_KEY) {
+        if (event.key === this.storageKey) {
           this.notifyListeners({
             type: 'STATE_UPDATED',
             summary: 'Datos actualizados desde otra ventana',
@@ -43,24 +54,30 @@ export class LocalDataRepository implements DataRepository {
     }
   }
 
+  private createInitialSnapshot(): WorkspaceSnapshot {
+    return this.environment === 'demo'
+      ? createSeedSnapshot()
+      : createCleanProductionSnapshot();
+  }
+
   private readSnapshot(): WorkspaceSnapshot {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(this.storageKey);
     if (!raw) {
-      const seed = createSeedSnapshot();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
-      return seed;
+      const initial = this.createInitialSnapshot();
+      localStorage.setItem(this.storageKey, JSON.stringify(initial));
+      return initial;
     }
     try {
       return JSON.parse(raw) as WorkspaceSnapshot;
     } catch {
-      const seed = createSeedSnapshot();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
-      return seed;
+      const initial = this.createInitialSnapshot();
+      localStorage.setItem(this.storageKey, JSON.stringify(initial));
+      return initial;
     }
   }
 
   private writeSnapshot(snapshot: WorkspaceSnapshot, summary: string): void {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+    localStorage.setItem(this.storageKey, JSON.stringify(snapshot));
     const event: RealtimeNotification = {
       type: 'STATE_UPDATED',
       summary,
@@ -83,7 +100,7 @@ export class LocalDataRepository implements DataRepository {
 
   async getCurrentUser(): Promise<Profile | null> {
     const snapshot = this.readSnapshot();
-    const sessionUserId = sessionStorage.getItem(SESSION_USER_KEY);
+    const sessionUserId = sessionStorage.getItem(this.sessionUserKey);
     if (sessionUserId) {
       const found = snapshot.profiles.find((p) => p.id === sessionUserId && p.active);
       if (found) return found;
@@ -91,7 +108,7 @@ export class LocalDataRepository implements DataRepository {
     const defaultUser =
       snapshot.profiles.find((p) => p.role === 'admin' && p.active) ?? snapshot.profiles[0] ?? null;
     if (defaultUser) {
-      sessionStorage.setItem(SESSION_USER_KEY, defaultUser.id);
+      sessionStorage.setItem(this.sessionUserKey, defaultUser.id);
     }
     return defaultUser;
   }
@@ -104,12 +121,12 @@ export class LocalDataRepository implements DataRepository {
     if (!found) {
       throw new Error('Usuario no encontrado o inactivo.');
     }
-    sessionStorage.setItem(SESSION_USER_KEY, found.id);
+    sessionStorage.setItem(this.sessionUserKey, found.id);
     return found;
   }
 
   async signOut(): Promise<void> {
-    sessionStorage.removeItem(SESSION_USER_KEY);
+    sessionStorage.removeItem(this.sessionUserKey);
   }
 
   async switchDemoUser(userId: string): Promise<Profile> {
@@ -118,11 +135,14 @@ export class LocalDataRepository implements DataRepository {
     if (!found) {
       throw new Error('La cuenta seleccionada no está activa.');
     }
-    sessionStorage.setItem(SESSION_USER_KEY, found.id);
+    sessionStorage.setItem(this.sessionUserKey, found.id);
     return found;
   }
 
   async resetDemoData(): Promise<WorkspaceSnapshot> {
+    if (this.environment !== 'demo') {
+      throw new Error('El reinicio de datos demo solo está permitido en el entorno de prueba.');
+    }
     const seed = createSeedSnapshot();
     this.writeSnapshot(seed, 'Datos de demostración restablecidos');
     return seed;
@@ -180,6 +200,19 @@ export class LocalDataRepository implements DataRepository {
     const snapshot = this.readSnapshot();
     const projects = snapshot.projects.filter((p) => p.id !== projectId);
     this.writeSnapshot({ ...snapshot, projects }, summary);
+  }
+
+  async createProfile(profile: Profile, summary = 'Nuevo usuario agregado'): Promise<Profile> {
+    const snapshot = this.readSnapshot();
+    const exists = snapshot.profiles.some(
+      (p) => p.email.toLowerCase() === profile.email.toLowerCase(),
+    );
+    if (exists) {
+      throw new Error('Ya existe un usuario con ese correo electrónico.');
+    }
+    const profiles = [...snapshot.profiles, profile];
+    this.writeSnapshot({ ...snapshot, profiles }, summary);
+    return profile;
   }
 
   async updateProfile(profile: Profile, summary = 'Perfil actualizado'): Promise<Profile> {

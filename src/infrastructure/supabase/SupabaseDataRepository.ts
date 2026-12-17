@@ -1,5 +1,6 @@
 import type { DataRepository } from '@/application/ports/DataRepository';
 import type {
+  AppEnvironment,
   Client,
   CompanySettings,
   Profile,
@@ -14,7 +15,12 @@ import type {
 import { getSupabaseClient } from './client';
 
 export class SupabaseDataRepository implements DataRepository {
+  readonly environment: AppEnvironment;
   readonly mode = 'supabase' as const;
+
+  constructor(environment: AppEnvironment = 'production') {
+    this.environment = environment;
+  }
 
   private get client() {
     return getSupabaseClient();

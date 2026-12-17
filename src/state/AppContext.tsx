@@ -1,8 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type {
+  AppEnvironment,
   ClientInput,
   CompanySettings,
   ConvertQuoteToProjectInput,
+  CreateProfileInput,
   DataMode,
   Profile,
   ProjectInput,
@@ -24,6 +26,7 @@ export interface ToastMessage {
 }
 
 interface AppContextValue {
+  environment: AppEnvironment;
   mode: DataMode;
   loading: boolean;
   realtimeStatus: RealtimeStatus;
@@ -55,6 +58,7 @@ interface AppContextValue {
   deleteProjectTask: (projectId: string, taskId: string) => Promise<void>;
   addProjectNote: (projectId: string, content: string) => Promise<void>;
   deleteProject: (projectId: string) => Promise<void>;
+  createTeamMember: (input: CreateProfileInput) => Promise<void>;
   updateTeamMemberRole: (targetUserId: string, role: UserRole) => Promise<void>;
   toggleTeamMemberActive: (targetUserId: string) => Promise<void>;
   updateCompanySettings: (settings: Omit<CompanySettings, 'id' | 'updatedAt'>) => Promise<void>;
@@ -208,6 +212,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const value: AppContextValue = {
+    environment: repo.environment,
     mode: repo.mode,
     loading,
     realtimeStatus,
@@ -291,6 +296,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       runAction(async () => {
         await useCases.deleteProject(requireUser(), projectId);
       }, 'Proyecto eliminado'),
+    createTeamMember: (input) =>
+      runAction(async () => {
+        await useCases.createTeamMember(requireUser(), input);
+      }, 'Usuario agregado al equipo'),
     updateTeamMemberRole: (targetUserId, role) =>
       runAction(async () => {
         await useCases.updateTeamMemberRole(requireUser(), targetUserId, role);

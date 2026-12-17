@@ -12,6 +12,7 @@ import {
 import { calculateProjectProgress, calculateQuoteTotals } from '../quoteCalculator';
 import type { Profile, Project, Quote } from '../types';
 import { canTransitionQuoteStatus, getAllowedQuoteTransitions } from '../workflows';
+import { createCleanProductionSnapshot } from '../../infrastructure/local/cleanData';
 
 const adminUser: Profile = {
   id: 'u-admin',
@@ -169,5 +170,17 @@ describe('Permisos y flujos por rol', () => {
 
     expect(canViewProjectBudget(adminUser)).toBe(true);
     expect(canViewProjectBudget(employeeA)).toBe(false);
+  });
+});
+
+describe('Entorno de Producción limpia', () => {
+  it('inicia sin clientes, presupuestos ni proyectos de prueba y con IVA 19%', () => {
+    const clean = createCleanProductionSnapshot();
+    expect(clean.clients).toHaveLength(0);
+    expect(clean.quotes).toHaveLength(0);
+    expect(clean.projects).toHaveLength(0);
+    expect(clean.company.defaultTaxPercent).toBe(19);
+    expect(clean.profiles).toHaveLength(1);
+    expect(clean.profiles[0].role).toBe('admin');
   });
 });
