@@ -1,0 +1,716 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Calendar,
+  CheckSquare,
+  FolderKanban,
+  MapPin,
+  MessageSquare,
+  Plus,
+  Square,
+  Trash2,
+  Users,
+} from 'lucide-react';
+import { formatCLP, formatDateCL, formatDateTimeCL } from '@/domain/currency';
+import {
+  canCreateDirectProject,
+  canDeleteProject,
+  canEditProjectDetails,
+  canUpdateProjectWork,
+  canViewProjectBudget,
+} from '@/domain/permissions';
+import type { Project, ProjectInput, ProjectPriority, ProjectStatus } from '@/domain/types';
+import {
+  PROJECT_PRIORITY_META,
+  PROJECT_STATUS_META,
+  PROJECT_STATUS_ORDER,
+} from '@/domain/workflows';
+import { useApp } from '@/state/AppContext';
+import { EmptyState } from '@/ui/components/EmptyState';
+import { Modal } from '@/ui/components/Modal';
+import { SegmentedControl } from '@/ui/components/SegmentedControl';
+import { StatusBadge } from '@/ui/components/StatusBadge';
+
+type ViewMode = 'board' | 'list';
+
+export const ProjectsPage: React.FC = () => {
+  const {
+    currentUser,
+    workspace,
+    createDirectProject,
+    updateProjectDetails,
+    updateProjectStatus,
+    toggleProjectTask,
+    addProjectTask,
+    deleteProjectTask,
+    addProjectNote,
+    deleteProject,
+  } = useApp();
+
+  const [viewMode, setViewMode] = useState<ViewMode>('board');
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [newNoteText, setNewNoteText] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const [createForm, setCreateForm] = useState<ProjectInput>({
+    clientId: '',
+    title: '',
+    description: '',
+    address: '',
+    status: 'pendiente',
+    priority: 'media',
+    startDate: new Date().toISOString().slice(0, 10),
+    dueDate: '',
+    budgetAmount: null,
+    assignedUserIds: [],
+    tasks: [],
+  });
+
+  const selectedProject: Project | null = useMemo(() => {
+    if (!workspace || !selectedProjectId) return null;
+    return workspace.projects.find((p) => p.id === selectedProjectId) ?? null;
+  }, [selectedProjectId, workspace]);
+
+  if (!currentUser || !workspace) return null;
+
+  const canSeeBudget = canViewProjectBudget(currentUser);
+  const canEditMeta = canEditProjectDetails(currentUser);
+  const clientById = new Map(workspace.clients.map((c) => [c.id, c]));
+  const profileById = new Map(workspace.profiles.map((p) => [p.id, p]));
+
+  const openCreateModal = () => {
+    const due = new Date();
+    due.setDate(due.getDate() + 14);
+    setCreateForm({
+      clientId: workspace.clients[0]?.id ?? '',
+      title: '',
+      description: '',
+      address: '',
+      status: 'pendiente',
+      priority: 'media',
+      startDate: new Date().toISOString().slice(0, 10),
+      dueDate: due.toISOString().slice(0, 10),
+      budgetAmount: null,
+      assignedUserIds: [],
+      tasks: [],
+    });
+    setCreateOpen(true);
+  };
+
+  const handleCreateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await createDirectProject(createForm);
+      setCreateOpen(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggleProjectAssignee = async (project: Project, userId: string) => {
+    const next = project.assignedUserIds.includes(userId)
+      ? project.assignedUserIds.filter((id) => id !== userId)
+      : [...project.assignedUserIds, userId];
+    await updateProjectDetails(project.id, { assignedUserIds: next });
+  };
+
+  const handleAddTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedProject || !newTaskTitle.trim()) return;
+    await addProjectTask(selectedProject.id, newTaskTitle);
+    setNewTaskTitle('');
+  };
+
+  const handleAddNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedProject || !newNoteText.trim()) return;
+    await addProjectNote(selectedProject.id, newNoteText);
+    setNewNoteText('');
+  };
+
+  const toggleCreateAssignee = (userId: string) => {
+    setCreateForm((prev) => ({
+      ...prev,
+      assignedUserIds: prev.assignedUserIds.includes(userId)
+        ? prev.assignedUserIds.filter((id) => id !== userId)
+        : [...prev.assignedUserIds, userId],
+    }));
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SegmentedControl
+          value={viewMode}
+          onChange={setViewMode}
+          options={[
+            { value: 'board', label: 'Tablero Kanban' },
+            { value: 'list', label: 'Lista', count: workspace.projects.length },
+          ]}
+        />
+
+        {canCreateDirectProject(currentUser) && (
+          <button type="button" onClick={openCreateModal} className="mac-btn-primary">
+            <Plus className="h-4 w-4" />
+            <span>Nuevo Proyecto</span>
+          </button>
+        )}
+      </div>
+
+      {workspace.projects.length === 0 ? (
+        <EmptyState
+          icon={<FolderKanban className="h-6 w-6" />}
+          title="No hay proyectos visibles"
+          description={
+            canCreateDirectProject(currentUser)
+              ? 'Crea un proyecto directo o convierte un presupuesto aprobado con 1 clic.'
+              : 'Cuando el Administrador te asigne a un proyecto aparecerá aquí automáticamente.'
+          }
+          action={
+            canCreateDirectProject(currentUser) ? (
+              <button type="button" onClick={openCreateModal} className="mac-btn-primary">
+                <Plus className="h-4 w-4" />
+                <span>Crear Proyecto</span>
+              </button>
+            ) : undefined
+          }
+        />
+      ) : viewMode === 'board' ? (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
+          {PROJECT_STATUS_ORDER.map((statusKey) => {
+            const meta = PROJECT_STATUS_META[statusKey];
+            const columnProjects = workspace.projects.filter((p) => p.status === statusKey);
+
+            return (
+              <div
+                key={statusKey}
+                className="flex flex-col rounded-2xl border border-black/[0.06] bg-black/[0.025] p-3"
+              >
+                <div className="mb-3 flex items-center justify-between px-1">
+                  <StatusBadge label={meta.label} tone={meta.tone} />
+                  <span className="text-xs font-semibold text-[#6E6E73]">
+                    {columnProjects.length}
+                  </span>
+                </div>
+
+                <div className="space-y-2.5">
+                  {columnProjects.map((project) => {
+                    const client = clientById.get(project.clientId);
+                    const prio = PROJECT_PRIORITY_META[project.priority];
+                    return (
+                      <div
+                        key={project.id}
+                        onClick={() => setSelectedProjectId(project.id)}
+                        className="mac-surface cursor-pointer p-3.5 transition hover:border-[#007AFF]/50 hover:shadow-md"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-[#007AFF]">
+                            {project.projectNumber}
+                          </span>
+                          <StatusBadge label={prio.label} tone={prio.tone} />
+                        </div>
+
+                        <h4 className="mt-1.5 text-sm font-semibold leading-snug text-[#1D1D1F]">
+                          {project.title}
+                        </h4>
+                        <p className="mt-0.5 truncate text-[11px] text-[#6E6E73]">
+                          {client?.company || client?.name || 'Cliente'}
+                        </p>
+
+                        <div className="mt-3 flex items-center gap-2">
+                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-black/[0.07]">
+                            <div
+                              className="h-full rounded-full bg-[#007AFF]"
+                              style={{ width: `${project.progress}%` }}
+                            />
+                          </div>
+                          <span className="text-[11px] font-semibold text-[#48484A]">
+                            {project.progress}%
+                          </span>
+                        </div>
+
+                        <div className="mt-3 flex items-center justify-between text-[11px] text-[#6E6E73]">
+                          <span>{project.assignedUserIds.length} asignado(s)</span>
+                          <span>{formatDateCL(project.dueDate)}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {columnProjects.length === 0 && (
+                    <p className="py-6 text-center text-[11px] text-[#8E8E93]">Sin trabajos</p>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="mac-surface overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[760px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-black/[0.07] bg-[#FAFAFC] text-[11px] font-semibold uppercase tracking-wider text-[#6E6E73]">
+                  <th className="px-4 py-3">Folio</th>
+                  <th className="px-4 py-3">Proyecto / Cliente</th>
+                  <th className="px-4 py-3">Estado</th>
+                  <th className="px-4 py-3">Prioridad</th>
+                  <th className="px-4 py-3">Avance</th>
+                  <th className="px-4 py-3">Entrega</th>
+                  {canSeeBudget && <th className="px-4 py-3 text-right">Presupuesto</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-black/[0.06]">
+                {workspace.projects.map((project) => {
+                  const client = clientById.get(project.clientId);
+                  const statusMeta = PROJECT_STATUS_META[project.status];
+                  const prioMeta = PROJECT_PRIORITY_META[project.priority];
+                  return (
+                    <tr
+                      key={project.id}
+                      onClick={() => setSelectedProjectId(project.id)}
+                      className="cursor-pointer transition hover:bg-[#007AFF]/[0.03]"
+                    >
+                      <td className="px-4 py-3.5 font-semibold text-[#007AFF]">
+                        {project.projectNumber}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <p className="font-semibold text-[#1D1D1F]">{project.title}</p>
+                        <p className="text-[11px] text-[#6E6E73]">
+                          {client?.company || client?.name || 'Cliente'}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <StatusBadge label={statusMeta.label} tone={statusMeta.tone} />
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <StatusBadge label={prioMeta.label} tone={prioMeta.tone} />
+                      </td>
+                      <td className="px-4 py-3.5 font-medium text-[#1D1D1F]">
+                        {project.progress}%
+                      </td>
+                      <td className="px-4 py-3.5 text-[#48484A]">
+                        {formatDateCL(project.dueDate)}
+                      </td>
+                      {canSeeBudget && (
+                        <td className="px-4 py-3.5 text-right font-semibold text-[#1D1D1F]">
+                          {project.budgetAmount !== null ? formatCLP(project.budgetAmount) : '—'}
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Detalle de Proyecto en Tiempo Real */}
+      <Modal
+        open={Boolean(selectedProject)}
+        onClose={() => setSelectedProjectId(null)}
+        title={selectedProject ? `${selectedProject.projectNumber} — ${selectedProject.title}` : ''}
+        subtitle={
+          selectedProject
+            ? `Cliente: ${clientById.get(selectedProject.clientId)?.company || clientById.get(selectedProject.clientId)?.name || 'Cliente'}`
+            : undefined
+        }
+        maxWidthClass="max-w-4xl"
+      >
+        {selectedProject && (
+          <div className="space-y-5">
+            {/* Barra superior de estado y acciones */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#F5F5F7] p-3.5">
+              <div className="flex flex-wrap items-center gap-3">
+                <div>
+                  <span className="block text-[10px] font-semibold uppercase text-[#6E6E73]">
+                    Estado de avance
+                  </span>
+                  <select
+                    disabled={!canUpdateProjectWork(currentUser, selectedProject)}
+                    value={selectedProject.status}
+                    onChange={(e) =>
+                      void updateProjectStatus(
+                        selectedProject.id,
+                        e.target.value as ProjectStatus,
+                      )
+                    }
+                    className="mac-input mt-1 !w-auto !py-1.5 text-xs font-medium"
+                  >
+                    {PROJECT_STATUS_ORDER.map((statusKey) => (
+                      <option key={statusKey} value={statusKey}>
+                        {PROJECT_STATUS_META[statusKey].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {canSeeBudget && selectedProject.budgetAmount !== null && (
+                  <div className="border-l border-black/10 pl-3">
+                    <span className="block text-[10px] font-semibold uppercase text-[#6E6E73]">
+                      Presupuesto CLP
+                    </span>
+                    <span className="text-sm font-bold text-[#007AFF]">
+                      {formatCLP(selectedProject.budgetAmount)}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {canDeleteProject(currentUser) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (
+                      window.confirm(`¿Eliminar el proyecto ${selectedProject.projectNumber}?`)
+                    ) {
+                      void deleteProject(selectedProject.id).then(() =>
+                        setSelectedProjectId(null),
+                      );
+                    }
+                  }}
+                  className="mac-btn-secondary !px-3 !py-1.5 text-xs text-[#FF3B30]"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Eliminar proyecto</span>
+                </button>
+              )}
+            </div>
+
+            {/* Información y equipo asignado */}
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="rounded-xl border border-black/[0.07] p-4 text-xs">
+                <h4 className="mb-2 font-semibold text-[#1D1D1F]">Detalle del trabajo</h4>
+                <p className="text-[#48484A]">
+                  {selectedProject.description || 'Sin descripción adicional.'}
+                </p>
+                <div className="mt-3 space-y-1.5 text-[#6E6E73]">
+                  <p className="flex items-center gap-1.5">
+                    <MapPin className="h-3.5 w-3.5" />
+                    <span>{selectedProject.address || 'Sin dirección especificada'}</span>
+                  </p>
+                  <p className="flex items-center gap-1.5">
+                    <Calendar className="h-3.5 w-3.5" />
+                    <span>
+                      Inicio: {formatDateCL(selectedProject.startDate)} • Entrega:{' '}
+                      {formatDateCL(selectedProject.dueDate)}
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-black/[0.07] p-4 text-xs">
+                <div className="mb-2 flex items-center gap-1.5">
+                  <Users className="h-3.5 w-3.5 text-[#007AFF]" />
+                  <h4 className="font-semibold text-[#1D1D1F]">Equipo asignado</h4>
+                </div>
+                {canEditMeta ? (
+                  <div className="flex flex-wrap gap-2">
+                    {workspace.profiles
+                      .filter((p) => p.active)
+                      .map((member) => {
+                        const assigned = selectedProject.assignedUserIds.includes(member.id);
+                        return (
+                          <button
+                            key={member.id}
+                            type="button"
+                            onClick={() =>
+                              void handleToggleProjectAssignee(selectedProject, member.id)
+                            }
+                            className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+                              assigned
+                                ? 'border-[#007AFF] bg-[#007AFF]/10 text-[#007AFF]'
+                                : 'border-black/10 bg-white text-[#48484A] hover:bg-black/5'
+                            }`}
+                          >
+                            {member.fullName}
+                          </button>
+                        );
+                      })}
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {selectedProject.assignedUserIds.map((uid) => (
+                      <span
+                        key={uid}
+                        className="rounded-xl bg-[#F5F5F7] px-3 py-1.5 font-medium text-[#1D1D1F]"
+                      >
+                        {profileById.get(uid)?.fullName ?? 'Usuario'}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Checklist de tareas y bitácora */}
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {/* Tareas */}
+              <div className="rounded-xl border border-black/[0.07] p-4">
+                <div className="mb-3 flex items-center justify-between">
+                  <h4 className="text-xs font-semibold text-[#1D1D1F]">
+                    Checklist de tareas ({selectedProject.progress}%)
+                  </h4>
+                </div>
+
+                <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-black/[0.07]">
+                  <div
+                    className="h-full rounded-full bg-[#34C759] transition-all"
+                    style={{ width: `${selectedProject.progress}%` }}
+                  />
+                </div>
+
+                <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                  {selectedProject.tasks.map((task) => (
+                    <div
+                      key={task.id}
+                      className="flex items-center justify-between gap-2 rounded-lg bg-[#FAFAFC] px-2.5 py-2 text-xs"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => void toggleProjectTask(selectedProject.id, task.id)}
+                        className="flex flex-1 items-center gap-2 text-left"
+                      >
+                        {task.completed ? (
+                          <CheckSquare className="h-4 w-4 shrink-0 text-[#34C759]" />
+                        ) : (
+                          <Square className="h-4 w-4 shrink-0 text-[#8E8E93]" />
+                        )}
+                        <span
+                          className={
+                            task.completed
+                              ? 'text-[#8E8E93] line-through'
+                              : 'text-[#1D1D1F]'
+                          }
+                        >
+                          {task.title}
+                        </span>
+                      </button>
+                      {canEditMeta && (
+                        <button
+                          type="button"
+                          onClick={() => void deleteProjectTask(selectedProject.id, task.id)}
+                          className="rounded p-1 text-[#8E8E93] hover:text-[#FF3B30]"
+                          title="Eliminar tarea"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  {selectedProject.tasks.length === 0 && (
+                    <p className="py-3 text-center text-xs text-[#8E8E93]">
+                      Sin tareas registradas.
+                    </p>
+                  )}
+                </div>
+
+                {canUpdateProjectWork(currentUser, selectedProject) && (
+                  <form onSubmit={(e) => void handleAddTask(e)} className="mt-3 flex gap-2">
+                    <input
+                      className="mac-input !py-1.5 text-xs"
+                      placeholder="Nueva tarea o etapa…"
+                      value={newTaskTitle}
+                      onChange={(e) => setNewTaskTitle(e.target.value)}
+                    />
+                    <button type="submit" className="mac-btn-secondary !px-3 !py-1.5 text-xs">
+                      Agregar
+                    </button>
+                  </form>
+                )}
+              </div>
+
+              {/* Notas en tiempo real */}
+              <div className="rounded-xl border border-black/[0.07] p-4">
+                <div className="mb-3 flex items-center gap-1.5">
+                  <MessageSquare className="h-3.5 w-3.5 text-[#007AFF]" />
+                  <h4 className="text-xs font-semibold text-[#1D1D1F]">
+                    Bitácora de avance en vivo
+                  </h4>
+                </div>
+
+                <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+                  {selectedProject.notes.map((note) => (
+                    <div key={note.id} className="rounded-xl bg-[#F5F5F7] p-2.5 text-xs">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-semibold text-[#1D1D1F]">{note.authorName}</span>
+                        <span className="text-[#8E8E93]">
+                          {formatDateTimeCL(note.createdAt)}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[#48484A]">{note.content}</p>
+                    </div>
+                  ))}
+                  {selectedProject.notes.length === 0 && (
+                    <p className="py-3 text-center text-xs text-[#8E8E93]">
+                      Aún no hay comentarios en este proyecto.
+                    </p>
+                  )}
+                </div>
+
+                {canUpdateProjectWork(currentUser, selectedProject) && (
+                  <form onSubmit={(e) => void handleAddNote(e)} className="mt-3 flex gap-2">
+                    <input
+                      className="mac-input !py-1.5 text-xs"
+                      placeholder="Escribir avance o novedad…"
+                      value={newNoteText}
+                      onChange={(e) => setNewNoteText(e.target.value)}
+                    />
+                    <button type="submit" className="mac-btn-primary !px-3 !py-1.5 text-xs">
+                      Enviar
+                    </button>
+                  </form>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Modal Crear Proyecto Directo (Solo Admin) */}
+      <Modal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="Nuevo Proyecto Directo"
+        subtitle="Crea un trabajo sin presupuesto previo y asígnalo al equipo."
+        maxWidthClass="max-w-xl"
+      >
+        <form onSubmit={(e) => void handleCreateSubmit(e)} className="space-y-3.5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                Nombre del proyecto *
+              </label>
+              <input
+                required
+                className="mac-input"
+                value={createForm.title}
+                onChange={(e) => setCreateForm({ ...createForm, title: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#48484A]">Cliente *</label>
+              <select
+                required
+                className="mac-input"
+                value={createForm.clientId}
+                onChange={(e) => setCreateForm({ ...createForm, clientId: e.target.value })}
+              >
+                <option value="">Seleccionar cliente…</option>
+                {workspace.clients.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.company || c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[#48484A]">Descripción</label>
+            <textarea
+              rows={2}
+              className="mac-input"
+              value={createForm.description}
+              onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#48484A]">Prioridad</label>
+              <select
+                className="mac-input"
+                value={createForm.priority}
+                onChange={(e) =>
+                  setCreateForm({
+                    ...createForm,
+                    priority: e.target.value as ProjectPriority,
+                  })
+                }
+              >
+                <option value="baja">Baja</option>
+                <option value="media">Media</option>
+                <option value="alta">Alta</option>
+                <option value="urgente">Urgente</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                Fecha entrega
+              </label>
+              <input
+                type="date"
+                className="mac-input"
+                value={createForm.dueDate ?? ''}
+                onChange={(e) =>
+                  setCreateForm({ ...createForm, dueDate: e.target.value || null })
+                }
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                Presupuesto CLP
+              </label>
+              <input
+                type="number"
+                min={0}
+                className="mac-input"
+                placeholder="Opcional"
+                value={createForm.budgetAmount ?? ''}
+                onChange={(e) =>
+                  setCreateForm({
+                    ...createForm,
+                    budgetAmount: e.target.value ? Number(e.target.value) : null,
+                  })
+                }
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-[#48484A]">
+              Asignar responsables
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {workspace.profiles
+                .filter((p) => p.active)
+                .map((member) => {
+                  const selected = createForm.assignedUserIds.includes(member.id);
+                  return (
+                    <button
+                      key={member.id}
+                      type="button"
+                      onClick={() => toggleCreateAssignee(member.id)}
+                      className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+                        selected
+                          ? 'border-[#007AFF] bg-[#007AFF]/10 text-[#007AFF]'
+                          : 'border-black/10 bg-white text-[#48484A] hover:bg-black/5'
+                      }`}
+                    >
+                      {member.fullName}
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setCreateOpen(false)}
+              className="mac-btn-secondary"
+            >
+              Cancelar
+            </button>
+            <button type="submit" disabled={saving} className="mac-btn-primary">
+              {saving ? 'Creando…' : 'Crear Proyecto'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+};

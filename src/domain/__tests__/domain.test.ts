@@ -1,0 +1,173 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_TAX_PERCENT, formatCLP, roundCLP } from '../currency';
+import {
+  canApproveOrRejectQuote,
+  canConvertQuoteToProject,
+  canEditClient,
+  canEditQuote,
+  canViewProject,
+  canViewProjectBudget,
+  canViewQuote,
+} from '../permissions';
+import { calculateProjectProgress, calculateQuoteTotals } from '../quoteCalculator';
+import type { Profile, Project, Quote } from '../types';
+import { canTransitionQuoteStatus, getAllowedQuoteTransitions } from '../workflows';
+
+const adminUser: Profile = {
+  id: 'u-admin',
+  fullName: 'Camila Rojas',
+  email: 'admin@empresa.cl',
+  role: 'admin',
+  jobTitle: 'Gerente',
+  active: true,
+  createdAt: '2026-01-01T00:00:00Z',
+};
+
+const employeeA: Profile = {
+  id: 'u-emp-a',
+  fullName: 'Matías Silva',
+  email: 'matias@empresa.cl',
+  role: 'employee',
+  jobTitle: 'Técnico',
+  active: true,
+  createdAt: '2026-01-01T00:00:00Z',
+};
+
+const employeeB: Profile = {
+  id: 'u-emp-b',
+  fullName: 'Valentina Muñoz',
+  email: 'valentina@empresa.cl',
+  role: 'employee',
+  jobTitle: 'Especialista',
+  active: true,
+  createdAt: '2026-01-01T00:00:00Z',
+};
+
+function makeQuote(overrides: Partial<Quote> = {}): Quote {
+  return {
+    id: 'q-1',
+    quoteNumber: 'PRES-2026-001',
+    clientId: 'c-1',
+    title: 'Instalación eléctrica',
+    description: 'Trabajo general',
+    status: 'borrador',
+    validUntil: '2026-12-31',
+    currency: 'CLP',
+    items: [],
+    subtotal: 100000,
+    discountPercent: 0,
+    discountAmount: 0,
+    netTotal: 100000,
+    taxPercent: 19,
+    taxAmount: 19000,
+    total: 119000,
+    notes: '',
+    createdBy: employeeA.id,
+    approvedBy: null,
+    convertedProjectId: null,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+function makeProject(overrides: Partial<Project> = {}): Project {
+  return {
+    id: 'p-1',
+    projectNumber: 'PROY-2026-001',
+    clientId: 'c-1',
+    quoteId: null,
+    title: 'Proyecto Alpha',
+    description: 'Descripción',
+    address: 'Santiago',
+    status: 'en_curso',
+    priority: 'alta',
+    startDate: '2026-01-05',
+    dueDate: '2026-02-05',
+    budgetAmount: 1190000,
+    progress: 50,
+    assignedUserIds: [employeeA.id],
+    tasks: [],
+    notes: [],
+    createdBy: adminUser.id,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+describe('Moneda CLP y cálculos de presupuesto', () => {
+  it('usa IVA 19% por defecto y redondea a enteros CLP', () => {
+    expect(DEFAULT_TAX_PERCENT).toBe(19);
+    expect(roundCLP(1234.6)).toBe(1235);
+    expect(formatCLP(1250000)).toBe('$1.250.000');
+
+    const result = calculateQuoteTotals(
+      [
+        { description: 'Servicio A', quantity: 2, unitPrice: 250000 },
+        { description: 'Material B', quantity: 3, unitPrice: 100000 },
+      ],
+      10,
+    );
+
+    expect(result.subtotal).toBe(800000);
+    expect(result.discountAmount).toBe(80000);
+    expect(result.netTotal).toBe(720000);
+    expect(result.taxPercent).toBe(19);
+    expect(result.taxAmount).toBe(136800);
+    expect(result.total).toBe(856800);
+  });
+
+  it('calcula el progreso de un proyecto según tareas completadas', () => {
+    const progress = calculateProjectProgress([
+      { id: 't1', title: 'T1', completed: true, createdAt: '' },
+      { id: 't2', title: 'T2', completed: false, createdAt: '' },
+      { id: 't3', title: 'T3', completed: true, createdAt: '' },
+    ]);
+    expect(progress).toBe(67);
+  });
+});
+
+describe('Permisos y flujos por rol', () => {
+  it('restringe edición/eliminación de clientes a administradores', () => {
+    expect(canEditClient(adminUser)).toBe(true);
+    expect(canEditClient(employeeA)).toBe(false);
+  });
+
+  it('permite a empleados crear y editar solo sus borradores y enviarlos a revisión', () => {
+    const draftOwn = makeQuote({ status: 'borrador', createdBy: employeeA.id });
+    const inReviewOwn = makeQuote({ status: 'en_revision', createdBy: employeeA.id });
+    const draftOther = makeQuote({ status: 'borrador', createdBy: employeeB.id });
+
+    expect(canViewQuote(employeeA, draftOwn)).toBe(true);
+    expect(canViewQuote(employeeA, draftOther)).toBe(false);
+    expect(canEditQuote(employeeA, draftOwn)).toBe(true);
+    expect(canEditQuote(employeeA, inReviewOwn)).toBe(false);
+
+    expect(getAllowedQuoteTransitions(employeeA, draftOwn)).toEqual(['en_revision']);
+    expect(canTransitionQuoteStatus(employeeA, draftOwn, 'aprobado')).toBe(false);
+    expect(canApproveOrRejectQuote(employeeA, inReviewOwn)).toBe(false);
+  });
+
+  it('permite al administrador aprobar y convertir presupuesto a proyecto una sola vez', () => {
+    const inReview = makeQuote({ status: 'en_revision' });
+    const approved = makeQuote({ status: 'aprobado', convertedProjectId: null });
+    const converted = makeQuote({ status: 'aprobado', convertedProjectId: 'p-1' });
+
+    expect(canApproveOrRejectQuote(adminUser, inReview)).toBe(true);
+    expect(canConvertQuoteToProject(adminUser, approved)).toBe(true);
+    expect(canConvertQuoteToProject(adminUser, converted)).toBe(false);
+    expect(canEditQuote(adminUser, converted)).toBe(false);
+  });
+
+  it('limita visibilidad de proyectos y presupuesto CLP a empleados asignados', () => {
+    const project = makeProject({ assignedUserIds: [employeeA.id] });
+
+    expect(canViewProject(adminUser, project)).toBe(true);
+    expect(canViewProject(employeeA, project)).toBe(true);
+    expect(canViewProject(employeeB, project)).toBe(false);
+
+    expect(canViewProjectBudget(adminUser)).toBe(true);
+    expect(canViewProjectBudget(employeeA)).toBe(false);
+  });
+});

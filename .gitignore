@@ -1,0 +1,15 @@
+# Dependencias y build
+node_modules
+dist
+dist-ssr
+*.local
+
+# Variables de entorno
+.env
+.env.local
+.env.*.local
+
+# Editor / Sistema
+.DS_Store
+Thumbs.db
+*.log

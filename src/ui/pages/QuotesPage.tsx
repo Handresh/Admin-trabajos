@@ -1,0 +1,904 @@
+import React, { useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  Download,
+  FileText,
+  FolderPlus,
+  Plus,
+  Send,
+  Trash2,
+  XCircle,
+} from 'lucide-react';
+import { DEFAULT_TAX_PERCENT, formatCLP, formatDateCL } from '@/domain/currency';
+import {
+  canApproveOrRejectQuote,
+  canConvertQuoteToProject,
+  canCreateQuote,
+  canDeleteQuote,
+  canEditQuote,
+  canSubmitQuoteForReview,
+  isAdmin,
+} from '@/domain/permissions';
+import { calculateQuoteTotals } from '@/domain/quoteCalculator';
+import type {
+  ConvertQuoteToProjectInput,
+  ProjectPriority,
+  Quote,
+  QuoteItemInput,
+  QuoteStatus,
+} from '@/domain/types';
+import { QUOTE_STATUS_META } from '@/domain/workflows';
+import { downloadQuotePdf } from '@/infrastructure/pdf/quotePdfGenerator';
+import { useApp } from '@/state/AppContext';
+import { EmptyState } from '@/ui/components/EmptyState';
+import { Modal } from '@/ui/components/Modal';
+import { SegmentedControl } from '@/ui/components/SegmentedControl';
+import { StatusBadge } from '@/ui/components/StatusBadge';
+
+type FilterStatus = 'all' | QuoteStatus;
+
+interface QuoteFormState {
+  clientId: string;
+  title: string;
+  description: string;
+  validUntil: string;
+  discountPercent: number;
+  taxPercent: number;
+  notes: string;
+  items: QuoteItemInput[];
+}
+
+export const QuotesPage: React.FC = () => {
+  const {
+    currentUser,
+    workspace,
+    createQuote,
+    updateQuote,
+    changeQuoteStatus,
+    deleteQuote,
+    convertQuoteToProject,
+  } = useApp();
+
+  const [filter, setFilter] = useState<FilterStatus>('all');
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingQuote, setEditingQuote] = useState<Quote | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const [convertModalQuote, setConvertModalQuote] = useState<Quote | null>(null);
+  const [convertForm, setConvertForm] = useState<ConvertQuoteToProjectInput>({
+    title: '',
+    description: '',
+    address: '',
+    priority: 'media',
+    startDate: new Date().toISOString().slice(0, 10),
+    dueDate: '',
+    assignedUserIds: [],
+    importItemsAsTasks: true,
+  });
+
+  const [form, setForm] = useState<QuoteFormState>({
+    clientId: '',
+    title: '',
+    description: '',
+    validUntil: '',
+    discountPercent: 0,
+    taxPercent: DEFAULT_TAX_PERCENT,
+    notes: '',
+    items: [{ description: '', quantity: 1, unitPrice: 0 }],
+  });
+
+  const filteredQuotes = useMemo(() => {
+    if (!workspace) return [];
+    if (filter === 'all') return workspace.quotes;
+    return workspace.quotes.filter((q) => q.status === filter);
+  }, [filter, workspace]);
+
+  if (!currentUser || !workspace) return null;
+
+  const admin = isAdmin(currentUser);
+  const clientById = new Map(workspace.clients.map((c) => [c.id, c]));
+  const profileById = new Map(workspace.profiles.map((p) => [p.id, p]));
+
+  const liveTotals = calculateQuoteTotals(form.items, form.discountPercent, form.taxPercent);
+  const isFormReadOnly = editingQuote ? !canEditQuote(currentUser, editingQuote) : false;
+
+  const openCreate = () => {
+    const defaultValid = new Date();
+    defaultValid.setDate(defaultValid.getDate() + 15);
+    setEditingQuote(null);
+    setForm({
+      clientId: workspace.clients[0]?.id ?? '',
+      title: '',
+      description: '',
+      validUntil: defaultValid.toISOString().slice(0, 10),
+      discountPercent: 0,
+      taxPercent: workspace.company.defaultTaxPercent ?? DEFAULT_TAX_PERCENT,
+      notes: workspace.company.defaultQuoteNotes,
+      items: [{ description: '', quantity: 1, unitPrice: 0 }],
+    });
+    setEditorOpen(true);
+  };
+
+  const openQuote = (quote: Quote) => {
+    setEditingQuote(quote);
+    setForm({
+      clientId: quote.clientId,
+      title: quote.title,
+      description: quote.description,
+      validUntil: quote.validUntil ?? '',
+      discountPercent: quote.discountPercent,
+      taxPercent: quote.taxPercent,
+      notes: quote.notes,
+      items:
+        quote.items.length > 0
+          ? quote.items.map((item) => ({
+              id: item.id,
+              description: item.description,
+              quantity: item.quantity,
+              unitPrice: item.unitPrice,
+            }))
+          : [{ description: '', quantity: 1, unitPrice: 0 }],
+    });
+    setEditorOpen(true);
+  };
+
+  const openConvertModal = (quote: Quote) => {
+    const client = clientById.get(quote.clientId);
+    const due = new Date();
+    due.setDate(due.getDate() + 14);
+    setConvertModalQuote(quote);
+    setConvertForm({
+      title: quote.title,
+      description: quote.description,
+      address: client?.address ?? '',
+      priority: 'media',
+      startDate: new Date().toISOString().slice(0, 10),
+      dueDate: due.toISOString().slice(0, 10),
+      assignedUserIds: [],
+      importItemsAsTasks: true,
+    });
+  };
+
+  const updateItem = (index: number, patch: Partial<QuoteItemInput>) => {
+    setForm((prev) => ({
+      ...prev,
+      items: prev.items.map((item, idx) => (idx === index ? { ...item, ...patch } : item)),
+    }));
+  };
+
+  const addItemRow = () => {
+    setForm((prev) => ({
+      ...prev,
+      items: [...prev.items, { description: '', quantity: 1, unitPrice: 0 }],
+    }));
+  };
+
+  const removeItemRow = (index: number) => {
+    setForm((prev) => ({
+      ...prev,
+      items:
+        prev.items.length > 1 ? prev.items.filter((_, idx) => idx !== index) : prev.items,
+    }));
+  };
+
+  const handleSave = async (submitForReview = false) => {
+    setSaving(true);
+    try {
+      const payload = {
+        clientId: form.clientId,
+        title: form.title,
+        description: form.description,
+        validUntil: form.validUntil || null,
+        items: form.items.filter((i) => i.description.trim().length > 0),
+        discountPercent: form.discountPercent,
+        taxPercent: form.taxPercent,
+        notes: form.notes,
+      };
+      if (editingQuote) {
+        await updateQuote(editingQuote.id, payload);
+        if (submitForReview && canSubmitQuoteForReview(currentUser, editingQuote)) {
+          await changeQuoteStatus(editingQuote.id, 'en_revision');
+        }
+      } else {
+        await createQuote(payload, submitForReview);
+      }
+      setEditorOpen(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConvertSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!convertModalQuote) return;
+    setSaving(true);
+    try {
+      await convertQuoteToProject(convertModalQuote.id, convertForm);
+      setConvertModalQuote(null);
+      setEditorOpen(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleAssignee = (userId: string) => {
+    setConvertForm((prev) => ({
+      ...prev,
+      assignedUserIds: prev.assignedUserIds.includes(userId)
+        ? prev.assignedUserIds.filter((id) => id !== userId)
+        : [...prev.assignedUserIds, userId],
+    }));
+  };
+
+  const filterOptions = [
+    { value: 'all' as const, label: 'Todos', count: workspace.quotes.length },
+    {
+      value: 'borrador' as const,
+      label: 'Borradores',
+      count: workspace.quotes.filter((q) => q.status === 'borrador').length,
+    },
+    {
+      value: 'en_revision' as const,
+      label: 'En revisión',
+      count: workspace.quotes.filter((q) => q.status === 'en_revision').length,
+    },
+    {
+      value: 'enviado' as const,
+      label: 'Enviados',
+      count: workspace.quotes.filter((q) => q.status === 'enviado').length,
+    },
+    {
+      value: 'aprobado' as const,
+      label: 'Aprobados',
+      count: workspace.quotes.filter((q) => q.status === 'aprobado').length,
+    },
+    {
+      value: 'rechazado' as const,
+      label: 'Rechazados',
+      count: workspace.quotes.filter((q) => q.status === 'rechazado').length,
+    },
+  ];
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <SegmentedControl options={filterOptions} value={filter} onChange={setFilter} />
+
+        {canCreateQuote(currentUser) && (
+          <button type="button" onClick={openCreate} className="mac-btn-primary">
+            <Plus className="h-4 w-4" />
+            <span>{admin ? 'Nuevo Presupuesto' : 'Nuevo Borrador'}</span>
+          </button>
+        )}
+      </div>
+
+      {filteredQuotes.length === 0 ? (
+        <EmptyState
+          icon={<FileText className="h-6 w-6" />}
+          title="No hay presupuestos en esta vista"
+          description={
+            admin
+              ? 'Crea un nuevo presupuesto en CLP con IVA 19% o revisa los borradores enviados por tu equipo.'
+              : 'Crea un borrador de presupuesto y envíalo al Administrador para revisión de precios finales.'
+          }
+          action={
+            <button type="button" onClick={openCreate} className="mac-btn-primary">
+              <Plus className="h-4 w-4" />
+              <span>Crear Presupuesto</span>
+            </button>
+          }
+        />
+      ) : (
+        <div className="mac-surface overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[740px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-black/[0.07] bg-[#FAFAFC] text-[11px] font-semibold uppercase tracking-wider text-[#6E6E73]">
+                  <th className="px-4 py-3">Folio</th>
+                  <th className="px-4 py-3">Trabajo / Cliente</th>
+                  <th className="px-4 py-3">Creado por</th>
+                  <th className="px-4 py-3">Estado</th>
+                  <th className="px-4 py-3 text-right">Total CLP</th>
+                  <th className="px-4 py-3 text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-black/[0.06]">
+                {filteredQuotes.map((quote) => {
+                  const client = clientById.get(quote.clientId);
+                  const creator = profileById.get(quote.createdBy);
+                  const meta = QUOTE_STATUS_META[quote.status];
+                  return (
+                    <tr
+                      key={quote.id}
+                      onClick={() => openQuote(quote)}
+                      className="cursor-pointer transition hover:bg-[#007AFF]/[0.03]"
+                    >
+                      <td className="px-4 py-3.5 font-semibold text-[#007AFF]">
+                        {quote.quoteNumber}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <p className="font-semibold text-[#1D1D1F]">{quote.title}</p>
+                        <p className="text-[11px] text-[#6E6E73]">
+                          {client?.company || client?.name || 'Cliente'} • Válido:{' '}
+                          {formatDateCL(quote.validUntil)}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3.5 text-[#48484A]">
+                        {creator?.fullName || 'Usuario'}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <StatusBadge label={meta.label} tone={meta.tone} />
+                          {quote.convertedProjectId && (
+                            <span className="rounded-full bg-[#34C759]/10 px-2 py-0.5 text-[10px] font-medium text-[#1E7E34]">
+                              Convertido
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-semibold text-[#1D1D1F]">
+                        {formatCLP(quote.total)}
+                        <span className="block text-[10px] font-normal text-[#8E8E93]">
+                          IVA {quote.taxPercent}% incl.
+                        </span>
+                      </td>
+                      <td
+                        className="px-4 py-3.5 text-right"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              downloadQuotePdf(
+                                quote,
+                                client,
+                                workspace.company,
+                                creator?.fullName,
+                              )
+                            }
+                            className="mac-btn-secondary !px-2.5 !py-1.5 text-xs"
+                            title="Descargar PDF"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            <span>PDF</span>
+                          </button>
+                          {canConvertQuoteToProject(currentUser, quote) && (
+                            <button
+                              type="button"
+                              onClick={() => openConvertModal(quote)}
+                              className="mac-btn-primary !px-2.5 !py-1.5 text-xs"
+                            >
+                              <FolderPlus className="h-3.5 w-3.5" />
+                              <span>Convertir</span>
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Editor / Detalle de Presupuesto */}
+      <Modal
+        open={editorOpen}
+        onClose={() => setEditorOpen(false)}
+        title={
+          editingQuote
+            ? `Presupuesto ${editingQuote.quoteNumber}`
+            : admin
+              ? 'Nuevo Presupuesto'
+              : 'Nuevo Borrador de Presupuesto'
+        }
+        subtitle={
+          isFormReadOnly
+            ? 'Modo lectura según el estado actual y permisos de tu rol.'
+            : 'Precios en pesos chilenos (CLP) con cálculo automático de IVA.'
+        }
+        maxWidthClass="max-w-4xl"
+      >
+        <div className="space-y-5">
+          {editingQuote && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F5F5F7] px-3.5 py-2.5">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-medium text-[#6E6E73]">Estado actual:</span>
+                <StatusBadge
+                  label={QUOTE_STATUS_META[editingQuote.status].label}
+                  tone={QUOTE_STATUS_META[editingQuote.status].tone}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadQuotePdf(
+                      editingQuote,
+                      clientById.get(editingQuote.clientId),
+                      workspace.company,
+                      profileById.get(editingQuote.createdBy)?.fullName,
+                    )
+                  }
+                  className="mac-btn-secondary !px-3 !py-1.5 text-xs"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Descargar PDF</span>
+                </button>
+
+                {canApproveOrRejectQuote(currentUser, editingQuote) && (
+                  <>
+                    {editingQuote.status !== 'enviado' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void changeQuoteStatus(editingQuote.id, 'enviado').then(() =>
+                            setEditorOpen(false),
+                          )
+                        }
+                        className="mac-btn-secondary !px-3 !py-1.5 text-xs text-[#007AFF]"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        <span>Marcar Enviado</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void changeQuoteStatus(editingQuote.id, 'aprobado').then(() =>
+                          setEditorOpen(false),
+                        )
+                      }
+                      className="mac-btn-secondary !border-[#34C759]/40 !bg-[#34C759]/10 !px-3 !py-1.5 text-xs text-[#1E7E34]"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>Aprobar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void changeQuoteStatus(editingQuote.id, 'rechazado').then(() =>
+                          setEditorOpen(false),
+                        )
+                      }
+                      className="mac-btn-secondary !border-[#FF3B30]/30 !bg-[#FF3B30]/10 !px-3 !py-1.5 text-xs text-[#C92A22]"
+                    >
+                      <XCircle className="h-3.5 w-3.5" />
+                      <span>Rechazar</span>
+                    </button>
+                  </>
+                )}
+
+                {canConvertQuoteToProject(currentUser, editingQuote) && (
+                  <button
+                    type="button"
+                    onClick={() => openConvertModal(editingQuote)}
+                    className="mac-btn-primary !px-3 !py-1.5 text-xs"
+                  >
+                    <FolderPlus className="h-3.5 w-3.5" />
+                    <span>Convertir en Proyecto</span>
+                  </button>
+                )}
+
+                {canDeleteQuote(currentUser, editingQuote) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm(`¿Eliminar el presupuesto ${editingQuote.quoteNumber}?`)) {
+                        void deleteQuote(editingQuote.id).then(() => setEditorOpen(false));
+                      }
+                    }}
+                    className="mac-btn-secondary !px-2.5 !py-1.5 text-xs text-[#FF3B30]"
+                    title="Eliminar presupuesto"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                Título del presupuesto *
+              </label>
+              <input
+                disabled={isFormReadOnly}
+                className="mac-input"
+                value={form.title}
+                onChange={(e) => setForm({ ...form, title: e.target.value })}
+                placeholder="Ej: Instalación tablero eléctrico general"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#48484A]">Cliente *</label>
+              <select
+                disabled={isFormReadOnly}
+                className="mac-input"
+                value={form.clientId}
+                onChange={(e) => setForm({ ...form, clientId: e.target.value })}
+              >
+                <option value="">Seleccionar cliente…</option>
+                {workspace.clients.map((client) => (
+                  <option key={client.id} value={client.id}>
+                    {client.company || client.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                Descripción / Alcance
+              </label>
+              <input
+                disabled={isFormReadOnly}
+                className="mac-input"
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+                placeholder="Resumen técnico del trabajo a realizar"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                Válido hasta
+              </label>
+              <input
+                type="date"
+                disabled={isFormReadOnly}
+                className="mac-input"
+                value={form.validUntil}
+                onChange={(e) => setForm({ ...form, validUntil: e.target.value })}
+              />
+            </div>
+          </div>
+
+          {/* Tabla de ítems */}
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <label className="text-xs font-semibold text-[#1D1D1F]">
+                Ítems del presupuesto (CLP)
+              </label>
+              {!isFormReadOnly && (
+                <button
+                  type="button"
+                  onClick={addItemRow}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#007AFF] hover:underline"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Agregar línea</span>
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              {form.items.map((item, idx) => {
+                const lineSubtotal = liveTotals.itemsWithSubtotal[idx]?.subtotal ?? 0;
+                return (
+                  <div
+                    key={idx}
+                    className="grid grid-cols-12 items-center gap-2 rounded-xl border border-black/[0.07] bg-[#FAFAFC] p-2"
+                  >
+                    <div className="col-span-12 sm:col-span-6">
+                      <input
+                        disabled={isFormReadOnly}
+                        className="mac-input !py-1.5 text-xs"
+                        placeholder="Descripción del servicio o material"
+                        value={item.description}
+                        onChange={(e) => updateItem(idx, { description: e.target.value })}
+                      />
+                    </div>
+                    <div className="col-span-4 sm:col-span-2">
+                      <input
+                        type="number"
+                        min={0}
+                        step="1"
+                        disabled={isFormReadOnly}
+                        className="mac-input !py-1.5 text-right text-xs"
+                        placeholder="Cant."
+                        value={item.quantity}
+                        onChange={(e) =>
+                          updateItem(idx, { quantity: Number(e.target.value) || 0 })
+                        }
+                      />
+                    </div>
+                    <div className="col-span-5 sm:col-span-2">
+                      <input
+                        type="number"
+                        min={0}
+                        step="1"
+                        disabled={isFormReadOnly}
+                        className="mac-input !py-1.5 text-right text-xs"
+                        placeholder="Precio CLP"
+                        value={item.unitPrice}
+                        onChange={(e) =>
+                          updateItem(idx, { unitPrice: Number(e.target.value) || 0 })
+                        }
+                      />
+                    </div>
+                    <div className="col-span-3 flex items-center justify-end gap-1.5 sm:col-span-2">
+                      <span className="text-xs font-semibold text-[#1D1D1F]">
+                        {formatCLP(lineSubtotal)}
+                      </span>
+                      {!isFormReadOnly && form.items.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeItemRow(idx)}
+                          className="rounded-md p-1 text-[#8E8E93] hover:bg-black/5 hover:text-[#FF3B30]"
+                          title="Quitar línea"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Totales y notas */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
+            <div className="space-y-3 sm:col-span-7">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                    Descuento (%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    disabled={isFormReadOnly}
+                    className="mac-input"
+                    value={form.discountPercent}
+                    onChange={(e) =>
+                      setForm({ ...form, discountPercent: Number(e.target.value) || 0 })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                    IVA (%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    disabled={isFormReadOnly || !admin}
+                    className="mac-input"
+                    value={form.taxPercent}
+                    onChange={(e) =>
+                      setForm({ ...form, taxPercent: Number(e.target.value) || 0 })
+                    }
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                  Notas y condiciones comerciales
+                </label>
+                <textarea
+                  rows={3}
+                  disabled={isFormReadOnly}
+                  className="mac-input"
+                  value={form.notes}
+                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                />
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-black/[0.07] bg-[#F5F5F7] p-4 sm:col-span-5">
+              <div className="space-y-2 text-xs">
+                <div className="flex justify-between text-[#48484A]">
+                  <span>Subtotal</span>
+                  <span>{formatCLP(liveTotals.subtotal)}</span>
+                </div>
+                {liveTotals.discountPercent > 0 && (
+                  <div className="flex justify-between text-[#C92A22]">
+                    <span>Descuento ({liveTotals.discountPercent}%)</span>
+                    <span>-{formatCLP(liveTotals.discountAmount)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-[#48484A]">
+                  <span>Neto</span>
+                  <span>{formatCLP(liveTotals.netTotal)}</span>
+                </div>
+                <div className="flex justify-between text-[#48484A]">
+                  <span>IVA ({liveTotals.taxPercent}%)</span>
+                  <span>{formatCLP(liveTotals.taxAmount)}</span>
+                </div>
+                <div className="border-t border-black/10 pt-2.5">
+                  <div className="flex items-baseline justify-between">
+                    <span className="text-xs font-semibold text-[#1D1D1F]">TOTAL CLP</span>
+                    <span className="text-lg font-bold tracking-tight text-[#007AFF]">
+                      {formatCLP(liveTotals.total)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap justify-end gap-2 border-t border-black/[0.07] pt-3">
+            <button
+              type="button"
+              onClick={() => setEditorOpen(false)}
+              className="mac-btn-secondary"
+            >
+              Cerrar
+            </button>
+
+            {!isFormReadOnly && (
+              <>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleSave(false)}
+                  className="mac-btn-secondary"
+                >
+                  {saving ? 'Guardando…' : 'Guardar borrador'}
+                </button>
+                {(!editingQuote || canSubmitQuoteForReview(currentUser, editingQuote)) && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void handleSave(true)}
+                    className="mac-btn-primary"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>Guardar y enviar a revisión</span>
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      </Modal>
+
+      {/* Modal Convertir Presupuesto en Proyecto */}
+      <Modal
+        open={Boolean(convertModalQuote)}
+        onClose={() => setConvertModalQuote(null)}
+        title="Convertir Presupuesto en Proyecto"
+        subtitle={
+          convertModalQuote
+            ? `${convertModalQuote.quoteNumber} • Monto acordado: ${formatCLP(convertModalQuote.total)}`
+            : undefined
+        }
+        maxWidthClass="max-w-xl"
+      >
+        <form onSubmit={(e) => void handleConvertSubmit(e)} className="space-y-4">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[#48484A]">
+              Nombre del proyecto *
+            </label>
+            <input
+              required
+              className="mac-input"
+              value={convertForm.title}
+              onChange={(e) => setConvertForm({ ...convertForm, title: e.target.value })}
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[#48484A]">
+              Dirección / Ubicación del trabajo
+            </label>
+            <input
+              className="mac-input"
+              value={convertForm.address}
+              onChange={(e) => setConvertForm({ ...convertForm, address: e.target.value })}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#48484A]">Prioridad</label>
+              <select
+                className="mac-input"
+                value={convertForm.priority}
+                onChange={(e) =>
+                  setConvertForm({
+                    ...convertForm,
+                    priority: e.target.value as ProjectPriority,
+                  })
+                }
+              >
+                <option value="baja">Baja</option>
+                <option value="media">Media</option>
+                <option value="alta">Alta</option>
+                <option value="urgente">Urgente</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#48484A]">Inicio</label>
+              <input
+                type="date"
+                className="mac-input"
+                value={convertForm.startDate ?? ''}
+                onChange={(e) =>
+                  setConvertForm({ ...convertForm, startDate: e.target.value || null })
+                }
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                Fecha límite
+              </label>
+              <input
+                type="date"
+                className="mac-input"
+                value={convertForm.dueDate ?? ''}
+                onChange={(e) =>
+                  setConvertForm({ ...convertForm, dueDate: e.target.value || null })
+                }
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-[#48484A]">
+              Asignar equipo al proyecto (verán el trabajo al instante)
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {workspace.profiles
+                .filter((p) => p.active)
+                .map((member) => {
+                  const selected = convertForm.assignedUserIds.includes(member.id);
+                  return (
+                    <button
+                      key={member.id}
+                      type="button"
+                      onClick={() => toggleAssignee(member.id)}
+                      className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+                        selected
+                          ? 'border-[#007AFF] bg-[#007AFF]/10 text-[#007AFF]'
+                          : 'border-black/10 bg-white text-[#48484A] hover:bg-black/5'
+                      }`}
+                    >
+                      {member.fullName}
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2 rounded-xl bg-[#F5F5F7] px-3 py-2.5 text-xs text-[#1D1D1F]">
+            <input
+              type="checkbox"
+              checked={convertForm.importItemsAsTasks}
+              onChange={(e) =>
+                setConvertForm({ ...convertForm, importItemsAsTasks: e.target.checked })
+              }
+              className="h-4 w-4 rounded accent-[#007AFF]"
+            />
+            <span>Importar los ítems del presupuesto como checklist de tareas iniciales</span>
+          </label>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setConvertModalQuote(null)}
+              className="mac-btn-secondary"
+            >
+              Cancelar
+            </button>
+            <button type="submit" disabled={saving} className="mac-btn-primary">
+              {saving ? 'Creando proyecto…' : 'Crear Proyecto'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+};

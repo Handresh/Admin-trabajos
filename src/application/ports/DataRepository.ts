@@ -1,0 +1,34 @@
+import type {
+  Client,
+  CompanySettings,
+  DataMode,
+  Profile,
+  Project,
+  Quote,
+  RealtimeNotification,
+  WorkspaceSnapshot,
+} from '@/domain/types';
+
+export interface DataRepository {
+  readonly mode: DataMode;
+  getSnapshot(): Promise<WorkspaceSnapshot>;
+  getCurrentUser(): Promise<Profile | null>;
+  signIn(email: string, password: string): Promise<Profile>;
+  signOut(): Promise<void>;
+  switchDemoUser?(userId: string): Promise<Profile>;
+  resetDemoData?(): Promise<WorkspaceSnapshot>;
+
+  saveClient(client: Client, summary?: string): Promise<Client>;
+  deleteClient(clientId: string, summary?: string): Promise<void>;
+
+  saveQuote(quote: Quote, summary?: string): Promise<Quote>;
+  deleteQuote(quoteId: string, summary?: string): Promise<void>;
+
+  saveProject(project: Project, summary?: string): Promise<Project>;
+  deleteProject(projectId: string, summary?: string): Promise<void>;
+
+  updateProfile(profile: Profile, summary?: string): Promise<Profile>;
+  saveCompanySettings(settings: CompanySettings, summary?: string): Promise<CompanySettings>;
+
+  subscribe(listener: (event: RealtimeNotification) => void): () => void;
+}

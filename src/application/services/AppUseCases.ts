@@ -1,0 +1,703 @@
+import { DEFAULT_TAX_PERCENT } from '@/domain/currency';
+import {
+  canConvertQuoteToProject,
+  canCreateClient,
+  canCreateDirectProject,
+  canCreateQuote,
+  canDeleteClient,
+  canDeleteProject,
+  canDeleteQuote,
+  canEditClient,
+  canEditCompanySettings,
+  canEditProjectDetails,
+  canEditQuote,
+  canManageTeam,
+  canUpdateProjectWork,
+  canViewProject,
+  canViewProjectBudget,
+  canViewQuote,
+  isAdmin,
+} from '@/domain/permissions';
+import { calculateProjectProgress, calculateQuoteTotals } from '@/domain/quoteCalculator';
+import type {
+  Client,
+  ClientInput,
+  CompanySettings,
+  ConvertQuoteToProjectInput,
+  Profile,
+  Project,
+  ProjectInput,
+  ProjectNote,
+  ProjectStatus,
+  ProjectTask,
+  Quote,
+  QuoteInput,
+  QuoteStatus,
+  UserRole,
+  WorkspaceSnapshot,
+} from '@/domain/types';
+import { canTransitionQuoteStatus, QUOTE_STATUS_META } from '@/domain/workflows';
+import type { DataRepository } from '@/application/ports/DataRepository';
+
+function createId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `id-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+function nextCorrelativeNumber(prefix: string, existingNumbers: string[]): string {
+  const year = new Date().getFullYear();
+  const pattern = new RegExp(`^${prefix}-${year}-(\\d+)$`);
+  let maxSeq = 0;
+
+  for (const code of existingNumbers) {
+    const match = pattern.exec(code);
+    if (match) {
+      const seq = Number.parseInt(match[1], 10);
+      if (Number.isFinite(seq) && seq > maxSeq) {
+        maxSeq = seq;
+      }
+    }
+  }
+
+  const next = String(maxSeq + 1).padStart(3, '0');
+  return `${prefix}-${year}-${next}`;
+}
+
+export class AppUseCases {
+  constructor(private readonly repo: DataRepository) {}
+
+  async getVisibleWorkspace(user: Profile): Promise<WorkspaceSnapshot> {
+    const snapshot = await this.repo.getSnapshot();
+    const canSeeBudgets = canViewProjectBudget(user);
+
+    const visibleQuotes = snapshot.quotes.filter((quote) => canViewQuote(user, quote));
+    const visibleProjects = snapshot.projects
+      .filter((project) => canViewProject(user, project))
+      .map((project) => (canSeeBudgets ? project : { ...project, budgetAmount: null }));
+
+    return {
+      company: snapshot.company,
+      profiles: snapshot.profiles,
+      clients: snapshot.clients,
+      quotes: visibleQuotes,
+      projects: visibleProjects,
+    };
+  }
+
+  async createClient(user: Profile, input: ClientInput): Promise<Client> {
+    if (!canCreateClient(user)) {
+      throw new Error('No tienes permisos para crear clientes.');
+    }
+    const name = input.name.trim();
+    if (!name) {
+      throw new Error('El nombre del contacto es obligatorio.');
+    }
+
+    const timestamp = nowIso();
+    const client: Client = {
+      id: createId(),
+      name,
+      company: input.company.trim(),
+      rut: input.rut.trim(),
+      email: input.email.trim(),
+      phone: input.phone.trim(),
+      address: input.address.trim(),
+      notes: input.notes.trim(),
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+
+    return this.repo.saveClient(client, `Nuevo cliente: ${client.company || client.name}`);
+  }
+
+  async updateClient(user: Profile, clientId: string, input: ClientInput): Promise<Client> {
+    if (!canEditClient(user)) {
+      throw new Error('Solo el Administrador puede editar clientes.');
+    }
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.clients.find((c) => c.id === clientId);
+    if (!existing) {
+      throw new Error('Cliente no encontrado.');
+    }
+
+    const name = input.name.trim();
+    if (!name) {
+      throw new Error('El nombre del contacto es obligatorio.');
+    }
+
+    const updated: Client = {
+      ...existing,
+      name,
+      company: input.company.trim(),
+      rut: input.rut.trim(),
+      email: input.email.trim(),
+      phone: input.phone.trim(),
+      address: input.address.trim(),
+      notes: input.notes.trim(),
+      updatedAt: nowIso(),
+    };
+
+    return this.repo.saveClient(updated, `Cliente actualizado: ${updated.company || updated.name}`);
+  }
+
+  async deleteClient(user: Profile, clientId: string): Promise<void> {
+    if (!canDeleteClient(user)) {
+      throw new Error('Solo el Administrador puede eliminar clientes.');
+    }
+    const snapshot = await this.repo.getSnapshot();
+    const hasQuotes = snapshot.quotes.some((q) => q.clientId === clientId);
+    const hasProjects = snapshot.projects.some((p) => p.clientId === clientId);
+    if (hasQuotes || hasProjects) {
+      throw new Error(
+        'No se puede eliminar un cliente que tiene presupuestos o proyectos asociados.',
+      );
+    }
+    await this.repo.deleteClient(clientId, 'Cliente eliminado');
+  }
+
+  async createQuote(
+    user: Profile,
+    input: QuoteInput,
+    submitForReview = false,
+  ): Promise<Quote> {
+    if (!canCreateQuote(user)) {
+      throw new Error('No tienes permisos para crear presupuestos.');
+    }
+    const title = input.title.trim();
+    if (!title) {
+      throw new Error('El título del presupuesto es obligatorio.');
+    }
+    if (!input.clientId) {
+      throw new Error('Debes seleccionar un cliente.');
+    }
+
+    const snapshot = await this.repo.getSnapshot();
+    const taxPercent = isAdmin(user)
+      ? input.taxPercent ?? snapshot.company.defaultTaxPercent ?? DEFAULT_TAX_PERCENT
+      : snapshot.company.defaultTaxPercent ?? DEFAULT_TAX_PERCENT;
+
+    const totals = calculateQuoteTotals(input.items, input.discountPercent, taxPercent);
+    if (totals.itemsWithSubtotal.length === 0) {
+      throw new Error('Agrega al menos un ítem al presupuesto.');
+    }
+
+    const timestamp = nowIso();
+    const status: QuoteStatus = submitForReview ? 'en_revision' : 'borrador';
+    const quoteNumber = nextCorrelativeNumber(
+      'PRES',
+      snapshot.quotes.map((q) => q.quoteNumber),
+    );
+
+    const quote: Quote = {
+      id: createId(),
+      quoteNumber,
+      clientId: input.clientId,
+      title,
+      description: input.description.trim(),
+      status,
+      validUntil: input.validUntil,
+      currency: 'CLP',
+      items: totals.itemsWithSubtotal.map((item) => ({ ...item, id: createId() })),
+      subtotal: totals.subtotal,
+      discountPercent: totals.discountPercent,
+      discountAmount: totals.discountAmount,
+      netTotal: totals.netTotal,
+      taxPercent: totals.taxPercent,
+      taxAmount: totals.taxAmount,
+      total: totals.total,
+      notes: input.notes.trim(),
+      createdBy: user.id,
+      approvedBy: null,
+      convertedProjectId: null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+
+    const actionText = submitForReview
+      ? `Presupuesto ${quote.quoteNumber} enviado a revisión`
+      : `Nuevo borrador ${quote.quoteNumber}`;
+    return this.repo.saveQuote(quote, actionText);
+  }
+
+  async updateQuote(user: Profile, quoteId: string, input: QuoteInput): Promise<Quote> {
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.quotes.find((q) => q.id === quoteId);
+    if (!existing) {
+      throw new Error('Presupuesto no encontrado.');
+    }
+    if (!canEditQuote(user, existing)) {
+      throw new Error('No tienes permisos para editar este presupuesto en su estado actual.');
+    }
+
+    const title = input.title.trim();
+    if (!title) {
+      throw new Error('El título del presupuesto es obligatorio.');
+    }
+
+    const taxPercent = isAdmin(user)
+      ? input.taxPercent ?? existing.taxPercent
+      : existing.taxPercent;
+
+    const totals = calculateQuoteTotals(input.items, input.discountPercent, taxPercent);
+    if (totals.itemsWithSubtotal.length === 0) {
+      throw new Error('El presupuesto debe tener al menos un ítem.');
+    }
+
+    const updated: Quote = {
+      ...existing,
+      clientId: input.clientId,
+      title,
+      description: input.description.trim(),
+      validUntil: input.validUntil,
+      items: totals.itemsWithSubtotal.map((item) => ({
+        ...item,
+        id: item.id.startsWith('item-') ? createId() : item.id,
+      })),
+      subtotal: totals.subtotal,
+      discountPercent: totals.discountPercent,
+      discountAmount: totals.discountAmount,
+      netTotal: totals.netTotal,
+      taxPercent: totals.taxPercent,
+      taxAmount: totals.taxAmount,
+      total: totals.total,
+      notes: input.notes.trim(),
+      updatedAt: nowIso(),
+    };
+
+    return this.repo.saveQuote(updated, `Presupuesto ${updated.quoteNumber} actualizado`);
+  }
+
+  async changeQuoteStatus(
+    user: Profile,
+    quoteId: string,
+    nextStatus: QuoteStatus,
+  ): Promise<Quote> {
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.quotes.find((q) => q.id === quoteId);
+    if (!existing) {
+      throw new Error('Presupuesto no encontrado.');
+    }
+    if (!canTransitionQuoteStatus(user, existing, nextStatus)) {
+      throw new Error('Transición de estado no permitida para tu rol.');
+    }
+
+    const updated: Quote = {
+      ...existing,
+      status: nextStatus,
+      approvedBy: nextStatus === 'aprobado' ? user.id : existing.approvedBy,
+      updatedAt: nowIso(),
+    };
+
+    const label = QUOTE_STATUS_META[nextStatus].label;
+    return this.repo.saveQuote(updated, `Presupuesto ${updated.quoteNumber} → ${label}`);
+  }
+
+  async deleteQuote(user: Profile, quoteId: string): Promise<void> {
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.quotes.find((q) => q.id === quoteId);
+    if (!existing) {
+      throw new Error('Presupuesto no encontrado.');
+    }
+    if (!canDeleteQuote(user, existing)) {
+      throw new Error('No puedes eliminar este presupuesto (solo Admin y sin proyecto asociado).');
+    }
+    await this.repo.deleteQuote(quoteId, `Presupuesto ${existing.quoteNumber} eliminado`);
+  }
+
+  async convertQuoteToProject(
+    user: Profile,
+    quoteId: string,
+    input: ConvertQuoteToProjectInput,
+  ): Promise<Project> {
+    const snapshot = await this.repo.getSnapshot();
+    const quote = snapshot.quotes.find((q) => q.id === quoteId);
+    if (!quote) {
+      throw new Error('Presupuesto no encontrado.');
+    }
+    if (!canConvertQuoteToProject(user, quote)) {
+      throw new Error('Solo un Administrador puede convertir un presupuesto aprobado sin proyecto.');
+    }
+
+    const timestamp = nowIso();
+    const projectNumber = nextCorrelativeNumber(
+      'PROY',
+      snapshot.projects.map((p) => p.projectNumber),
+    );
+
+    const tasks: ProjectTask[] = input.importItemsAsTasks
+      ? quote.items.map((item) => ({
+          id: createId(),
+          title: item.description,
+          completed: false,
+          createdAt: timestamp,
+        }))
+      : [];
+
+    const initialNote: ProjectNote = {
+      id: createId(),
+      authorId: user.id,
+      authorName: user.fullName,
+      content: `Proyecto generado desde el presupuesto ${quote.quoteNumber}.`,
+      createdAt: timestamp,
+    };
+
+    const project: Project = {
+      id: createId(),
+      projectNumber,
+      clientId: quote.clientId,
+      quoteId: quote.id,
+      title: input.title.trim() || quote.title,
+      description: input.description.trim() || quote.description,
+      address: input.address.trim(),
+      status: 'pendiente',
+      priority: input.priority,
+      startDate: input.startDate,
+      dueDate: input.dueDate,
+      budgetAmount: quote.total,
+      progress: 0,
+      assignedUserIds: [...new Set(input.assignedUserIds)],
+      tasks,
+      notes: [initialNote],
+      createdBy: user.id,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+
+    const savedProject = await this.repo.saveProject(
+      project,
+      `Nuevo proyecto ${project.projectNumber} creado desde ${quote.quoteNumber}`,
+    );
+
+    const updatedQuote: Quote = {
+      ...quote,
+      convertedProjectId: savedProject.id,
+      updatedAt: nowIso(),
+    };
+    await this.repo.saveQuote(
+      updatedQuote,
+      `Presupuesto ${quote.quoteNumber} vinculado a ${savedProject.projectNumber}`,
+    );
+
+    return savedProject;
+  }
+
+  async createDirectProject(user: Profile, input: ProjectInput): Promise<Project> {
+    if (!canCreateDirectProject(user)) {
+      throw new Error('Solo el Administrador puede crear proyectos directos.');
+    }
+    const title = input.title.trim();
+    if (!title) {
+      throw new Error('El título del proyecto es obligatorio.');
+    }
+    if (!input.clientId) {
+      throw new Error('Debes seleccionar un cliente.');
+    }
+
+    const snapshot = await this.repo.getSnapshot();
+    const timestamp = nowIso();
+    const tasks: ProjectTask[] = (input.tasks ?? [])
+      .filter((t) => t.title.trim().length > 0)
+      .map((t) => ({
+        id: createId(),
+        title: t.title.trim(),
+        completed: Boolean(t.completed),
+        createdAt: timestamp,
+      }));
+
+    const project: Project = {
+      id: createId(),
+      projectNumber: nextCorrelativeNumber(
+        'PROY',
+        snapshot.projects.map((p) => p.projectNumber),
+      ),
+      clientId: input.clientId,
+      quoteId: null,
+      title,
+      description: input.description.trim(),
+      address: input.address.trim(),
+      status: input.status,
+      priority: input.priority,
+      startDate: input.startDate,
+      dueDate: input.dueDate,
+      budgetAmount: input.budgetAmount,
+      progress: calculateProjectProgress(tasks, 0),
+      assignedUserIds: [...new Set(input.assignedUserIds)],
+      tasks,
+      notes: [],
+      createdBy: user.id,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+
+    return this.repo.saveProject(project, `Nuevo proyecto: ${project.projectNumber}`);
+  }
+
+  async updateProjectDetails(
+    user: Profile,
+    projectId: string,
+    input: Partial<ProjectInput>,
+  ): Promise<Project> {
+    if (!canEditProjectDetails(user)) {
+      throw new Error('Solo el Administrador puede editar los detalles generales del proyecto.');
+    }
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.projects.find((p) => p.id === projectId);
+    if (!existing) {
+      throw new Error('Proyecto no encontrado.');
+    }
+
+    const updated: Project = {
+      ...existing,
+      clientId: input.clientId ?? existing.clientId,
+      title: input.title !== undefined ? input.title.trim() : existing.title,
+      description: input.description !== undefined ? input.description.trim() : existing.description,
+      address: input.address !== undefined ? input.address.trim() : existing.address,
+      status: input.status ?? existing.status,
+      priority: input.priority ?? existing.priority,
+      startDate: input.startDate !== undefined ? input.startDate : existing.startDate,
+      dueDate: input.dueDate !== undefined ? input.dueDate : existing.dueDate,
+      budgetAmount: input.budgetAmount !== undefined ? input.budgetAmount : existing.budgetAmount,
+      assignedUserIds:
+        input.assignedUserIds !== undefined
+          ? [...new Set(input.assignedUserIds)]
+          : existing.assignedUserIds,
+      updatedAt: nowIso(),
+    };
+
+    return this.repo.saveProject(updated, `Proyecto ${updated.projectNumber} actualizado`);
+  }
+
+  async updateProjectStatus(
+    user: Profile,
+    projectId: string,
+    status: ProjectStatus,
+  ): Promise<Project> {
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.projects.find((p) => p.id === projectId);
+    if (!existing) {
+      throw new Error('Proyecto no encontrado.');
+    }
+    if (!canUpdateProjectWork(user, existing)) {
+      throw new Error('No estás asignado a este proyecto.');
+    }
+
+    const updated: Project = {
+      ...existing,
+      status,
+      progress: status === 'completado' && existing.tasks.length === 0 ? 100 : existing.progress,
+      updatedAt: nowIso(),
+    };
+
+    return this.repo.saveProject(
+      updated,
+      `${user.fullName} actualizó estado de ${updated.projectNumber}`,
+    );
+  }
+
+  async toggleProjectTask(user: Profile, projectId: string, taskId: string): Promise<Project> {
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.projects.find((p) => p.id === projectId);
+    if (!existing) {
+      throw new Error('Proyecto no encontrado.');
+    }
+    if (!canUpdateProjectWork(user, existing)) {
+      throw new Error('No tienes permisos para actualizar tareas en este proyecto.');
+    }
+
+    const tasks = existing.tasks.map((task) =>
+      task.id === taskId ? { ...task, completed: !task.completed } : task,
+    );
+    const updated: Project = {
+      ...existing,
+      tasks,
+      progress: calculateProjectProgress(tasks, existing.progress),
+      updatedAt: nowIso(),
+    };
+
+    return this.repo.saveProject(
+      updated,
+      `${user.fullName} actualizó tareas en ${updated.projectNumber}`,
+    );
+  }
+
+  async addProjectTask(user: Profile, projectId: string, title: string): Promise<Project> {
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.projects.find((p) => p.id === projectId);
+    if (!existing) {
+      throw new Error('Proyecto no encontrado.');
+    }
+    if (!canUpdateProjectWork(user, existing)) {
+      throw new Error('No tienes permisos para agregar tareas en este proyecto.');
+    }
+
+    const cleanTitle = title.trim();
+    if (!cleanTitle) {
+      throw new Error('La descripción de la tarea no puede estar vacía.');
+    }
+
+    const tasks: ProjectTask[] = [
+      ...existing.tasks,
+      {
+        id: createId(),
+        title: cleanTitle,
+        completed: false,
+        createdAt: nowIso(),
+      },
+    ];
+
+    const updated: Project = {
+      ...existing,
+      tasks,
+      progress: calculateProjectProgress(tasks, existing.progress),
+      updatedAt: nowIso(),
+    };
+
+    return this.repo.saveProject(
+      updated,
+      `Nueva tarea en ${updated.projectNumber}: ${cleanTitle}`,
+    );
+  }
+
+  async deleteProjectTask(user: Profile, projectId: string, taskId: string): Promise<Project> {
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.projects.find((p) => p.id === projectId);
+    if (!existing) {
+      throw new Error('Proyecto no encontrado.');
+    }
+    if (!canEditProjectDetails(user)) {
+      throw new Error('Solo el Administrador puede eliminar tareas.');
+    }
+
+    const tasks = existing.tasks.filter((task) => task.id !== taskId);
+    const updated: Project = {
+      ...existing,
+      tasks,
+      progress: calculateProjectProgress(tasks, existing.progress),
+      updatedAt: nowIso(),
+    };
+
+    return this.repo.saveProject(updated, `Tarea eliminada en ${updated.projectNumber}`);
+  }
+
+  async addProjectNote(user: Profile, projectId: string, content: string): Promise<Project> {
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.projects.find((p) => p.id === projectId);
+    if (!existing) {
+      throw new Error('Proyecto no encontrado.');
+    }
+    if (!canUpdateProjectWork(user, existing)) {
+      throw new Error('No tienes permisos para comentar en este proyecto.');
+    }
+
+    const cleanContent = content.trim();
+    if (!cleanContent) {
+      throw new Error('Escribe un comentario antes de enviar.');
+    }
+
+    const note: ProjectNote = {
+      id: createId(),
+      authorId: user.id,
+      authorName: user.fullName,
+      content: cleanContent,
+      createdAt: nowIso(),
+    };
+
+    const updated: Project = {
+      ...existing,
+      notes: [note, ...existing.notes],
+      updatedAt: nowIso(),
+    };
+
+    return this.repo.saveProject(
+      updated,
+      `${user.fullName} comentó en ${updated.projectNumber}`,
+    );
+  }
+
+  async deleteProject(user: Profile, projectId: string): Promise<void> {
+    if (!canDeleteProject(user)) {
+      throw new Error('Solo el Administrador puede eliminar proyectos.');
+    }
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.projects.find((p) => p.id === projectId);
+    if (!existing) {
+      throw new Error('Proyecto no encontrado.');
+    }
+
+    if (existing.quoteId) {
+      const linkedQuote = snapshot.quotes.find((q) => q.id === existing.quoteId);
+      if (linkedQuote) {
+        await this.repo.saveQuote(
+          { ...linkedQuote, convertedProjectId: null, updatedAt: nowIso() },
+          `Presupuesto ${linkedQuote.quoteNumber} desvinculado`,
+        );
+      }
+    }
+
+    await this.repo.deleteProject(projectId, `Proyecto ${existing.projectNumber} eliminado`);
+  }
+
+  async updateTeamMemberRole(
+    user: Profile,
+    targetUserId: string,
+    role: UserRole,
+  ): Promise<Profile> {
+    if (!canManageTeam(user)) {
+      throw new Error('Solo el Administrador puede cambiar roles.');
+    }
+    if (user.id === targetUserId && role !== 'admin') {
+      throw new Error('No puedes quitar tu propio rol de Administrador.');
+    }
+    const snapshot = await this.repo.getSnapshot();
+    const target = snapshot.profiles.find((p) => p.id === targetUserId);
+    if (!target) {
+      throw new Error('Usuario no encontrado.');
+    }
+
+    return this.repo.updateProfile(
+      { ...target, role },
+      `Rol actualizado para ${target.fullName}`,
+    );
+  }
+
+  async toggleTeamMemberActive(user: Profile, targetUserId: string): Promise<Profile> {
+    if (!canManageTeam(user)) {
+      throw new Error('Solo el Administrador puede activar o desactivar cuentas.');
+    }
+    if (user.id === targetUserId) {
+      throw new Error('No puedes desactivar tu propia cuenta.');
+    }
+    const snapshot = await this.repo.getSnapshot();
+    const target = snapshot.profiles.find((p) => p.id === targetUserId);
+    if (!target) {
+      throw new Error('Usuario no encontrado.');
+    }
+
+    return this.repo.updateProfile(
+      { ...target, active: !target.active },
+      `Estado de ${target.fullName} actualizado`,
+    );
+  }
+
+  async updateCompanySettings(
+    user: Profile,
+    settings: Omit<CompanySettings, 'id' | 'updatedAt'>,
+  ): Promise<CompanySettings> {
+    if (!canEditCompanySettings(user)) {
+      throw new Error('Solo el Administrador puede editar los datos de la empresa.');
+    }
+    const snapshot = await this.repo.getSnapshot();
+    const updated: CompanySettings = {
+      ...snapshot.company,
+      ...settings,
+      updatedAt: nowIso(),
+    };
+    return this.repo.saveCompanySettings(updated, 'Datos de la empresa actualizados');
+  }
+}

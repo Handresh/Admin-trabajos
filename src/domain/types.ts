@@ -1,0 +1,194 @@
+export type UserRole = 'admin' | 'employee';
+
+export type QuoteStatus =
+  | 'borrador'
+  | 'en_revision'
+  | 'enviado'
+  | 'aprobado'
+  | 'rechazado';
+
+export type ProjectStatus =
+  | 'pendiente'
+  | 'en_curso'
+  | 'en_revision'
+  | 'completado'
+  | 'pausado';
+
+export type ProjectPriority = 'baja' | 'media' | 'alta' | 'urgente';
+
+export type RealtimeStatus = 'live' | 'syncing' | 'offline';
+
+export type DataMode = 'local' | 'supabase';
+
+export interface Profile {
+  id: string;
+  fullName: string;
+  email: string;
+  role: UserRole;
+  jobTitle: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface CompanySettings {
+  id: string;
+  companyName: string;
+  rut: string;
+  address: string;
+  phone: string;
+  email: string;
+  defaultTaxPercent: number;
+  defaultQuoteNotes: string;
+  updatedAt: string;
+}
+
+export interface Client {
+  id: string;
+  name: string;
+  company: string;
+  rut: string;
+  email: string;
+  phone: string;
+  address: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface QuoteItem {
+  id: string;
+  description: string;
+  quantity: number;
+  unitPrice: number;
+  subtotal: number;
+}
+
+export interface Quote {
+  id: string;
+  quoteNumber: string;
+  clientId: string;
+  title: string;
+  description: string;
+  status: QuoteStatus;
+  validUntil: string | null;
+  currency: 'CLP';
+  items: QuoteItem[];
+  subtotal: number;
+  discountPercent: number;
+  discountAmount: number;
+  netTotal: number;
+  taxPercent: number;
+  taxAmount: number;
+  total: number;
+  notes: string;
+  createdBy: string;
+  approvedBy: string | null;
+  convertedProjectId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectTask {
+  id: string;
+  title: string;
+  completed: boolean;
+  createdAt: string;
+}
+
+export interface ProjectNote {
+  id: string;
+  authorId: string;
+  authorName: string;
+  content: string;
+  createdAt: string;
+}
+
+export interface Project {
+  id: string;
+  projectNumber: string;
+  clientId: string;
+  quoteId: string | null;
+  title: string;
+  description: string;
+  address: string;
+  status: ProjectStatus;
+  priority: ProjectPriority;
+  startDate: string | null;
+  dueDate: string | null;
+  budgetAmount: number | null;
+  progress: number;
+  assignedUserIds: string[];
+  tasks: ProjectTask[];
+  notes: ProjectNote[];
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkspaceSnapshot {
+  company: CompanySettings;
+  profiles: Profile[];
+  clients: Client[];
+  quotes: Quote[];
+  projects: Project[];
+}
+
+export interface RealtimeNotification {
+  type: 'STATE_UPDATED';
+  summary: string;
+  senderTabId?: string;
+  timestamp: string;
+}
+
+export interface ClientInput {
+  name: string;
+  company: string;
+  rut: string;
+  email: string;
+  phone: string;
+  address: string;
+  notes: string;
+}
+
+export interface QuoteItemInput {
+  id?: string;
+  description: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface QuoteInput {
+  clientId: string;
+  title: string;
+  description: string;
+  validUntil: string | null;
+  items: QuoteItemInput[];
+  discountPercent: number;
+  taxPercent?: number;
+  notes: string;
+}
+
+export interface ProjectInput {
+  clientId: string;
+  title: string;
+  description: string;
+  address: string;
+  status: ProjectStatus;
+  priority: ProjectPriority;
+  startDate: string | null;
+  dueDate: string | null;
+  budgetAmount: number | null;
+  assignedUserIds: string[];
+  tasks?: { title: string; completed?: boolean }[];
+}
+
+export interface ConvertQuoteToProjectInput {
+  title: string;
+  description: string;
+  address: string;
+  priority: ProjectPriority;
+  startDate: string | null;
+  dueDate: string | null;
+  assignedUserIds: string[];
+  importItemsAsTasks: boolean;
+}

@@ -1,0 +1,317 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import type {
+  ClientInput,
+  CompanySettings,
+  ConvertQuoteToProjectInput,
+  DataMode,
+  Profile,
+  ProjectInput,
+  ProjectStatus,
+  QuoteInput,
+  QuoteStatus,
+  RealtimeStatus,
+  UserRole,
+  WorkspaceSnapshot,
+} from '@/domain/types';
+import { getAppUseCases, getDataRepository } from '@/infrastructure/repositoryFactory';
+
+export type NavTab = 'dashboard' | 'clients' | 'quotes' | 'projects' | 'team';
+
+export interface ToastMessage {
+  id: string;
+  title: string;
+  tone: 'info' | 'success' | 'error';
+}
+
+interface AppContextValue {
+  mode: DataMode;
+  loading: boolean;
+  realtimeStatus: RealtimeStatus;
+  currentUser: Profile | null;
+  workspace: WorkspaceSnapshot | null;
+  activeTab: NavTab;
+  setActiveTab: (tab: NavTab) => void;
+  toasts: ToastMessage[];
+  dismissToast: (id: string) => void;
+  notify: (title: string, tone?: ToastMessage['tone']) => void;
+  refreshWorkspace: (silent?: boolean) => Promise<void>;
+  signIn: (email: string, password: string) => Promise<void>;
+  signOut: () => Promise<void>;
+  switchDemoUser: (userId: string) => Promise<void>;
+  resetDemoData: () => Promise<void>;
+  createClient: (input: ClientInput) => Promise<void>;
+  updateClient: (clientId: string, input: ClientInput) => Promise<void>;
+  deleteClient: (clientId: string) => Promise<void>;
+  createQuote: (input: QuoteInput, submitForReview?: boolean) => Promise<void>;
+  updateQuote: (quoteId: string, input: QuoteInput) => Promise<void>;
+  changeQuoteStatus: (quoteId: string, nextStatus: QuoteStatus) => Promise<void>;
+  deleteQuote: (quoteId: string) => Promise<void>;
+  convertQuoteToProject: (quoteId: string, input: ConvertQuoteToProjectInput) => Promise<void>;
+  createDirectProject: (input: ProjectInput) => Promise<void>;
+  updateProjectDetails: (projectId: string, input: Partial<ProjectInput>) => Promise<void>;
+  updateProjectStatus: (projectId: string, status: ProjectStatus) => Promise<void>;
+  toggleProjectTask: (projectId: string, taskId: string) => Promise<void>;
+  addProjectTask: (projectId: string, title: string) => Promise<void>;
+  deleteProjectTask: (projectId: string, taskId: string) => Promise<void>;
+  addProjectNote: (projectId: string, content: string) => Promise<void>;
+  deleteProject: (projectId: string) => Promise<void>;
+  updateTeamMemberRole: (targetUserId: string, role: UserRole) => Promise<void>;
+  toggleTeamMemberActive: (targetUserId: string) => Promise<void>;
+  updateCompanySettings: (settings: Omit<CompanySettings, 'id' | 'updatedAt'>) => Promise<void>;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const repo = useMemo(() => getDataRepository(), []);
+  const useCases = useMemo(() => getAppUseCases(), []);
+
+  const [loading, setLoading] = useState(true);
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatus>('live');
+  const [currentUser, setCurrentUser] = useState<Profile | null>(null);
+  const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
+  const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const notify = useCallback(
+    (title: string, tone: ToastMessage['tone'] = 'info') => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setToasts((prev) => [...prev.slice(-3), { id, title, tone }]);
+      setTimeout(() => {
+        dismissToast(id);
+      }, 4000);
+    },
+    [dismissToast],
+  );
+
+  const loadForUser = useCallback(
+    async (user: Profile | null) => {
+      if (!user) {
+        setWorkspace(null);
+        return;
+      }
+      const visible = await useCases.getVisibleWorkspace(user);
+      setWorkspace(visible);
+    },
+    [useCases],
+  );
+
+  const refreshWorkspace = useCallback(
+    async (silent = false) => {
+      try {
+        if (!silent) setRealtimeStatus('syncing');
+        const user = await repo.getCurrentUser();
+        setCurrentUser(user);
+        await loadForUser(user);
+        setRealtimeStatus('live');
+      } catch (err) {
+        setRealtimeStatus('offline');
+        if (!silent) {
+          notify(err instanceof Error ? err.message : 'Error al sincronizar datos', 'error');
+        }
+      }
+    },
+    [loadForUser, notify, repo],
+  );
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const user = await repo.getCurrentUser();
+        if (!active) return;
+        setCurrentUser(user);
+        await loadForUser(user);
+      } catch (err) {
+        if (active) {
+          notify(err instanceof Error ? err.message : 'Error al iniciar la aplicación', 'error');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+
+    const unsubscribe = repo.subscribe((event) => {
+      void refreshWorkspace(true);
+      if (event.summary) {
+        notify(`En vivo: ${event.summary}`, 'info');
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [loadForUser, notify, refreshWorkspace, repo]);
+
+  const runAction = useCallback(
+    async (action: () => Promise<void>, successMessage?: string) => {
+      try {
+        setRealtimeStatus('syncing');
+        await action();
+        const freshUser = await repo.getCurrentUser();
+        setCurrentUser(freshUser);
+        await loadForUser(freshUser);
+        setRealtimeStatus('live');
+        if (successMessage) {
+          notify(successMessage, 'success');
+        }
+      } catch (err) {
+        setRealtimeStatus('live');
+        const message = err instanceof Error ? err.message : 'No se pudo completar la acción.';
+        notify(message, 'error');
+        throw err;
+      }
+    },
+    [loadForUser, notify, repo],
+  );
+
+  const signIn = async (email: string, password: string) => {
+    await runAction(async () => {
+      const user = await repo.signIn(email, password);
+      setCurrentUser(user);
+    }, 'Sesión iniciada');
+  };
+
+  const signOut = async () => {
+    await repo.signOut();
+    setCurrentUser(null);
+    setWorkspace(null);
+    setActiveTab('dashboard');
+  };
+
+  const switchDemoUser = async (userId: string) => {
+    if (!repo.switchDemoUser) return;
+    await runAction(async () => {
+      const nextUser = await repo.switchDemoUser!(userId);
+      setCurrentUser(nextUser);
+      if (nextUser.role !== 'admin' && activeTab === 'team') {
+        setActiveTab('dashboard');
+      }
+    }, 'Cuenta de prueba cambiada en esta pestaña');
+  };
+
+  const resetDemoData = async () => {
+    if (!repo.resetDemoData) return;
+    await runAction(async () => {
+      await repo.resetDemoData!();
+    }, 'Datos de prueba restablecidos');
+  };
+
+  const requireUser = () => {
+    if (!currentUser) throw new Error('Debes iniciar sesión.');
+    return currentUser;
+  };
+
+  const value: AppContextValue = {
+    mode: repo.mode,
+    loading,
+    realtimeStatus,
+    currentUser,
+    workspace,
+    activeTab,
+    setActiveTab,
+    toasts,
+    dismissToast,
+    notify,
+    refreshWorkspace,
+    signIn,
+    signOut,
+    switchDemoUser,
+    resetDemoData,
+    createClient: (input) =>
+      runAction(async () => {
+        await useCases.createClient(requireUser(), input);
+      }, 'Cliente creado'),
+    updateClient: (clientId, input) =>
+      runAction(async () => {
+        await useCases.updateClient(requireUser(), clientId, input);
+      }, 'Cliente actualizado'),
+    deleteClient: (clientId) =>
+      runAction(async () => {
+        await useCases.deleteClient(requireUser(), clientId);
+      }, 'Cliente eliminado'),
+    createQuote: (input, submitForReview = false) =>
+      runAction(
+        async () => {
+          await useCases.createQuote(requireUser(), input, submitForReview);
+        },
+        submitForReview ? 'Presupuesto enviado a revisión' : 'Borrador de presupuesto guardado',
+      ),
+    updateQuote: (quoteId, input) =>
+      runAction(async () => {
+        await useCases.updateQuote(requireUser(), quoteId, input);
+      }, 'Presupuesto actualizado'),
+    changeQuoteStatus: (quoteId, nextStatus) =>
+      runAction(async () => {
+        await useCases.changeQuoteStatus(requireUser(), quoteId, nextStatus);
+      }, 'Estado de presupuesto actualizado'),
+    deleteQuote: (quoteId) =>
+      runAction(async () => {
+        await useCases.deleteQuote(requireUser(), quoteId);
+      }, 'Presupuesto eliminado'),
+    convertQuoteToProject: (quoteId, input) =>
+      runAction(async () => {
+        await useCases.convertQuoteToProject(requireUser(), quoteId, input);
+        setActiveTab('projects');
+      }, 'Proyecto creado desde presupuesto'),
+    createDirectProject: (input) =>
+      runAction(async () => {
+        await useCases.createDirectProject(requireUser(), input);
+      }, 'Proyecto creado'),
+    updateProjectDetails: (projectId, input) =>
+      runAction(async () => {
+        await useCases.updateProjectDetails(requireUser(), projectId, input);
+      }, 'Proyecto actualizado'),
+    updateProjectStatus: (projectId, status) =>
+      runAction(async () => {
+        await useCases.updateProjectStatus(requireUser(), projectId, status);
+      }),
+    toggleProjectTask: (projectId, taskId) =>
+      runAction(async () => {
+        await useCases.toggleProjectTask(requireUser(), projectId, taskId);
+      }),
+    addProjectTask: (projectId, title) =>
+      runAction(async () => {
+        await useCases.addProjectTask(requireUser(), projectId, title);
+      }),
+    deleteProjectTask: (projectId, taskId) =>
+      runAction(async () => {
+        await useCases.deleteProjectTask(requireUser(), projectId, taskId);
+      }),
+    addProjectNote: (projectId, content) =>
+      runAction(async () => {
+        await useCases.addProjectNote(requireUser(), projectId, content);
+      }),
+    deleteProject: (projectId) =>
+      runAction(async () => {
+        await useCases.deleteProject(requireUser(), projectId);
+      }, 'Proyecto eliminado'),
+    updateTeamMemberRole: (targetUserId, role) =>
+      runAction(async () => {
+        await useCases.updateTeamMemberRole(requireUser(), targetUserId, role);
+      }, 'Rol actualizado'),
+    toggleTeamMemberActive: (targetUserId) =>
+      runAction(async () => {
+        await useCases.toggleTeamMemberActive(requireUser(), targetUserId);
+      }, 'Estado de cuenta actualizado'),
+    updateCompanySettings: (settings) =>
+      runAction(async () => {
+        await useCases.updateCompanySettings(requireUser(), settings);
+      }, 'Datos de la empresa guardados'),
+  };
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+};
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) {
+    throw new Error('useApp debe usarse dentro de AppProvider');
+  }
+  return ctx;
+}

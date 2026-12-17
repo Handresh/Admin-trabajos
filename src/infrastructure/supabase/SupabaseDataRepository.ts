@@ -1,0 +1,431 @@
+import type { DataRepository } from '@/application/ports/DataRepository';
+import type {
+  Client,
+  CompanySettings,
+  Profile,
+  Project,
+  ProjectNote,
+  ProjectTask,
+  Quote,
+  QuoteItem,
+  RealtimeNotification,
+  WorkspaceSnapshot,
+} from '@/domain/types';
+import { getSupabaseClient } from './client';
+
+export class SupabaseDataRepository implements DataRepository {
+  readonly mode = 'supabase' as const;
+
+  private get client() {
+    return getSupabaseClient();
+  }
+
+  async getCurrentUser(): Promise<Profile | null> {
+    const {
+      data: { user },
+    } = await this.client.auth.getUser();
+    if (!user) return null;
+
+    const { data, error } = await this.client
+      .from('profiles')
+      .select('*')
+      .eq('id', user.id)
+      .single();
+
+    if (error || !data) return null;
+    return mapProfile(data);
+  }
+
+  async signIn(email: string, password: string): Promise<Profile> {
+    const { error } = await this.client.auth.signInWithPassword({ email, password });
+    if (error) {
+      throw new Error(error.message);
+    }
+    const profile = await this.getCurrentUser();
+    if (!profile) {
+      throw new Error('Tu perfil aún no está habilitado.');
+    }
+    if (!profile.active) {
+      await this.client.auth.signOut();
+      throw new Error('Tu cuenta se encuentra desactivada.');
+    }
+    return profile;
+  }
+
+  async signOut(): Promise<void> {
+    await this.client.auth.signOut();
+  }
+
+  async getSnapshot(): Promise<WorkspaceSnapshot> {
+    const [
+      companyRes,
+      profilesRes,
+      clientsRes,
+      quotesRes,
+      quoteItemsRes,
+      projectsRes,
+      assignmentsRes,
+      tasksRes,
+      notesRes,
+    ] = await Promise.all([
+      this.client.from('company_settings').select('*').limit(1).maybeSingle(),
+      this.client.from('profiles').select('*').order('full_name'),
+      this.client.from('clients').select('*').order('updated_at', { ascending: false }),
+      this.client.from('quotes').select('*').order('updated_at', { ascending: false }),
+      this.client.from('quote_items').select('*').order('position'),
+      this.client.from('projects').select('*').order('updated_at', { ascending: false }),
+      this.client.from('project_assignments').select('*'),
+      this.client.from('project_tasks').select('*').order('created_at'),
+      this.client.from('project_notes').select('*').order('created_at', { ascending: false }),
+    ]);
+
+    if (profilesRes.error) throw new Error(profilesRes.error.message);
+    if (clientsRes.error) throw new Error(clientsRes.error.message);
+    if (quotesRes.error) throw new Error(quotesRes.error.message);
+    if (projectsRes.error) throw new Error(projectsRes.error.message);
+
+    const profiles = (profilesRes.data ?? []).map(mapProfile);
+    const itemsByQuote = new Map<string, QuoteItem[]>();
+    for (const row of quoteItemsRes.data ?? []) {
+      const list = itemsByQuote.get(row.quote_id) ?? [];
+      list.push({
+        id: row.id,
+        description: row.description,
+        quantity: Number(row.quantity),
+        unitPrice: Number(row.unit_price),
+        subtotal: Number(row.subtotal),
+      });
+      itemsByQuote.set(row.quote_id, list);
+    }
+
+    const assignmentsByProject = new Map<string, string[]>();
+    for (const row of assignmentsRes.data ?? []) {
+      const list = assignmentsByProject.get(row.project_id) ?? [];
+      list.push(row.user_id);
+      assignmentsByProject.set(row.project_id, list);
+    }
+
+    const tasksByProject = new Map<string, ProjectTask[]>();
+    for (const row of tasksRes.data ?? []) {
+      const list = tasksByProject.get(row.project_id) ?? [];
+      list.push({
+        id: row.id,
+        title: row.title,
+        completed: Boolean(row.completed),
+        createdAt: row.created_at,
+      });
+      tasksByProject.set(row.project_id, list);
+    }
+
+    const notesByProject = new Map<string, ProjectNote[]>();
+    for (const row of notesRes.data ?? []) {
+      const list = notesByProject.get(row.project_id) ?? [];
+      list.push({
+        id: row.id,
+        authorId: row.author_id,
+        authorName: row.author_name,
+        content: row.content,
+        createdAt: row.created_at,
+      });
+      notesByProject.set(row.project_id, list);
+    }
+
+    const company: CompanySettings = companyRes.data
+      ? {
+          id: companyRes.data.id,
+          companyName: companyRes.data.company_name,
+          rut: companyRes.data.rut ?? '',
+          address: companyRes.data.address ?? '',
+          phone: companyRes.data.phone ?? '',
+          email: companyRes.data.email ?? '',
+          defaultTaxPercent: Number(companyRes.data.default_tax_percent ?? 19),
+          defaultQuoteNotes: companyRes.data.default_quote_notes ?? '',
+          updatedAt: companyRes.data.updated_at,
+        }
+      : {
+          id: 'default-company',
+          companyName: 'Mi Empresa SpA',
+          rut: '',
+          address: '',
+          phone: '',
+          email: '',
+          defaultTaxPercent: 19,
+          defaultQuoteNotes: '',
+          updatedAt: new Date().toISOString(),
+        };
+
+    const clients: Client[] = (clientsRes.data ?? []).map((row) => ({
+      id: row.id,
+      name: row.name,
+      company: row.company ?? '',
+      rut: row.rut ?? '',
+      email: row.email ?? '',
+      phone: row.phone ?? '',
+      address: row.address ?? '',
+      notes: row.notes ?? '',
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+
+    const quotes: Quote[] = (quotesRes.data ?? []).map((row) => ({
+      id: row.id,
+      quoteNumber: row.quote_number,
+      clientId: row.client_id,
+      title: row.title,
+      description: row.description ?? '',
+      status: row.status,
+      validUntil: row.valid_until,
+      currency: 'CLP',
+      items: itemsByQuote.get(row.id) ?? [],
+      subtotal: Number(row.subtotal),
+      discountPercent: Number(row.discount_percent),
+      discountAmount: Number(row.discount_amount),
+      netTotal: Number(row.net_total),
+      taxPercent: Number(row.tax_percent),
+      taxAmount: Number(row.tax_amount),
+      total: Number(row.total),
+      notes: row.notes ?? '',
+      createdBy: row.created_by,
+      approvedBy: row.approved_by,
+      convertedProjectId: row.converted_project_id,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+
+    const projects: Project[] = (projectsRes.data ?? []).map((row) => ({
+      id: row.id,
+      projectNumber: row.project_number,
+      clientId: row.client_id,
+      quoteId: row.quote_id,
+      title: row.title,
+      description: row.description ?? '',
+      address: row.address ?? '',
+      status: row.status,
+      priority: row.priority,
+      startDate: row.start_date,
+      dueDate: row.due_date,
+      budgetAmount: row.budget_amount !== null ? Number(row.budget_amount) : null,
+      progress: Number(row.progress ?? 0),
+      assignedUserIds: assignmentsByProject.get(row.id) ?? [],
+      tasks: tasksByProject.get(row.id) ?? [],
+      notes: notesByProject.get(row.id) ?? [],
+      createdBy: row.created_by,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+
+    return { company, profiles, clients, quotes, projects };
+  }
+
+  async saveClient(client: Client): Promise<Client> {
+    const { error } = await this.client.from('clients').upsert({
+      id: client.id,
+      name: client.name,
+      company: client.company,
+      rut: client.rut,
+      email: client.email,
+      phone: client.phone,
+      address: client.address,
+      notes: client.notes,
+      updated_at: client.updatedAt,
+    });
+    if (error) throw new Error(error.message);
+    return client;
+  }
+
+  async deleteClient(clientId: string): Promise<void> {
+    const { error } = await this.client.from('clients').delete().eq('id', clientId);
+    if (error) throw new Error(error.message);
+  }
+
+  async saveQuote(quote: Quote): Promise<Quote> {
+    const { error } = await this.client.from('quotes').upsert({
+      id: quote.id,
+      quote_number: quote.quoteNumber,
+      client_id: quote.clientId,
+      title: quote.title,
+      description: quote.description,
+      status: quote.status,
+      valid_until: quote.validUntil,
+      currency: quote.currency,
+      subtotal: quote.subtotal,
+      discount_percent: quote.discountPercent,
+      discount_amount: quote.discountAmount,
+      net_total: quote.netTotal,
+      tax_percent: quote.taxPercent,
+      tax_amount: quote.taxAmount,
+      total: quote.total,
+      notes: quote.notes,
+      created_by: quote.createdBy,
+      approved_by: quote.approvedBy,
+      converted_project_id: quote.convertedProjectId,
+      updated_at: quote.updatedAt,
+    });
+    if (error) throw new Error(error.message);
+
+    await this.client.from('quote_items').delete().eq('quote_id', quote.id);
+    if (quote.items.length > 0) {
+      const { error: itemsError } = await this.client.from('quote_items').insert(
+        quote.items.map((item, idx) => ({
+          id: item.id,
+          quote_id: quote.id,
+          description: item.description,
+          quantity: item.quantity,
+          unit_price: item.unitPrice,
+          subtotal: item.subtotal,
+          position: idx,
+        })),
+      );
+      if (itemsError) throw new Error(itemsError.message);
+    }
+
+    return quote;
+  }
+
+  async deleteQuote(quoteId: string): Promise<void> {
+    const { error } = await this.client.from('quotes').delete().eq('id', quoteId);
+    if (error) throw new Error(error.message);
+  }
+
+  async saveProject(project: Project): Promise<Project> {
+    const { error } = await this.client.from('projects').upsert({
+      id: project.id,
+      project_number: project.projectNumber,
+      client_id: project.clientId,
+      quote_id: project.quoteId,
+      title: project.title,
+      description: project.description,
+      address: project.address,
+      status: project.status,
+      priority: project.priority,
+      start_date: project.startDate,
+      due_date: project.dueDate,
+      budget_amount: project.budgetAmount,
+      progress: project.progress,
+      created_by: project.createdBy,
+      updated_at: project.updatedAt,
+    });
+    if (error) throw new Error(error.message);
+
+    // Sincronizar asignaciones, tareas y notas
+    await this.client.from('project_assignments').delete().eq('project_id', project.id);
+    if (project.assignedUserIds.length > 0) {
+      await this.client.from('project_assignments').insert(
+        project.assignedUserIds.map((userId) => ({
+          project_id: project.id,
+          user_id: userId,
+        })),
+      );
+    }
+
+    await this.client.from('project_tasks').delete().eq('project_id', project.id);
+    if (project.tasks.length > 0) {
+      await this.client.from('project_tasks').insert(
+        project.tasks.map((task) => ({
+          id: task.id,
+          project_id: project.id,
+          title: task.title,
+          completed: task.completed,
+          created_at: task.createdAt,
+        })),
+      );
+    }
+
+    if (project.notes.length > 0) {
+      await this.client.from('project_notes').upsert(
+        project.notes.map((note) => ({
+          id: note.id,
+          project_id: project.id,
+          author_id: note.authorId,
+          author_name: note.authorName,
+          content: note.content,
+          created_at: note.createdAt,
+        })),
+      );
+    }
+
+    return project;
+  }
+
+  async deleteProject(projectId: string): Promise<void> {
+    const { error } = await this.client.from('projects').delete().eq('id', projectId);
+    if (error) throw new Error(error.message);
+  }
+
+  async updateProfile(profile: Profile): Promise<Profile> {
+    const { error } = await this.client
+      .from('profiles')
+      .update({
+        role: profile.role,
+        active: profile.active,
+        full_name: profile.fullName,
+        job_title: profile.jobTitle,
+      })
+      .eq('id', profile.id);
+    if (error) throw new Error(error.message);
+    return profile;
+  }
+
+  async saveCompanySettings(settings: CompanySettings): Promise<CompanySettings> {
+    const { error } = await this.client.from('company_settings').upsert({
+      id: settings.id,
+      company_name: settings.companyName,
+      rut: settings.rut,
+      address: settings.address,
+      phone: settings.phone,
+      email: settings.email,
+      default_tax_percent: settings.defaultTaxPercent,
+      default_quote_notes: settings.defaultQuoteNotes,
+      updated_at: settings.updatedAt,
+    });
+    if (error) throw new Error(error.message);
+    return settings;
+  }
+
+  subscribe(listener: (event: RealtimeNotification) => void): () => void {
+    const tables = [
+      'clients',
+      'quotes',
+      'quote_items',
+      'projects',
+      'project_assignments',
+      'project_tasks',
+      'project_notes',
+      'profiles',
+      'company_settings',
+    ];
+
+    const channel = this.client.channel('workdesk-realtime-sync');
+    for (const table of tables) {
+      channel.on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table },
+        () => {
+          listener({
+            type: 'STATE_UPDATED',
+            summary: 'Actualización en tiempo real recibida',
+            timestamp: new Date().toISOString(),
+          });
+        },
+      );
+    }
+
+    channel.subscribe();
+
+    return () => {
+      void this.client.removeChannel(channel);
+    };
+  }
+}
+
+function mapProfile(row: Record<string, unknown>): Profile {
+  return {
+    id: String(row.id),
+    fullName: String(row.full_name ?? ''),
+    email: String(row.email ?? ''),
+    role: row.role === 'admin' ? 'admin' : 'employee',
+    jobTitle: String(row.job_title ?? ''),
+    active: Boolean(row.active ?? true),
+    createdAt: String(row.created_at ?? new Date().toISOString()),
+  };
+}

@@ -1,0 +1,353 @@
+-- =============================================================================
+-- WorkDesk — Esquema PostgreSQL + RLS + Realtime para Supabase
+-- Moneda por defecto: CLP (enteros) | IVA por defecto: 19%
+-- =============================================================================
+
+create extension if not exists "pgcrypto";
+
+-- -----------------------------------------------------------------------------
+-- 1. Tablas principales
+-- -----------------------------------------------------------------------------
+
+create table if not exists public.company_settings (
+  id uuid primary key default gen_random_uuid(),
+  company_name text not null default 'Mi Empresa SpA',
+  rut text not null default '',
+  address text not null default '',
+  phone text not null default '',
+  email text not null default '',
+  default_tax_percent integer not null default 19 check (default_tax_percent between 0 and 100),
+  default_quote_notes text not null default '',
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.profiles (
+  id uuid primary key references auth.users (id) on delete cascade,
+  full_name text not null default '',
+  email text not null unique,
+  role text not null default 'employee' check (role in ('admin', 'employee')),
+  job_title text not null default 'Técnico',
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.clients (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  company text not null default '',
+  rut text not null default '',
+  email text not null default '',
+  phone text not null default '',
+  address text not null default '',
+  notes text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.quotes (
+  id uuid primary key default gen_random_uuid(),
+  quote_number text not null unique,
+  client_id uuid not null references public.clients (id) on delete restrict,
+  title text not null,
+  description text not null default '',
+  status text not null default 'borrador'
+    check (status in ('borrador', 'en_revision', 'enviado', 'aprobado', 'rechazado')),
+  valid_until date,
+  currency text not null default 'CLP',
+  subtotal bigint not null default 0,
+  discount_percent numeric(5,2) not null default 0,
+  discount_amount bigint not null default 0,
+  net_total bigint not null default 0,
+  tax_percent numeric(5,2) not null default 19,
+  tax_amount bigint not null default 0,
+  total bigint not null default 0,
+  notes text not null default '',
+  created_by uuid not null references public.profiles (id),
+  approved_by uuid references public.profiles (id),
+  converted_project_id uuid,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.quote_items (
+  id uuid primary key default gen_random_uuid(),
+  quote_id uuid not null references public.quotes (id) on delete cascade,
+  description text not null,
+  quantity numeric(12,2) not null default 1,
+  unit_price bigint not null default 0,
+  subtotal bigint not null default 0,
+  position integer not null default 0
+);
+
+create table if not exists public.projects (
+  id uuid primary key default gen_random_uuid(),
+  project_number text not null unique,
+  client_id uuid not null references public.clients (id) on delete restrict,
+  quote_id uuid references public.quotes (id) on delete set null,
+  title text not null,
+  description text not null default '',
+  address text not null default '',
+  status text not null default 'pendiente'
+    check (status in ('pendiente', 'en_curso', 'en_revision', 'completado', 'pausado')),
+  priority text not null default 'media'
+    check (priority in ('baja', 'media', 'alta', 'urgente')),
+  start_date date,
+  due_date date,
+  budget_amount bigint,
+  progress integer not null default 0 check (progress between 0 and 100),
+  created_by uuid not null references public.profiles (id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.project_assignments (
+  project_id uuid not null references public.projects (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  assigned_at timestamptz not null default now(),
+  primary key (project_id, user_id)
+);
+
+create table if not exists public.project_tasks (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references public.projects (id) on delete cascade,
+  title text not null,
+  completed boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.project_notes (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references public.projects (id) on delete cascade,
+  author_id uuid not null references public.profiles (id),
+  author_name text not null,
+  content text not null,
+  created_at timestamptz not null default now()
+);
+
+-- Índices recomendados
+create index if not exists idx_quotes_client on public.quotes (client_id);
+create index if not exists idx_quotes_created_by on public.quotes (created_by);
+create index if not exists idx_projects_client on public.projects (client_id);
+create index if not exists idx_assignments_user on public.project_assignments (user_id);
+
+-- -----------------------------------------------------------------------------
+-- 2. Funciones auxiliares y Triggers
+-- -----------------------------------------------------------------------------
+
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid() and role = 'admin' and active = true
+  );
+$$;
+
+create or replace function public.is_assigned_to_project(target_project_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.project_assignments
+    where project_id = target_project_id and user_id = auth.uid()
+  );
+$$;
+
+create or replace function public.set_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_clients_updated_at on public.clients;
+create trigger trg_clients_updated_at before update on public.clients
+for each row execute function public.set_updated_at();
+
+drop trigger if exists trg_quotes_updated_at on public.quotes;
+create trigger trg_quotes_updated_at before update on public.quotes
+for each row execute function public.set_updated_at();
+
+drop trigger if exists trg_projects_updated_at on public.projects;
+create trigger trg_projects_updated_at before update on public.projects
+for each row execute function public.set_updated_at();
+
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.profiles (id, full_name, email, role, job_title)
+  values (
+    new.id,
+    coalesce(new.raw_user_meta_data ->> 'full_name', split_part(new.email, '@', 1)),
+    new.email,
+    coalesce(new.raw_user_meta_data ->> 'role', 'employee'),
+    coalesce(new.raw_user_meta_data ->> 'job_title', 'Técnico')
+  )
+  on conflict (id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+after insert on auth.users
+for each row execute function public.handle_new_user();
+
+-- -----------------------------------------------------------------------------
+-- 3. Row Level Security (RLS)
+-- -----------------------------------------------------------------------------
+
+alter table public.company_settings enable row level security;
+alter table public.profiles enable row level security;
+alter table public.clients enable row level security;
+alter table public.quotes enable row level security;
+alter table public.quote_items enable row level security;
+alter table public.projects enable row level security;
+alter table public.project_assignments enable row level security;
+alter table public.project_tasks enable row level security;
+alter table public.project_notes enable row level security;
+
+-- company_settings: todos leen (para PDF), solo admin edita
+create policy "company_read_all" on public.company_settings
+  for select to authenticated using (true);
+create policy "company_admin_write" on public.company_settings
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+-- profiles: usuarios activos pueden leer equipo; solo admin gestiona roles
+create policy "profiles_read_all" on public.profiles
+  for select to authenticated using (true);
+create policy "profiles_admin_update" on public.profiles
+  for update to authenticated using (public.is_admin()) with check (public.is_admin());
+
+-- clients: todos ven y crean; solo admin edita o elimina
+create policy "clients_read_all" on public.clients
+  for select to authenticated using (true);
+create policy "clients_insert_all" on public.clients
+  for insert to authenticated with check (true);
+create policy "clients_admin_update" on public.clients
+  for update to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "clients_admin_delete" on public.clients
+  for delete to authenticated using (public.is_admin());
+
+-- quotes: admin ve/gestiona todo; empleado solo sus propios presupuestos y edita borradores
+create policy "quotes_select" on public.quotes
+  for select to authenticated
+  using (public.is_admin() or created_by = auth.uid());
+
+create policy "quotes_insert" on public.quotes
+  for insert to authenticated
+  with check (
+    public.is_admin()
+    or (created_by = auth.uid() and status in ('borrador', 'en_revision'))
+  );
+
+create policy "quotes_update" on public.quotes
+  for update to authenticated
+  using (public.is_admin() or (created_by = auth.uid() and status = 'borrador'))
+  with check (
+    public.is_admin()
+    or (created_by = auth.uid() and status in ('borrador', 'en_revision'))
+  );
+
+create policy "quotes_delete_admin" on public.quotes
+  for delete to authenticated using (public.is_admin());
+
+-- quote_items: heredan acceso del presupuesto
+create policy "quote_items_select" on public.quote_items
+  for select to authenticated
+  using (
+    exists (
+      select 1 from public.quotes q
+      where q.id = quote_id and (public.is_admin() or q.created_by = auth.uid())
+    )
+  );
+
+create policy "quote_items_write" on public.quote_items
+  for all to authenticated
+  using (
+    exists (
+      select 1 from public.quotes q
+      where q.id = quote_id and (public.is_admin() or (q.created_by = auth.uid() and q.status = 'borrador'))
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.quotes q
+      where q.id = quote_id and (public.is_admin() or (q.created_by = auth.uid() and q.status = 'borrador'))
+    )
+  );
+
+-- projects: admin ve y edita todo; empleado solo proyectos donde está asignado
+create policy "projects_select" on public.projects
+  for select to authenticated
+  using (public.is_admin() or public.is_assigned_to_project(id));
+
+create policy "projects_insert_admin" on public.projects
+  for insert to authenticated with check (public.is_admin());
+
+create policy "projects_update" on public.projects
+  for update to authenticated
+  using (public.is_admin() or public.is_assigned_to_project(id))
+  with check (public.is_admin() or public.is_assigned_to_project(id));
+
+create policy "projects_delete_admin" on public.projects
+  for delete to authenticated using (public.is_admin());
+
+-- project_assignments: lectura para involucrados/admin; escritura solo admin
+create policy "assignments_select" on public.project_assignments
+  for select to authenticated
+  using (public.is_admin() or user_id = auth.uid() or public.is_assigned_to_project(project_id));
+
+create policy "assignments_admin_write" on public.project_assignments
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+-- project_tasks y project_notes: admin o empleados asignados al proyecto
+create policy "tasks_select" on public.project_tasks
+  for select to authenticated
+  using (public.is_admin() or public.is_assigned_to_project(project_id));
+
+create policy "tasks_write" on public.project_tasks
+  for all to authenticated
+  using (public.is_admin() or public.is_assigned_to_project(project_id))
+  with check (public.is_admin() or public.is_assigned_to_project(project_id));
+
+create policy "notes_select" on public.project_notes
+  for select to authenticated
+  using (public.is_admin() or public.is_assigned_to_project(project_id));
+
+create policy "notes_insert" on public.project_notes
+  for insert to authenticated
+  with check (public.is_admin() or public.is_assigned_to_project(project_id));
+
+-- -----------------------------------------------------------------------------
+-- 4. Publicación Realtime
+-- -----------------------------------------------------------------------------
+alter publication supabase_realtime add table
+  public.company_settings,
+  public.profiles,
+  public.clients,
+  public.quotes,
+  public.quote_items,
+  public.projects,
+  public.project_assignments,
+  public.project_tasks,
+  public.project_notes;
+
+-- Empresa inicial por defecto
+insert into public.company_settings (company_name, default_tax_percent)
+select 'Andes Ingeniería & Servicios SpA', 19
+where not exists (select 1 from public.company_settings);

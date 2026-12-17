@@ -1,0 +1,99 @@
+@layer components {
+  .mac-surface {
+    background-color: #ffffff;
+    border: 1px solid rgba(0, 0, 0, 0.075);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.02);
+    border-radius: 14px;
+  }
+
+  .mac-sidebar {
+    background-color: rgba(242, 242, 247, 0.85);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    border-right: 1px solid rgba(0, 0, 0, 0.08);
+  }
+
+  .mac-topbar {
+    background-color: rgba(255, 255, 255, 0.78);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border-bottom: 1px solid rgba(0, 0, 0, 0.07);
+  }
+
+  .mac-input {
+    width: 100%;
+    border-radius: 10px;
+    border: 1px solid rgba(0, 0, 0, 0.14);
+    background-color: #ffffff;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.875rem;
+    color: #1d1d1f;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .mac-input:focus {
+    outline: none;
+    border-color: #007aff;
+    box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.22);
+  }
+
+  .mac-input:disabled {
+    background-color: #f5f5f7;
+    color: #86868b;
+    cursor: not-allowed;
+  }
+
+  .mac-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    border-radius: 10px;
+    background-color: #007aff;
+    color: #ffffff;
+    font-size: 0.875rem;
+    font-weight: 500;
+    padding: 0.5rem 0.95rem;
+    box-shadow: 0 1px 2px rgba(0, 122, 255, 0.25);
+    transition: background-color 0.15s ease, transform 0.1s ease;
+  }
+
+  .mac-btn-primary:hover:not(:disabled) {
+    background-color: #0062cc;
+  }
+
+  .mac-btn-primary:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+
+  .mac-btn-primary:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .mac-btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    border-radius: 10px;
+    background-color: #ffffff;
+    color: #1d1d1f;
+    border: 1px solid rgba(0, 0, 0, 0.12);
+    font-size: 0.875rem;
+    font-weight: 500;
+    padding: 0.5rem 0.9rem;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .mac-btn-secondary:hover:not(:disabled) {
+    background-color: #f5f5f7;
+    border-color: rgba(0, 0, 0, 0.18);
+  }
+
+  .mac-btn-secondary:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
