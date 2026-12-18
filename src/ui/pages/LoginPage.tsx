@@ -5,7 +5,7 @@ import { useApp } from '@/state/AppContext';
 type AuthMode = 'login' | 'register';
 
 export const LoginPage: React.FC = () => {
-  const { signIn, signUp } = useApp();
+  const { signIn, signUp, environment } = useApp();
   const [authMode, setAuthMode] = useState<AuthMode>('login');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -40,9 +40,18 @@ export const LoginPage: React.FC = () => {
           <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#007AFF] text-white shadow-sm">
             <Briefcase className="h-6 w-6" />
           </div>
-          <h1 className="text-lg font-semibold text-[#1D1D1F]">WorkDesk</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-lg font-semibold text-[#1D1D1F]">WorkDesk</h1>
+            {environment === 'demo' && (
+              <span className="rounded-full border border-[#FF9500]/30 bg-[#FF9500]/15 px-2 py-0.5 text-[10px] font-semibold text-[#B25E00]">
+                PRUEBA (DEMO)
+              </span>
+            )}
+          </div>
           <p className="mt-1 text-xs text-[#6E6E73]">
-            Ingresa con tu cuenta de empresa para sincronizar en tiempo real
+            {environment === 'demo'
+              ? 'Entorno de prueba conectado en tiempo real (separado de Producción)'
+              : 'Ingresa con tu cuenta de empresa para sincronizar en tiempo real'}
           </p>
         </div>
 

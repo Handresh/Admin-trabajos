@@ -119,7 +119,9 @@ export const Sidebar: React.FC = () => {
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold text-[#1D1D1F]">
               {environment === 'demo'
-                ? 'Entorno de Prueba'
+                ? mode === 'supabase'
+                  ? 'Prueba • Supabase'
+                  : 'Entorno de Prueba'
                 : mode === 'supabase'
                   ? 'Producción • Supabase'
                   : 'Producción'}
@@ -132,7 +134,9 @@ export const Sidebar: React.FC = () => {
           </div>
           <p className="mt-1 text-[11px] leading-relaxed text-[#6E6E73]">
             {environment === 'demo'
-              ? 'Datos de demostración aislados para probar en vivo.'
+              ? mode === 'supabase'
+                ? 'Base de datos de prueba y Realtime conectados.'
+                : 'Datos de demostración aislados para probar en vivo.'
               : mode === 'supabase'
                 ? 'Base de datos y Realtime conectados.'
                 : 'Espacio limpio en local, listo para conectar Supabase.'}
