@@ -42,6 +42,7 @@ import type { Apu, Profile, Project, Quote } from '../types';
 import { canTransitionQuoteStatus, getAllowedQuoteTransitions } from '../workflows';
 import { createCleanProductionSnapshot } from '../../infrastructure/local/cleanData';
 import {
+  formatChileanRut,
   getClientDisplayName,
   migrateLegacyClient,
   normalizeClientFields,
@@ -377,6 +378,18 @@ describe('Clientes: Persona Natural vs Empresa', () => {
     expect(migrated.clientType).toBe('empresa');
     expect(migrated.contactName).toBe('Pedro');
     expect(getClientDisplayName(migrated)).toBe('Antigua Ltda.');
+  });
+
+  it('formatea automáticamente el RUT chileno con puntos y guión', () => {
+    expect(formatChileanRut('')).toBe('');
+    expect(formatChileanRut('k')).toBe('');
+    expect(formatChileanRut('1')).toBe('1');
+    expect(formatChileanRut('12')).toBe('1-2');
+    expect(formatChileanRut('12345678')).toBe('1.234.567-8');
+    expect(formatChileanRut('123456789')).toBe('12.345.678-9');
+    expect(formatChileanRut('76123456k')).toBe('76.123.456-K');
+    expect(formatChileanRut('76.123.456-k')).toBe('76.123.456-K');
+    expect(formatChileanRut('123456789012')).toBe('12.345.678-9');
   });
 });
 

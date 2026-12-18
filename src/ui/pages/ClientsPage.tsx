@@ -11,7 +11,7 @@ import {
   User,
   Users,
 } from 'lucide-react';
-import { getClientDisplayName, getClientSubtitle } from '@/domain/clientHelpers';
+import { formatChileanRut, getClientDisplayName, getClientSubtitle } from '@/domain/clientHelpers';
 import { formatCLP } from '@/domain/currency';
 import { canCreateClient, canDeleteClient, canEditClient } from '@/domain/permissions';
 import type { Client, ClientInput, ClientType } from '@/domain/types';
@@ -513,7 +513,8 @@ export const ClientsPage: React.FC = () => {
                     <input
                       className="mac-input"
                       value={form.rut}
-                      onChange={(e) => setForm({ ...form, rut: e.target.value })}
+                      onChange={(e) => setForm({ ...form, rut: formatChileanRut(e.target.value) })}
+                      maxLength={12}
                       placeholder="12.345.678-9"
                     />
                   </div>
@@ -589,7 +590,8 @@ export const ClientsPage: React.FC = () => {
                       <input
                         className="mac-input"
                         value={form.rut}
-                        onChange={(e) => setForm({ ...form, rut: e.target.value })}
+                        onChange={(e) => setForm({ ...form, rut: formatChileanRut(e.target.value) })}
+                        maxLength={12}
                         placeholder="76.123.456-7"
                       />
                     </div>
@@ -664,7 +666,10 @@ export const ClientsPage: React.FC = () => {
                       <input
                         className="mac-input"
                         value={form.contactRut}
-                        onChange={(e) => setForm({ ...form, contactRut: e.target.value })}
+                        onChange={(e) =>
+                          setForm({ ...form, contactRut: formatChileanRut(e.target.value) })
+                        }
+                        maxLength={12}
                         placeholder="15.432.198-7"
                       />
                     </div>

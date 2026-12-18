@@ -1,5 +1,22 @@
 import type { Client, ClientInput, ClientType } from './types';
 
+export function formatChileanRut(raw: string): string {
+  const cleaned = raw
+    .replace(/[^0-9kK]/g, '')
+    .toUpperCase()
+    .slice(0, 9);
+
+  if (cleaned.length === 0) return '';
+  if (cleaned.length === 1) return cleaned === 'K' ? '' : cleaned;
+
+  const dv = cleaned.slice(-1);
+  const body = cleaned.slice(0, -1).replace(/K/g, '');
+  if (!body) return dv === 'K' ? '' : dv;
+
+  const formattedBody = body.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${formattedBody}-${dv}`;
+}
+
 export function getClientDisplayName(client?: Client | null): string {
   if (!client) return 'Cliente';
   if (client.clientType === 'empresa') {
@@ -44,7 +61,7 @@ export function normalizeClientFields(input: ClientInput): ClientInput {
       clientType: 'persona_natural',
       name: input.name.trim(),
       company: '',
-      rut: input.rut.trim(),
+      rut: formatChileanRut(input.rut),
       email: input.email.trim(),
       phone: input.phone.trim(),
       address: input.address.trim(),
@@ -64,13 +81,13 @@ export function normalizeClientFields(input: ClientInput): ClientInput {
     clientType: 'empresa',
     name: contactName || company,
     company,
-    rut: input.rut.trim(),
+    rut: formatChileanRut(input.rut),
     email: input.email.trim(),
     phone: input.phone.trim(),
     address: input.address.trim(),
     branchAddress: input.branchAddress.trim(),
     contactName,
-    contactRut: input.contactRut.trim(),
+    contactRut: formatChileanRut(input.contactRut),
     contactEmail: input.contactEmail.trim(),
     contactPhone: input.contactPhone.trim(),
     notes: '',
