@@ -650,6 +650,9 @@ alter publication supabase_realtime add table
   public.apu_resources,
   public.materials;
 
+alter table public.project_expenses replica identity full;
+alter table public.project_advances replica identity full;
+
 -- Empresa inicial por defecto (limpia para producción)
 insert into public.company_settings (company_name, default_tax_percent)
 select 'Mi Empresa', 19

@@ -1,3 +1,4 @@
+import type { RealtimeChannel } from '@supabase/supabase-js';
 import type { DataRepository } from '@/application/ports/DataRepository';
 import type {
   AppEnvironment,
@@ -726,25 +727,57 @@ export class SupabaseDataRepository implements DataRepository {
       'materials',
     ];
 
-    const channel = this.client.channel('workdesk-realtime-sync');
-    for (const table of tables) {
-      channel.on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table },
-        () => {
-          listener({
-            type: 'STATE_UPDATED',
-            summary: 'Actualización en tiempo real recibida',
-            timestamp: new Date().toISOString(),
-          });
-        },
-      );
-    }
+    let disposed = false;
+    let channel: RealtimeChannel | null = null;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
-    channel.subscribe();
+    const triggerUpdate = () => {
+      if (disposed) return;
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        if (disposed) return;
+        listener({
+          type: 'STATE_UPDATED',
+          summary: 'Actualización en tiempo real recibida',
+          timestamp: new Date().toISOString(),
+        });
+      }, 250);
+    };
+
+    const connect = async () => {
+      const {
+        data: { session },
+      } = await this.client.auth.getSession();
+      if (disposed || !session?.access_token) return;
+
+      await this.client.realtime.setAuth(session.access_token);
+      if (disposed) return;
+
+      channel = this.client.channel(`workdesk-realtime-sync-${Date.now()}`);
+      for (const table of tables) {
+        channel.on('postgres_changes', { event: '*', schema: 'public', table }, triggerUpdate);
+      }
+      channel.subscribe();
+    };
+
+    void connect();
+
+    const {
+      data: { subscription: authSubscription },
+    } = this.client.auth.onAuthStateChange((_event, session) => {
+      if (disposed) return;
+      if (session?.access_token) {
+        void this.client.realtime.setAuth(session.access_token);
+      }
+    });
 
     return () => {
-      void this.client.removeChannel(channel);
+      disposed = true;
+      if (debounceTimer) clearTimeout(debounceTimer);
+      authSubscription.unsubscribe();
+      if (channel) {
+        void this.client.removeChannel(channel);
+      }
     };
   }
 }
