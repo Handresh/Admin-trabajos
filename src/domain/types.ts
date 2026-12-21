@@ -87,6 +87,58 @@ export type ApuResourceCategory = 'materiales' | 'mano_obra' | 'equipos' | 'otro
 
 export type LaborCategory = 'mano_obra' | 'servicios';
 
+export type StockCategory = 'materiales' | 'epp' | 'herramientas';
+
+export type StockMovementType = 'retiro' | 'devolucion' | 'ingreso';
+
+export interface StockItem {
+  id: string;
+  code: string;
+  name: string;
+  category: StockCategory;
+  unit: string;
+  quantity: number;
+  minStock: number;
+  location: string;
+  notes: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StockItemInput {
+  name: string;
+  category: StockCategory;
+  unit: string;
+  quantity: number;
+  minStock: number;
+  location: string;
+  notes: string;
+}
+
+export interface StockMovement {
+  id: string;
+  stockItemId: string;
+  movementType: StockMovementType;
+  quantity: number;
+  projectId: string | null;
+  withdrawnByUserId: string;
+  movementDate: string;
+  notes: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface StockMovementInput {
+  stockItemId: string;
+  movementType: StockMovementType;
+  quantity: number;
+  projectId: string | null;
+  withdrawnByUserId: string;
+  movementDate: string;
+  notes: string;
+}
+
 export interface LaborItem {
   id: string;
   code: string;
@@ -329,6 +381,8 @@ export interface WorkspaceSnapshot {
   apus: Apu[];
   materials: Material[];
   laborItems: LaborItem[];
+  stockItems: StockItem[];
+  stockMovements: StockMovement[];
 }
 
 export interface RealtimeNotification {

@@ -12,6 +12,8 @@ import type {
   Project,
   Quote,
   RealtimeNotification,
+  StockItem,
+  StockMovement,
   WorkspaceSnapshot,
 } from '@/domain/types';
 import { createCleanProductionSnapshot } from './cleanData';
@@ -118,6 +120,24 @@ export class LocalDataRepository implements DataRepository {
             }))
           : this.environment === 'demo'
             ? createSeedSnapshot().laborItems
+            : [],
+        stockItems: Array.isArray(parsed.stockItems)
+          ? parsed.stockItems.map((item) => ({
+              ...item,
+              category:
+                item.category === 'epp' || item.category === 'herramientas'
+                  ? item.category
+                  : 'materiales',
+              quantity: Number.isFinite(item.quantity) ? Math.max(0, item.quantity) : 0,
+              minStock: Number.isFinite(item.minStock) ? Math.max(0, item.minStock) : 0,
+            }))
+          : this.environment === 'demo'
+            ? createSeedSnapshot().stockItems
+            : [],
+        stockMovements: Array.isArray(parsed.stockMovements)
+          ? parsed.stockMovements
+          : this.environment === 'demo'
+            ? createSeedSnapshot().stockMovements
             : [],
       };
     } catch {
@@ -303,6 +323,53 @@ export class LocalDataRepository implements DataRepository {
     const snapshot = this.readSnapshot();
     const laborItems = (snapshot.laborItems ?? []).filter((entry) => entry.id !== laborItemId);
     this.writeSnapshot({ ...snapshot, laborItems }, summary);
+  }
+
+  async saveStockItem(item: StockItem, summary = 'Stock guardado'): Promise<StockItem> {
+    const snapshot = this.readSnapshot();
+    const currentItems = snapshot.stockItems ?? [];
+    const idx = currentItems.findIndex((entry) => entry.id === item.id);
+    const stockItems =
+      idx >= 0
+        ? currentItems.map((entry) => (entry.id === item.id ? item : entry))
+        : [item, ...currentItems];
+    this.writeSnapshot({ ...snapshot, stockItems }, summary);
+    return item;
+  }
+
+  async deleteStockItem(stockItemId: string, summary = 'Ítem eliminado del stock'): Promise<void> {
+    const snapshot = this.readSnapshot();
+    const stockItems = (snapshot.stockItems ?? []).filter((entry) => entry.id !== stockItemId);
+    this.writeSnapshot({ ...snapshot, stockItems }, summary);
+  }
+
+  async recordStockMovement(
+    movement: StockMovement,
+    updatedItem: StockItem,
+    summary = 'Movimiento de stock registrado',
+  ): Promise<StockMovement> {
+    const snapshot = this.readSnapshot();
+    const stockItems = (snapshot.stockItems ?? []).map((entry) =>
+      entry.id === updatedItem.id ? updatedItem : entry,
+    );
+    const stockMovements = [movement, ...(snapshot.stockMovements ?? [])];
+    this.writeSnapshot({ ...snapshot, stockItems, stockMovements }, summary);
+    return movement;
+  }
+
+  async deleteStockMovement(
+    movementId: string,
+    revertedItem: StockItem,
+    summary = 'Movimiento anulado',
+  ): Promise<void> {
+    const snapshot = this.readSnapshot();
+    const stockItems = (snapshot.stockItems ?? []).map((entry) =>
+      entry.id === revertedItem.id ? revertedItem : entry,
+    );
+    const stockMovements = (snapshot.stockMovements ?? []).filter(
+      (entry) => entry.id !== movementId,
+    );
+    this.writeSnapshot({ ...snapshot, stockItems, stockMovements }, summary);
   }
 
   async createProfile(profile: Profile, summary = 'Nuevo usuario agregado'): Promise<Profile> {

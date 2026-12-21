@@ -10,6 +10,8 @@ import type {
   Project,
   Quote,
   RealtimeNotification,
+  StockItem,
+  StockMovement,
   WorkspaceSnapshot,
 } from '@/domain/types';
 
@@ -45,6 +47,19 @@ export interface DataRepository {
 
   saveLaborItem(item: LaborItem, summary?: string): Promise<LaborItem>;
   deleteLaborItem(laborItemId: string, summary?: string): Promise<void>;
+
+  saveStockItem(item: StockItem, summary?: string): Promise<StockItem>;
+  deleteStockItem(stockItemId: string, summary?: string): Promise<void>;
+  recordStockMovement(
+    movement: StockMovement,
+    updatedItem: StockItem,
+    summary?: string,
+  ): Promise<StockMovement>;
+  deleteStockMovement(
+    movementId: string,
+    revertedItem: StockItem,
+    summary?: string,
+  ): Promise<void>;
 
   createProfile?(profile: Profile, summary?: string): Promise<Profile>;
   updateProfile(profile: Profile, summary?: string): Promise<Profile>;

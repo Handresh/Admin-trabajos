@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Boxes,
   Briefcase,
   FileText,
   FolderKanban,
@@ -7,6 +8,7 @@ import {
   Settings2,
   Users,
 } from 'lucide-react';
+import { getStockStatus } from '@/domain/logisticsHelpers';
 import { canManageTeam } from '@/domain/permissions';
 import { useApp, type NavTab } from '@/state/AppContext';
 
@@ -17,6 +19,9 @@ export const Sidebar: React.FC = () => {
   const reviewCount = workspace.quotes.filter((q) => q.status === 'en_revision').length;
   const activeProjectsCount = workspace.projects.filter(
     (p) => p.status !== 'completado',
+  ).length;
+  const lowStockCount = workspace.stockItems.filter(
+    (item) => getStockStatus(item) !== 'disponible',
   ).length;
 
   const navItems: {
@@ -47,6 +52,12 @@ export const Sidebar: React.FC = () => {
       label: 'Proyectos',
       icon: <FolderKanban className="h-4 w-4" />,
       badge: activeProjectsCount > 0 ? activeProjectsCount : undefined,
+    },
+    {
+      id: 'logistics',
+      label: 'Logística',
+      icon: <Boxes className="h-4 w-4" />,
+      badge: lowStockCount > 0 ? lowStockCount : undefined,
     },
     {
       id: 'team',

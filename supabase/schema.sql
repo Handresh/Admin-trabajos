@@ -237,6 +237,36 @@ create table if not exists public.project_advances (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.stock_items (
+  id uuid primary key default gen_random_uuid(),
+  code text not null unique,
+  name text not null,
+  category text not null default 'materiales'
+    check (category in ('materiales', 'epp', 'herramientas')),
+  unit text not null default 'Unid',
+  quantity numeric(12,3) not null default 0 check (quantity >= 0),
+  min_stock numeric(12,3) not null default 0 check (min_stock >= 0),
+  location text not null default '',
+  notes text not null default '',
+  created_by uuid not null references public.profiles (id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.stock_movements (
+  id uuid primary key default gen_random_uuid(),
+  stock_item_id uuid not null references public.stock_items (id) on delete restrict,
+  movement_type text not null default 'retiro'
+    check (movement_type in ('retiro', 'devolucion', 'ingreso')),
+  quantity numeric(12,3) not null check (quantity > 0),
+  project_id uuid references public.projects (id) on delete set null,
+  withdrawn_by_user_id uuid not null references public.profiles (id),
+  movement_date date not null default current_date,
+  notes text not null default '',
+  created_by uuid not null references public.profiles (id),
+  created_at timestamptz not null default now()
+);
+
 -- Índices recomendados
 create index if not exists idx_quotes_client on public.quotes (client_id);
 create index if not exists idx_quotes_created_by on public.quotes (created_by);
@@ -261,6 +291,13 @@ create index if not exists idx_project_expenses_project on public.project_expens
 create index if not exists idx_project_expenses_created_by on public.project_expenses (created_by);
 create index if not exists idx_project_advances_project on public.project_advances (project_id);
 create index if not exists idx_project_advances_created_by on public.project_advances (created_by);
+create index if not exists idx_stock_items_category on public.stock_items (category);
+create index if not exists idx_stock_items_created_by on public.stock_items (created_by);
+create index if not exists idx_stock_movements_item on public.stock_movements (stock_item_id);
+create index if not exists idx_stock_movements_project on public.stock_movements (project_id);
+create index if not exists idx_stock_movements_withdrawn_by on public.stock_movements (withdrawn_by_user_id);
+create index if not exists idx_stock_movements_created_by on public.stock_movements (created_by);
+create index if not exists idx_stock_movements_date on public.stock_movements (movement_date desc, created_at desc);
 
 -- -----------------------------------------------------------------------------
 -- 2. Funciones auxiliares y Triggers
@@ -333,6 +370,10 @@ drop trigger if exists trg_labor_items_updated_at on public.labor_items;
 create trigger trg_labor_items_updated_at before update on public.labor_items
 for each row execute function public.set_updated_at();
 
+drop trigger if exists trg_stock_items_updated_at on public.stock_items;
+create trigger trg_stock_items_updated_at before update on public.stock_items
+for each row execute function public.set_updated_at();
+
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
@@ -390,6 +431,8 @@ alter table public.apus enable row level security;
 alter table public.apu_resources enable row level security;
 alter table public.materials enable row level security;
 alter table public.labor_items enable row level security;
+alter table public.stock_items enable row level security;
+alter table public.stock_movements enable row level security;
 
 -- company_settings: todos leen (para PDF), solo admin edita
 create policy "company_read_all" on public.company_settings
@@ -664,6 +707,189 @@ create policy "labor_items_admin_update" on public.labor_items
 create policy "labor_items_admin_delete" on public.labor_items
   for delete to authenticated using (public.is_admin());
 
+-- stock_items: todos leen; solo admin crea, edita y elimina
+create policy "stock_items_read_all" on public.stock_items
+  for select to authenticated using (true);
+create policy "stock_items_admin_insert" on public.stock_items
+  for insert to authenticated with check (public.is_admin());
+create policy "stock_items_admin_update" on public.stock_items
+  for update to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "stock_items_admin_delete" on public.stock_items
+  for delete to authenticated using (public.is_admin());
+
+-- stock_movements: admin ve todo; empleado ve los suyos o los de proyectos asignados
+create policy "stock_movements_select" on public.stock_movements
+  for select to authenticated
+  using (
+    public.is_admin()
+    or withdrawn_by_user_id = (select auth.uid())
+    or created_by = (select auth.uid())
+    or (project_id is not null and public.is_assigned_to_project(project_id))
+  );
+create policy "stock_movements_admin_insert" on public.stock_movements
+  for insert to authenticated with check (public.is_admin());
+create policy "stock_movements_admin_update" on public.stock_movements
+  for update to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "stock_movements_admin_delete" on public.stock_movements
+  for delete to authenticated using (public.is_admin());
+
+grant select, insert, update, delete on public.stock_items, public.stock_movements to authenticated;
+
+create or replace function public.record_stock_movement(
+  p_id uuid,
+  p_stock_item_id uuid,
+  p_movement_type text,
+  p_quantity numeric,
+  p_project_id uuid,
+  p_withdrawn_by_user_id uuid,
+  p_movement_date date,
+  p_notes text default ''
+)
+returns public.stock_movements
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_item public.stock_items%rowtype;
+  v_new_qty numeric(12,3);
+  v_movement public.stock_movements%rowtype;
+begin
+  if v_uid is null then
+    raise exception 'Debes iniciar sesión para registrar movimientos.';
+  end if;
+
+  if p_movement_type not in ('retiro', 'devolucion', 'ingreso') then
+    raise exception 'Tipo de movimiento no válido.';
+  end if;
+
+  if p_quantity is null or p_quantity <= 0 then
+    raise exception 'La cantidad debe ser mayor a 0.';
+  end if;
+
+  if p_movement_type = 'ingreso' and not public.is_admin() then
+    raise exception 'Solo el Administrador puede registrar ingresos directos a bodega.';
+  end if;
+
+  if p_movement_type in ('retiro', 'devolucion') then
+    if p_project_id is null then
+      raise exception 'Debes seleccionar el proyecto asociado.';
+    end if;
+    if not public.is_admin() then
+      if not public.is_assigned_to_project(p_project_id) then
+        raise exception 'No tienes permisos para registrar movimientos en este proyecto.';
+      end if;
+      if p_withdrawn_by_user_id is distinct from v_uid then
+        raise exception 'Solo puedes registrar movimientos a tu propio nombre.';
+      end if;
+    end if;
+  end if;
+
+  select * into v_item
+  from public.stock_items
+  where id = p_stock_item_id
+  for update;
+
+  if not found then
+    raise exception 'Insumo no encontrado en el stock.';
+  end if;
+
+  if p_movement_type = 'retiro' then
+    if v_item.quantity < p_quantity then
+      raise exception 'Stock insuficiente para realizar el retiro.';
+    end if;
+    v_new_qty := round((v_item.quantity - p_quantity)::numeric, 3);
+  else
+    v_new_qty := round((v_item.quantity + p_quantity)::numeric, 3);
+  end if;
+
+  update public.stock_items
+  set quantity = greatest(0, v_new_qty),
+      updated_at = now()
+  where id = p_stock_item_id;
+
+  insert into public.stock_movements (
+    id,
+    stock_item_id,
+    movement_type,
+    quantity,
+    project_id,
+    withdrawn_by_user_id,
+    movement_date,
+    notes,
+    created_by
+  )
+  values (
+    coalesce(p_id, gen_random_uuid()),
+    p_stock_item_id,
+    p_movement_type,
+    round(p_quantity::numeric, 3),
+    case when p_movement_type = 'ingreso' then null else p_project_id end,
+    coalesce(p_withdrawn_by_user_id, v_uid),
+    coalesce(p_movement_date, current_date),
+    coalesce(trim(p_notes), ''),
+    v_uid
+  )
+  returning * into v_movement;
+
+  return v_movement;
+end;
+$$;
+
+create or replace function public.delete_stock_movement(p_movement_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_mov public.stock_movements%rowtype;
+  v_item public.stock_items%rowtype;
+  v_reverted_qty numeric(12,3);
+begin
+  if not public.is_admin() then
+    raise exception 'Solo el Administrador puede anular movimientos de stock.';
+  end if;
+
+  select * into v_mov
+  from public.stock_movements
+  where id = p_movement_id
+  for update;
+
+  if not found then
+    raise exception 'Movimiento no encontrado.';
+  end if;
+
+  select * into v_item
+  from public.stock_items
+  where id = v_mov.stock_item_id
+  for update;
+
+  if found then
+    if v_mov.movement_type = 'retiro' then
+      v_reverted_qty := round((v_item.quantity + v_mov.quantity)::numeric, 3);
+    else
+      v_reverted_qty := greatest(0, round((v_item.quantity - v_mov.quantity)::numeric, 3));
+    end if;
+
+    update public.stock_items
+    set quantity = v_reverted_qty,
+        updated_at = now()
+    where id = v_mov.stock_item_id;
+  end if;
+
+  delete from public.stock_movements
+  where id = p_movement_id;
+end;
+$$;
+
+revoke all on function public.record_stock_movement(uuid, uuid, text, numeric, uuid, uuid, date, text) from public, anon;
+grant execute on function public.record_stock_movement(uuid, uuid, text, numeric, uuid, uuid, date, text) to authenticated;
+
+revoke all on function public.delete_stock_movement(uuid) from public, anon;
+grant execute on function public.delete_stock_movement(uuid) to authenticated;
+
 -- -----------------------------------------------------------------------------
 -- 4. Publicación Realtime
 -- -----------------------------------------------------------------------------
@@ -682,10 +908,14 @@ alter publication supabase_realtime add table
   public.apus,
   public.apu_resources,
   public.materials,
-  public.labor_items;
+  public.labor_items,
+  public.stock_items,
+  public.stock_movements;
 
 alter table public.project_expenses replica identity full;
 alter table public.project_advances replica identity full;
+alter table public.stock_items replica identity full;
+alter table public.stock_movements replica identity full;
 
 -- Empresa inicial por defecto (limpia para producción)
 insert into public.company_settings (company_name, default_tax_percent)

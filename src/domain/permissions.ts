@@ -1,4 +1,4 @@
-import type { Profile, Project, Quote } from './types';
+import type { Profile, Project, Quote, StockMovement } from './types';
 
 export function isAdmin(user: Profile): boolean {
   return user.role === 'admin' && user.active;
@@ -127,4 +127,37 @@ export function canViewLaborItems(_user: Profile): boolean {
 
 export function canManageLaborItems(user: Profile): boolean {
   return isAdmin(user);
+}
+
+export function canViewLogistics(_user: Profile): boolean {
+  return true;
+}
+
+export function canManageStock(user: Profile): boolean {
+  return isAdmin(user);
+}
+
+export function canRecordStockMovement(_user: Profile): boolean {
+  return true;
+}
+
+export function canRecordStockEntry(user: Profile): boolean {
+  return isAdmin(user);
+}
+
+export function canDeleteStockMovement(user: Profile): boolean {
+  return isAdmin(user);
+}
+
+export function canViewStockMovement(
+  user: Profile,
+  movement: StockMovement,
+  visibleProjectIds: Set<string>,
+): boolean {
+  if (isAdmin(user)) return true;
+  return (
+    movement.withdrawnByUserId === user.id ||
+    movement.createdBy === user.id ||
+    (movement.projectId !== null && visibleProjectIds.has(movement.projectId))
+  );
 }

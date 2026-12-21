@@ -20,6 +20,10 @@ import type {
   Quote,
   QuoteItem,
   RealtimeNotification,
+  StockCategory,
+  StockItem,
+  StockMovement,
+  StockMovementType,
   WorkspaceSnapshot,
 } from '@/domain/types';
 import { getSupabaseClient } from './client';
@@ -130,6 +134,8 @@ export class SupabaseDataRepository implements DataRepository {
       apuResourcesRes,
       materialsRes,
       laborItemsRes,
+      stockItemsRes,
+      stockMovementsRes,
     ] = await Promise.all([
       this.client.from('company_settings').select('*').limit(1).maybeSingle(),
       this.client.from('profiles').select('*').order('full_name'),
@@ -146,6 +152,12 @@ export class SupabaseDataRepository implements DataRepository {
       this.client.from('apu_resources').select('*').order('position'),
       this.client.from('materials').select('*').order('name'),
       this.client.from('labor_items').select('*').order('code'),
+      this.client.from('stock_items').select('*').order('category').order('name'),
+      this.client
+        .from('stock_movements')
+        .select('*')
+        .order('movement_date', { ascending: false })
+        .order('created_at', { ascending: false }),
     ]);
 
     if (companyRes.error) throw new Error(companyRes.error.message);
@@ -156,6 +168,8 @@ export class SupabaseDataRepository implements DataRepository {
     if (apusRes.error) throw new Error(apusRes.error.message);
     if (materialsRes.error) throw new Error(materialsRes.error.message);
     if (laborItemsRes.error) throw new Error(laborItemsRes.error.message);
+    if (stockItemsRes.error) throw new Error(stockItemsRes.error.message);
+    if (stockMovementsRes.error) throw new Error(stockMovementsRes.error.message);
 
     const profiles = (profilesRes.data ?? []).map(mapProfile);
     const itemsByQuote = new Map<string, QuoteItem[]>();
@@ -415,7 +429,50 @@ export class SupabaseDataRepository implements DataRepository {
       updatedAt: row.updated_at,
     }));
 
-    return { company, profiles, clients, quotes, projects, apus, materials, laborItems };
+    const stockItems: StockItem[] = (stockItemsRes.data ?? []).map((row) => ({
+      id: row.id,
+      code: row.code,
+      name: row.name,
+      category: (row.category === 'epp' || row.category === 'herramientas'
+        ? row.category
+        : 'materiales') as StockCategory,
+      unit: row.unit ?? 'Unid',
+      quantity: Number(row.quantity ?? 0),
+      minStock: Number(row.min_stock ?? 0),
+      location: row.location ?? '',
+      notes: row.notes ?? '',
+      createdBy: row.created_by,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+
+    const stockMovements: StockMovement[] = (stockMovementsRes.data ?? []).map((row) => ({
+      id: row.id,
+      stockItemId: row.stock_item_id,
+      movementType: (row.movement_type === 'devolucion' || row.movement_type === 'ingreso'
+        ? row.movement_type
+        : 'retiro') as StockMovementType,
+      quantity: Number(row.quantity ?? 0),
+      projectId: row.project_id ?? null,
+      withdrawnByUserId: row.withdrawn_by_user_id,
+      movementDate: row.movement_date ?? '',
+      notes: row.notes ?? '',
+      createdBy: row.created_by,
+      createdAt: row.created_at,
+    }));
+
+    return {
+      company,
+      profiles,
+      clients,
+      quotes,
+      projects,
+      apus,
+      materials,
+      laborItems,
+      stockItems,
+      stockMovements,
+    };
   }
 
   async saveClient(client: Client): Promise<Client> {
@@ -721,6 +778,63 @@ export class SupabaseDataRepository implements DataRepository {
     if (error) throw new Error(error.message);
   }
 
+  async saveStockItem(item: StockItem): Promise<StockItem> {
+    const { error } = await this.client.from('stock_items').upsert({
+      id: item.id,
+      code: item.code,
+      name: item.name,
+      category: item.category,
+      unit: item.unit,
+      quantity: item.quantity,
+      min_stock: item.minStock,
+      location: item.location,
+      notes: item.notes,
+      created_by: item.createdBy,
+      updated_at: item.updatedAt,
+    });
+    if (error) throw new Error(error.message);
+    return item;
+  }
+
+  async deleteStockItem(stockItemId: string): Promise<void> {
+    const { error } = await this.client.from('stock_items').delete().eq('id', stockItemId);
+    if (error) throw new Error(error.message);
+  }
+
+  async recordStockMovement(movement: StockMovement): Promise<StockMovement> {
+    const { data, error } = await this.client.rpc('record_stock_movement', {
+      p_id: movement.id,
+      p_stock_item_id: movement.stockItemId,
+      p_movement_type: movement.movementType,
+      p_quantity: movement.quantity,
+      p_project_id: movement.projectId,
+      p_withdrawn_by_user_id: movement.withdrawnByUserId,
+      p_movement_date: movement.movementDate,
+      p_notes: movement.notes,
+    });
+    if (error) throw new Error(error.message);
+    if (!data) return movement;
+    return {
+      id: data.id,
+      stockItemId: data.stock_item_id,
+      movementType: data.movement_type as StockMovementType,
+      quantity: Number(data.quantity ?? movement.quantity),
+      projectId: data.project_id ?? null,
+      withdrawnByUserId: data.withdrawn_by_user_id,
+      movementDate: data.movement_date ?? movement.movementDate,
+      notes: data.notes ?? '',
+      createdBy: data.created_by,
+      createdAt: data.created_at,
+    };
+  }
+
+  async deleteStockMovement(movementId: string): Promise<void> {
+    const { error } = await this.client.rpc('delete_stock_movement', {
+      p_movement_id: movementId,
+    });
+    if (error) throw new Error(error.message);
+  }
+
   async updateProfile(profile: Profile): Promise<Profile> {
     const { error } = await this.client
       .from('profiles')
@@ -768,6 +882,8 @@ export class SupabaseDataRepository implements DataRepository {
       'apu_resources',
       'materials',
       'labor_items',
+      'stock_items',
+      'stock_movements',
     ];
 
     let disposed = false;

@@ -18,12 +18,14 @@ import type {
   QuoteInput,
   QuoteStatus,
   RealtimeStatus,
+  StockItemInput,
+  StockMovementInput,
   UserRole,
   WorkspaceSnapshot,
 } from '@/domain/types';
 import { getAppUseCases, getDataRepository } from '@/infrastructure/repositoryFactory';
 
-export type NavTab = 'dashboard' | 'clients' | 'quotes' | 'projects' | 'team';
+export type NavTab = 'dashboard' | 'clients' | 'quotes' | 'projects' | 'logistics' | 'team';
 
 export interface ToastMessage {
   id: string;
@@ -91,6 +93,11 @@ interface AppContextValue {
   createLaborItem: (input: LaborItemInput) => Promise<void>;
   updateLaborItem: (laborItemId: string, input: LaborItemInput) => Promise<void>;
   deleteLaborItem: (laborItemId: string) => Promise<void>;
+  createStockItem: (input: StockItemInput) => Promise<void>;
+  updateStockItem: (stockItemId: string, input: StockItemInput) => Promise<void>;
+  deleteStockItem: (stockItemId: string) => Promise<void>;
+  recordStockMovement: (input: StockMovementInput) => Promise<void>;
+  deleteStockMovement: (movementId: string) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -440,6 +447,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       runAction(async () => {
         await useCases.deleteLaborItem(requireUser(), laborItemId);
       }, 'Registro eliminado'),
+    createStockItem: (input) =>
+      runAction(async () => {
+        await useCases.createStockItem(requireUser(), input);
+      }, 'Insumo agregado al stock'),
+    updateStockItem: (stockItemId, input) =>
+      runAction(async () => {
+        await useCases.updateStockItem(requireUser(), stockItemId, input);
+      }, 'Stock actualizado'),
+    deleteStockItem: (stockItemId) =>
+      runAction(async () => {
+        await useCases.deleteStockItem(requireUser(), stockItemId);
+      }, 'Insumo eliminado del stock'),
+    recordStockMovement: (input) =>
+      runAction(async () => {
+        await useCases.recordStockMovement(requireUser(), input);
+      }, 'Movimiento de stock registrado'),
+    deleteStockMovement: (movementId) =>
+      runAction(async () => {
+        await useCases.deleteStockMovement(requireUser(), movementId);
+      }, 'Movimiento anulado y stock revertido'),
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

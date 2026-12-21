@@ -19,6 +19,10 @@ const TAB_TITLES: Record<NavTab, { title: string; subtitle: string }> = {
     title: 'Proyectos',
     subtitle: 'Seguimiento de trabajos, tareas y bitácora en vivo',
   },
+  logistics: {
+    title: 'Logística',
+    subtitle: 'Control de stock de materiales, EPP, herramientas y retiros a proyectos',
+  },
   team: {
     title: 'Equipo y Empresa',
     subtitle: 'Roles de usuario y datos corporativos para documentos',

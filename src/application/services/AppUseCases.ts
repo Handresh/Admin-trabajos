@@ -17,6 +17,16 @@ import {
   validateLaborInput,
 } from '@/domain/laborHelpers';
 import {
+  computeNextStockQuantity,
+  computeRevertedStockQuantity,
+  generateNextStockCode,
+  getStockCodePrefix,
+  normalizeStockItemFields,
+  STOCK_MOVEMENT_TYPE_LABELS,
+  validateStockItemInput,
+  validateStockMovementInput,
+} from '@/domain/logisticsHelpers';
+import {
   generateNextMaterialCode,
   normalizeMaterialFields,
   validateMaterialInput,
@@ -29,6 +39,7 @@ import {
   canDeleteClient,
   canDeleteProject,
   canDeleteQuote,
+  canDeleteStockMovement,
   canEditClient,
   canEditCompanySettings,
   canEditProjectDetails,
@@ -36,11 +47,15 @@ import {
   canManageApus,
   canManageLaborItems,
   canManageMaterials,
+  canManageStock,
   canManageTeam,
+  canRecordStockEntry,
+  canRecordStockMovement,
   canUpdateProjectWork,
   canViewProject,
   canViewProjectBudget,
   canViewQuote,
+  canViewStockMovement,
   isAdmin,
 } from '@/domain/permissions';
 import {
@@ -78,6 +93,10 @@ import type {
   Quote,
   QuoteInput,
   QuoteStatus,
+  StockItem,
+  StockItemInput,
+  StockMovement,
+  StockMovementInput,
   UserRole,
   WorkspaceSnapshot,
 } from '@/domain/types';
@@ -136,6 +155,11 @@ export class AppUseCases {
             },
       );
 
+    const visibleProjectIds = new Set(visibleProjects.map((project) => project.id));
+    const visibleStockMovements = snapshot.stockMovements.filter((movement) =>
+      canViewStockMovement(user, movement, visibleProjectIds),
+    );
+
     return {
       company: snapshot.company,
       profiles: snapshot.profiles,
@@ -145,6 +169,8 @@ export class AppUseCases {
       apus: snapshot.apus,
       materials: snapshot.materials,
       laborItems: snapshot.laborItems,
+      stockItems: snapshot.stockItems,
+      stockMovements: visibleStockMovements,
     };
   }
 
@@ -1319,5 +1345,219 @@ export class AppUseCases {
       throw new Error('Registro de mano de obra o servicio no encontrado.');
     }
     await this.repo.deleteLaborItem(laborItemId, `Registro ${existing.code} eliminado`);
+  }
+
+  async createStockItem(user: Profile, input: StockItemInput): Promise<StockItem> {
+    if (!canManageStock(user)) {
+      throw new Error('Solo el Administrador puede agregar insumos al stock.');
+    }
+    const validationError = validateStockItemInput(input);
+    if (validationError) {
+      throw new Error(validationError);
+    }
+
+    const clean = normalizeStockItemFields(input);
+    const snapshot = await this.repo.getSnapshot();
+    const code = generateNextStockCode(
+      clean.category,
+      snapshot.stockItems.map((item) => item.code),
+    );
+
+    const timestamp = nowIso();
+    const item: StockItem = {
+      id: createId(),
+      code,
+      name: clean.name,
+      category: clean.category,
+      unit: clean.unit,
+      quantity: clean.quantity,
+      minStock: clean.minStock,
+      location: clean.location,
+      notes: clean.notes,
+      createdBy: user.id,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+
+    return this.repo.saveStockItem(item, `Nuevo ítem en stock: ${item.code} — ${item.name}`);
+  }
+
+  async updateStockItem(
+    user: Profile,
+    stockItemId: string,
+    input: StockItemInput,
+  ): Promise<StockItem> {
+    if (!canManageStock(user)) {
+      throw new Error('Solo el Administrador puede editar insumos del stock.');
+    }
+    const validationError = validateStockItemInput(input);
+    if (validationError) {
+      throw new Error(validationError);
+    }
+
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.stockItems.find((item) => item.id === stockItemId);
+    if (!existing) {
+      throw new Error('Insumo no encontrado en el stock.');
+    }
+
+    const clean = normalizeStockItemFields(input);
+    const nextPrefix = getStockCodePrefix(clean.category);
+    const keepsSamePrefix = existing.code.toUpperCase().startsWith(`${nextPrefix}-`);
+    const code = keepsSamePrefix
+      ? existing.code
+      : generateNextStockCode(
+          clean.category,
+          snapshot.stockItems.filter((item) => item.id !== existing.id).map((item) => item.code),
+        );
+
+    const updated: StockItem = {
+      ...existing,
+      code,
+      name: clean.name,
+      category: clean.category,
+      unit: clean.unit,
+      quantity: clean.quantity,
+      minStock: clean.minStock,
+      location: clean.location,
+      notes: clean.notes,
+      updatedAt: nowIso(),
+    };
+
+    return this.repo.saveStockItem(updated, `Stock actualizado: ${updated.code} — ${updated.name}`);
+  }
+
+  async deleteStockItem(user: Profile, stockItemId: string): Promise<void> {
+    if (!canManageStock(user)) {
+      throw new Error('Solo el Administrador puede eliminar insumos del stock.');
+    }
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.stockItems.find((item) => item.id === stockItemId);
+    if (!existing) {
+      throw new Error('Insumo no encontrado en el stock.');
+    }
+    const hasMovements = snapshot.stockMovements.some((m) => m.stockItemId === stockItemId);
+    if (hasMovements) {
+      throw new Error(
+        'No se puede eliminar un insumo que ya tiene movimientos registrados. Anula sus movimientos primero.',
+      );
+    }
+    await this.repo.deleteStockItem(stockItemId, `Insumo ${existing.code} eliminado del stock`);
+  }
+
+  async recordStockMovement(
+    user: Profile,
+    input: StockMovementInput,
+  ): Promise<StockMovement> {
+    if (!canRecordStockMovement(user)) {
+      throw new Error('No tienes permisos para registrar movimientos de stock.');
+    }
+    if (input.movementType === 'ingreso' && !canRecordStockEntry(user)) {
+      throw new Error('Solo el Administrador puede registrar ingresos directos a bodega.');
+    }
+
+    const snapshot = await this.repo.getSnapshot();
+    const existingItem = snapshot.stockItems.find((item) => item.id === input.stockItemId);
+
+    const effectiveWithdrawnByUserId = isAdmin(user) ? input.withdrawnByUserId : user.id;
+    const normalizedInput: StockMovementInput = {
+      ...input,
+      projectId: input.movementType === 'ingreso' ? null : input.projectId || null,
+      withdrawnByUserId: effectiveWithdrawnByUserId,
+      movementDate: input.movementDate.trim(),
+      notes: input.notes.trim(),
+      quantity: Number.isFinite(input.quantity) ? Number(input.quantity.toFixed(3)) : 0,
+    };
+
+    const validationError = validateStockMovementInput(normalizedInput, existingItem);
+    if (validationError) {
+      throw new Error(validationError);
+    }
+    if (!existingItem) {
+      throw new Error('Insumo no encontrado en el stock.');
+    }
+
+    const targetUser = snapshot.profiles.find(
+      (profile) => profile.id === normalizedInput.withdrawnByUserId && profile.active,
+    );
+    if (!targetUser) {
+      throw new Error('El usuario responsable seleccionado no existe o está inactivo.');
+    }
+
+    let projectLabel = '';
+    if (normalizedInput.projectId) {
+      const project = snapshot.projects.find((p) => p.id === normalizedInput.projectId);
+      if (!project) {
+        throw new Error('El proyecto seleccionado no existe.');
+      }
+      if (!isAdmin(user) && !canViewProject(user, project)) {
+        throw new Error('No tienes permisos para registrar movimientos en este proyecto.');
+      }
+      projectLabel = ` → ${project.projectNumber}`;
+    }
+
+    const timestamp = nowIso();
+    const nextQuantity = computeNextStockQuantity(
+      existingItem.quantity,
+      normalizedInput.movementType,
+      normalizedInput.quantity,
+    );
+
+    const updatedItem: StockItem = {
+      ...existingItem,
+      quantity: nextQuantity,
+      updatedAt: timestamp,
+    };
+
+    const movement: StockMovement = {
+      id: createId(),
+      stockItemId: existingItem.id,
+      movementType: normalizedInput.movementType,
+      quantity: normalizedInput.quantity,
+      projectId: normalizedInput.projectId,
+      withdrawnByUserId: targetUser.id,
+      movementDate: normalizedInput.movementDate,
+      notes: normalizedInput.notes,
+      createdBy: user.id,
+      createdAt: timestamp,
+    };
+
+    const typeLabel = STOCK_MOVEMENT_TYPE_LABELS[movement.movementType];
+    return this.repo.recordStockMovement(
+      movement,
+      updatedItem,
+      `${typeLabel}: ${movement.quantity} ${existingItem.unit} de ${existingItem.name} (${targetUser.fullName}${projectLabel})`,
+    );
+  }
+
+  async deleteStockMovement(user: Profile, movementId: string): Promise<void> {
+    if (!canDeleteStockMovement(user)) {
+      throw new Error('Solo el Administrador puede anular movimientos de stock.');
+    }
+    const snapshot = await this.repo.getSnapshot();
+    const movement = snapshot.stockMovements.find((m) => m.id === movementId);
+    if (!movement) {
+      throw new Error('Movimiento no encontrado.');
+    }
+    const stockItem = snapshot.stockItems.find((item) => item.id === movement.stockItemId);
+    if (!stockItem) {
+      throw new Error('Insumo asociado al movimiento no encontrado.');
+    }
+
+    const revertedItem: StockItem = {
+      ...stockItem,
+      quantity: computeRevertedStockQuantity(
+        stockItem.quantity,
+        movement.movementType,
+        movement.quantity,
+      ),
+      updatedAt: nowIso(),
+    };
+
+    await this.repo.deleteStockMovement(
+      movementId,
+      revertedItem,
+      `Movimiento anulado: ${stockItem.code} (${movement.quantity} ${stockItem.unit})`,
+    );
   }
 }

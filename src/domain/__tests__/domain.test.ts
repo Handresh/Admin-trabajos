@@ -3,18 +3,34 @@ import { DEFAULT_TAX_PERCENT, formatCLP, roundCLP } from '../currency';
 import {
   canApproveOrRejectQuote,
   canConvertQuoteToProject,
+  canDeleteStockMovement,
   canEditClient,
   canEditQuote,
   canManageApus,
   canManageLaborItems,
   canManageMaterials,
+  canManageStock,
+  canRecordStockEntry,
+  canRecordStockMovement,
   canViewApus,
   canViewLaborItems,
+  canViewLogistics,
   canViewMaterials,
   canViewProject,
   canViewProjectBudget,
   canViewQuote,
+  canViewStockMovement,
 } from '../permissions';
+import {
+  computeNextStockQuantity,
+  computeRevertedStockQuantity,
+  generateNextStockCode,
+  getStockStatus,
+  normalizeStockItemFields,
+  searchStockItems,
+  validateStockItemInput,
+  validateStockMovementInput,
+} from '../logisticsHelpers';
 import {
   generateNextLaborCode,
   normalizeLaborFields,
@@ -259,6 +275,8 @@ describe('Entorno de Producción limpia', () => {
     expect(clean.profiles[0].role).toBe('admin');
     expect(clean.apus).toHaveLength(0);
     expect(clean.materials).toHaveLength(0);
+    expect(clean.stockItems).toHaveLength(0);
+    expect(clean.stockMovements).toHaveLength(0);
   });
 });
 
@@ -851,5 +869,213 @@ describe('Catálogo de Mano de Obra y Servicios', () => {
     expect(canViewLaborItems(employeeA)).toBe(true);
     expect(canManageLaborItems(adminUser)).toBe(true);
     expect(canManageLaborItems(employeeA)).toBe(false);
+  });
+});
+
+describe('Módulo de Logística (Stock y Movimientos)', () => {
+  it('genera códigos correlativos por categoría y normaliza/valida ítems', () => {
+    expect(generateNextStockCode('materiales', ['STK-MAT-001', 'STK-EPP-004'])).toBe('STK-MAT-002');
+    expect(generateNextStockCode('epp', [])).toBe('STK-EPP-001');
+    expect(generateNextStockCode('herramientas', ['STK-HER-009'])).toBe('STK-HER-010');
+
+    expect(
+      validateStockItemInput({
+        name: ' ',
+        category: 'epp',
+        unit: 'par',
+        quantity: 2,
+        minStock: 1,
+        location: '',
+        notes: '',
+      }),
+    ).toBe('El nombre del insumo es obligatorio.');
+
+    expect(
+      validateStockItemInput({
+        name: 'Casco',
+        category: 'epp',
+        unit: 'Unid',
+        quantity: -1,
+        minStock: 0,
+        location: '',
+        notes: '',
+      }),
+    ).toBe('La cantidad debe ser mayor o igual a 0.');
+
+    const normalized = normalizeStockItemFields({
+      name: '  Guantes cabritilla  ',
+      category: 'epp',
+      unit: '',
+      quantity: 4.5678,
+      minStock: 2.3456,
+      location: '  Casillero 2 ',
+      notes: '  Talla L ',
+    });
+    expect(normalized).toEqual({
+      name: 'Guantes cabritilla',
+      category: 'epp',
+      unit: 'Unid',
+      quantity: 4.568,
+      minStock: 2.346,
+      location: 'Casillero 2',
+      notes: 'Talla L',
+    });
+  });
+
+  it('determina estado de stock, valida movimientos y calcula saldos/reversiones', () => {
+    expect(getStockStatus({ quantity: 0, minStock: 5 })).toBe('sin_stock');
+    expect(getStockStatus({ quantity: 3, minStock: 5 })).toBe('stock_bajo');
+    expect(getStockStatus({ quantity: 5, minStock: 5 })).toBe('stock_bajo');
+    expect(getStockStatus({ quantity: 6, minStock: 5 })).toBe('disponible');
+    expect(getStockStatus({ quantity: 2, minStock: 0 })).toBe('disponible');
+
+    const item = {
+      id: 'stk-1',
+      code: 'STK-MAT-001',
+      name: 'Cable EVA 2.5mm',
+      category: 'materiales' as const,
+      unit: 'rollo',
+      quantity: 5,
+      minStock: 2,
+      location: 'Bodega A',
+      notes: 'Libre de halógeno',
+      createdBy: adminUser.id,
+      createdAt: '',
+      updatedAt: '',
+    };
+
+    expect(
+      validateStockMovementInput(
+        {
+          stockItemId: item.id,
+          movementType: 'retiro',
+          quantity: 2,
+          projectId: null,
+          withdrawnByUserId: employeeA.id,
+          movementDate: '2026-12-20',
+          notes: '',
+        },
+        item,
+      ),
+    ).toBe('Debes seleccionar el proyecto de destino.');
+
+    expect(
+      validateStockMovementInput(
+        {
+          stockItemId: item.id,
+          movementType: 'retiro',
+          quantity: 6,
+          projectId: 'proj-1',
+          withdrawnByUserId: employeeA.id,
+          movementDate: '2026-12-20',
+          notes: '',
+        },
+        item,
+      ),
+    ).toBe('Stock insuficiente. Disponible: 5 rollo.');
+
+    expect(
+      validateStockMovementInput(
+        {
+          stockItemId: item.id,
+          movementType: 'retiro',
+          quantity: 2,
+          projectId: 'proj-1',
+          withdrawnByUserId: '',
+          movementDate: '2026-12-20',
+          notes: '',
+        },
+        item,
+      ),
+    ).toBe('Debes seleccionar el usuario responsable.');
+
+    expect(
+      validateStockMovementInput(
+        {
+          stockItemId: item.id,
+          movementType: 'ingreso',
+          quantity: 3,
+          projectId: null,
+          withdrawnByUserId: adminUser.id,
+          movementDate: '2026-12-20',
+          notes: 'Compra proveedor',
+        },
+        item,
+      ),
+    ).toBeNull();
+
+    expect(computeNextStockQuantity(5, 'retiro', 2.5)).toBe(2.5);
+    expect(computeNextStockQuantity(5, 'devolucion', 2.5)).toBe(7.5);
+    expect(computeNextStockQuantity(5, 'ingreso', 3)).toBe(8);
+    expect(computeRevertedStockQuantity(2.5, 'retiro', 2.5)).toBe(5);
+    expect(computeRevertedStockQuantity(7.5, 'devolucion', 2.5)).toBe(5);
+    expect(computeRevertedStockQuantity(1, 'ingreso', 3)).toBe(0);
+  });
+
+  it('filtra stock por categoría/texto sin acentos y aplica permisos de logística', () => {
+    const items = [
+      {
+        id: 's1',
+        code: 'STK-MAT-001',
+        name: 'Tubería PVC 20mm',
+        category: 'materiales' as const,
+        unit: 'Unid',
+        quantity: 10,
+        minStock: 2,
+        location: 'Estante B',
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 's2',
+        code: 'STK-EPP-001',
+        name: 'Casco Dieléctrico',
+        category: 'epp' as const,
+        unit: 'Unid',
+        quantity: 5,
+        minStock: 2,
+        location: 'Casillero 1',
+        notes: 'ANSI',
+        createdBy: adminUser.id,
+        createdAt: '',
+        updatedAt: '',
+      },
+    ];
+
+    expect(searchStockItems(items, 'dielectrico', 'all')).toEqual([items[1]]);
+    expect(searchStockItems(items, 'tuberia', 'materiales')).toEqual([items[0]]);
+    expect(searchStockItems(items, 'tuberia', 'epp')).toHaveLength(0);
+
+    expect(canViewLogistics(adminUser)).toBe(true);
+    expect(canViewLogistics(employeeA)).toBe(true);
+    expect(canManageStock(adminUser)).toBe(true);
+    expect(canManageStock(employeeA)).toBe(false);
+    expect(canRecordStockMovement(employeeA)).toBe(true);
+    expect(canRecordStockEntry(adminUser)).toBe(true);
+    expect(canRecordStockEntry(employeeA)).toBe(false);
+    expect(canDeleteStockMovement(adminUser)).toBe(true);
+    expect(canDeleteStockMovement(employeeA)).toBe(false);
+
+    const movOwn = {
+      id: 'm1',
+      stockItemId: 's1',
+      movementType: 'retiro' as const,
+      quantity: 1,
+      projectId: 'proj-other',
+      withdrawnByUserId: employeeA.id,
+      movementDate: '2026-12-20',
+      notes: '',
+      createdBy: adminUser.id,
+      createdAt: '',
+    };
+    const movAssignedProject = { ...movOwn, id: 'm2', withdrawnByUserId: 'other-user', projectId: 'proj-1' };
+    const movUnrelated = { ...movOwn, id: 'm3', withdrawnByUserId: 'other-user', projectId: 'proj-2' };
+
+    expect(canViewStockMovement(adminUser, movUnrelated, new Set())).toBe(true);
+    expect(canViewStockMovement(employeeA, movOwn, new Set())).toBe(true);
+    expect(canViewStockMovement(employeeA, movAssignedProject, new Set(['proj-1']))).toBe(true);
+    expect(canViewStockMovement(employeeA, movUnrelated, new Set(['proj-1']))).toBe(false);
   });
 });
