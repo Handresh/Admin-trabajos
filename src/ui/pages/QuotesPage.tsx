@@ -425,38 +425,30 @@ export const QuotesPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Barra unificada: Estados de presupuestos + APUs al final a la derecha */}
+      {/* Barra principal de pestañas de Presupuestos */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="inline-flex flex-wrap items-center gap-0.5 rounded-[11px] bg-black/[0.055] p-1">
-          {filterOptions.map((option) => {
-            const active = sectionTab === 'quotes' && filter === option.value;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                onClick={() => {
-                  setSectionTab('quotes');
-                  setFilter(option.value);
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-xs font-medium transition ${
-                  active
-                    ? 'bg-white text-[#1D1D1F] shadow-sm'
-                    : 'text-[#6E6E73] hover:text-[#1D1D1F]'
-                }`}
-              >
-                <span>{option.label}</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
-                    active ? 'bg-[#007AFF]/10 text-[#007AFF]' : 'bg-black/5 text-[#6E6E73]'
-                  }`}
-                >
-                  {option.count}
-                </span>
-              </button>
-            );
-          })}
-
-          <span className="mx-1 hidden h-4 w-px bg-black/10 sm:inline-block" />
+        <div className="inline-flex flex-wrap items-center gap-1 rounded-[11px] bg-black/[0.055] p-1">
+          <button
+            type="button"
+            onClick={() => setSectionTab('quotes')}
+            className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-xs font-semibold transition ${
+              sectionTab === 'quotes'
+                ? 'bg-[#007AFF] text-white shadow-sm'
+                : 'bg-[#007AFF]/12 text-[#0066CC] hover:bg-[#007AFF]/20'
+            }`}
+          >
+            <FileText className="h-3.5 w-3.5" />
+            <span>Cotizaciones</span>
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                sectionTab === 'quotes'
+                  ? 'bg-white/25 text-white'
+                  : 'bg-[#007AFF]/15 text-[#0066CC]'
+              }`}
+            >
+              {workspace.quotes.length}
+            </span>
+          </button>
 
           <button
             type="button"
@@ -512,7 +504,7 @@ export const QuotesPage: React.FC = () => {
             }`}
           >
             <HardHat className="h-3.5 w-3.5" />
-            <span>Mano de Obra</span>
+            <span>Mano de obra</span>
             <span
               className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
                 sectionTab === 'labor'
@@ -994,7 +986,36 @@ export const QuotesPage: React.FC = () => {
             </div>
           )}
         </div>
-      ) : filteredQuotes.length === 0 ? (
+      ) : (
+        <div className="space-y-4">
+          <div className="inline-flex flex-wrap items-center gap-0.5 rounded-[11px] bg-black/[0.055] p-1">
+            {filterOptions.map((option) => {
+              const active = filter === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => setFilter(option.value)}
+                  className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-xs font-medium transition ${
+                    active
+                      ? 'bg-white text-[#1D1D1F] shadow-sm'
+                      : 'text-[#6E6E73] hover:text-[#1D1D1F]'
+                  }`}
+                >
+                  <span>{option.label}</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                      active ? 'bg-[#007AFF]/10 text-[#007AFF]' : 'bg-black/5 text-[#6E6E73]'
+                    }`}
+                  >
+                    {option.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {filteredQuotes.length === 0 ? (
         <EmptyState
           icon={<FileText className="h-6 w-6" />}
           title="No hay presupuestos en esta vista"
@@ -1010,7 +1031,7 @@ export const QuotesPage: React.FC = () => {
             </button>
           }
         />
-      ) : (
+          ) : (
         <div className="mac-surface overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[740px] border-collapse text-left text-xs">
@@ -1104,6 +1125,8 @@ export const QuotesPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+        </div>
+          )}
         </div>
       )}
 
