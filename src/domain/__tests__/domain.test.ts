@@ -1327,4 +1327,129 @@ describe('Módulo de Finanzas (Caja, Rentabilidad, Cobros/Pagos, IVA 19% y Fijos
     expect(csv).toContain('Stock cables');
     expect(csv).toContain('Arriendo bodega');
   });
+
+  it('agrupa múltiples ítems de una misma factura de compra en una sola fila en IVA Crédito', () => {
+    const projects: Project[] = [
+      {
+        id: 'p1',
+        projectNumber: 'PROY-2026-001',
+        clientId: 'c1',
+        quoteId: null,
+        title: 'Obra',
+        description: '',
+        address: '',
+        status: 'en_curso',
+        priority: 'media',
+        startDate: '2026-12-01',
+        dueDate: null,
+        budgetAmount: 500000,
+        budgetEstimates: createEmptyProjectEstimates(),
+        expenses: [
+          {
+            id: 'e1',
+            category: 'materiales',
+            description: 'Flapper cadena',
+            amount: 6815,
+            date: '2026-12-10',
+            documentRef: '',
+            documentType: 'factura',
+            vendor: 'HIDROCENTRO LTDA',
+            netAmount: 5727,
+            taxAmount: 1088,
+            receiptPath: 'u1/fac-1.jpg',
+            createdBy: adminUser.id,
+            createdAt: '2026-12-10T10:00:00Z',
+          },
+          {
+            id: 'e2',
+            category: 'materiales',
+            description: 'Copla soldar 32mm',
+            amount: 259,
+            date: '2026-12-10',
+            documentRef: '',
+            documentType: 'factura',
+            vendor: 'HIDROCENTRO LTDA',
+            netAmount: 218,
+            taxAmount: 41,
+            receiptPath: 'u1/fac-1.jpg',
+            createdBy: adminUser.id,
+            createdAt: '2026-12-10T10:00:00Z',
+          },
+        ],
+        advances: [],
+        progress: 0,
+        assignedUserIds: [],
+        tasks: [],
+        notes: [],
+        createdBy: adminUser.id,
+        createdAt: '2026-12-01T10:00:00Z',
+        updatedAt: '2026-12-10T10:00:00Z',
+      },
+    ];
+
+    const logisticsPurchases = [
+      {
+        id: 'lp1',
+        stockItemId: 's1',
+        stockMovementId: null,
+        category: 'materiales' as const,
+        description: 'Codo 32mm',
+        amount: 11900,
+        date: '2026-12-11',
+        documentRef: 'FC-900',
+        documentType: 'factura' as const,
+        vendor: 'Dartel',
+        quantity: 1,
+        unit: 'Unid',
+        unitPrice: 10000,
+        discountPercent: 0,
+        netAmount: 10000,
+        taxAmount: 1900,
+        receiptPath: '',
+        sourceApp: 'workdesk_gastos',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-11T10:00:00Z',
+      },
+      {
+        id: 'lp2',
+        stockItemId: 's2',
+        stockMovementId: null,
+        category: 'materiales' as const,
+        description: 'Tee 32mm',
+        amount: 23800,
+        date: '2026-12-11',
+        documentRef: 'FC-900',
+        documentType: 'factura' as const,
+        vendor: 'Dartel',
+        quantity: 2,
+        unit: 'Unid',
+        unitPrice: 10000,
+        discountPercent: 0,
+        netAmount: 20000,
+        taxAmount: 3800,
+        receiptPath: '',
+        sourceApp: 'workdesk_gastos',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-11T10:00:00Z',
+      },
+    ];
+
+    const iva = calculateMonthlyIvaReport('2026-12', projects, logisticsPurchases, [], []);
+    expect(iva.creditItems).toHaveLength(2);
+
+    const logRow = iva.creditItems.find((r) => r.sourceLabel === 'Logística')!;
+    expect(logRow.counterparty).toBe('Dartel');
+    expect(logRow.documentRef).toBe('FC-900');
+    expect(logRow.description).toBe('Factura FC-900');
+    expect(logRow.netAmount).toBe(30000);
+    expect(logRow.taxAmount).toBe(5700);
+    expect(logRow.itemCount).toBe(2);
+
+    const projRow = iva.creditItems.find((r) => r.sourceLabel === 'PROY-2026-001')!;
+    expect(projRow.counterparty).toBe('HIDROCENTRO LTDA');
+    expect(projRow.description).toBe('Factura de compra');
+    expect(projRow.netAmount).toBe(5945);
+    expect(projRow.taxAmount).toBe(1129);
+    expect(projRow.itemCount).toBe(2);
+  });
 });

@@ -986,7 +986,7 @@ export const FinancePage: React.FC = () => {
                     <thead className="border-b border-black/[0.06] bg-black/[0.02] text-[10px] font-semibold uppercase text-[#8E8E93]">
                       <tr>
                         <th className="px-3 py-2.5">Fecha / Origen</th>
-                        <th className="px-3 py-2.5">Detalle</th>
+                        <th className="px-3 py-2.5">Factura / Proveedor</th>
                         <th className="px-3 py-2.5 text-right">Neto</th>
                         <th className="px-3 py-2.5 text-right">IVA 19%</th>
                       </tr>
@@ -1001,9 +1001,11 @@ export const FinancePage: React.FC = () => {
                             </p>
                           </td>
                           <td className="px-3 py-2.5">
-                            <p className="font-medium text-[#1D1D1F]">{row.description}</p>
+                            <p className="font-medium text-[#1D1D1F]">
+                              {row.counterparty !== '—' ? row.counterparty : row.description}
+                            </p>
                             <p className="text-[10px] text-[#8E8E93]">
-                              {row.counterparty} {row.documentRef !== '—' ? `· ${row.documentRef}` : ''}
+                              {row.documentRef !== '—' ? `Factura N° ${row.documentRef}` : row.description}
                             </p>
                           </td>
                           <td className="whitespace-nowrap px-3 py-2.5 text-right text-[#48484A]">

@@ -454,6 +454,7 @@ export interface IvaReportRow {
   netAmount: number;
   taxAmount: number;
   totalAmount: number;
+  itemCount?: number;
 }
 
 export interface MonthlyIvaReport {
@@ -528,6 +529,64 @@ export function calculateMonthlyIvaReport(
     }
   }
 
+  const groupedCreditMap = new Map<string, IvaReportRow>();
+
+  const addGroupedCreditItem = (params: {
+    id: string;
+    originKey: string;
+    sourceLabel: string;
+    date: string;
+    documentRef: string;
+    vendor: string;
+    receiptPath?: string;
+    createdAt?: string;
+    tax: TaxBreakdown;
+  }) => {
+    const cleanReceipt = (params.receiptPath ?? '').trim();
+    const cleanRef = params.documentRef.trim();
+    const cleanVendor = params.vendor.trim();
+    const normRef = cleanRef.toLowerCase();
+    const normVendor = cleanVendor.toLowerCase();
+    const createdBucket = (params.createdAt ?? '').slice(0, 19);
+
+    const groupKey = cleanReceipt
+      ? `receipt|${params.originKey}|${cleanReceipt}`
+      : cleanRef
+        ? `doc|${params.originKey}|${params.date}|${normRef}|${normVendor}`
+        : cleanVendor && createdBucket
+          ? `batch|${params.originKey}|${params.date}|${normVendor}|${createdBucket}`
+          : `single|${params.id}`;
+
+    const existing = groupedCreditMap.get(groupKey);
+    if (existing) {
+      existing.netAmount += params.tax.netAmount;
+      existing.taxAmount += params.tax.taxAmount;
+      existing.totalAmount += params.tax.totalAmount;
+      existing.itemCount = (existing.itemCount ?? 1) + 1;
+      if (existing.documentRef === '—' && cleanRef) {
+        existing.documentRef = cleanRef;
+        existing.description = `Factura ${cleanRef}`;
+      }
+      if (existing.counterparty === 'Proveedor sin especificar' && cleanVendor) {
+        existing.counterparty = cleanVendor;
+      }
+      return;
+    }
+
+    groupedCreditMap.set(groupKey, {
+      id: `grp-${groupKey}`,
+      date: params.date,
+      sourceLabel: params.sourceLabel,
+      documentRef: cleanRef || '—',
+      counterparty: cleanVendor || 'Proveedor sin especificar',
+      description: cleanRef ? `Factura ${cleanRef}` : 'Factura de compra',
+      netAmount: params.tax.netAmount,
+      taxAmount: params.tax.taxAmount,
+      totalAmount: params.tax.totalAmount,
+      itemCount: 1,
+    });
+  };
+
   for (const project of projects) {
     for (const exp of project.expenses ?? []) {
       if (exp.documentType !== 'factura' || !exp.date.startsWith(monthKey)) continue;
@@ -540,14 +599,16 @@ export function calculateMonthlyIvaReport(
             }
           : calculateTaxBreakdown(exp.amount, 'factura', DEFAULT_TAX_PERCENT, false);
 
-      creditItems.push({
+      addGroupedCreditItem({
         id: `pexp-${exp.id}`,
-        date: exp.date,
+        originKey: `project:${project.id}`,
         sourceLabel: project.projectNumber,
-        documentRef: exp.documentRef || '—',
-        counterparty: exp.vendor || '—',
-        description: exp.description,
-        ...tax,
+        date: exp.date,
+        documentRef: exp.documentRef || '',
+        vendor: exp.vendor || '',
+        receiptPath: exp.receiptPath,
+        createdAt: exp.createdAt,
+        tax,
       });
     }
   }
@@ -559,16 +620,20 @@ export function calculateMonthlyIvaReport(
         ? { netAmount: lp.netAmount, taxAmount: lp.taxAmount, totalAmount: lp.amount }
         : calculateTaxBreakdown(lp.amount, 'factura', DEFAULT_TAX_PERCENT, false);
 
-    creditItems.push({
+    addGroupedCreditItem({
       id: `lp-${lp.id}`,
-      date: lp.date,
+      originKey: 'logistics',
       sourceLabel: 'Logística',
-      documentRef: lp.documentRef || '—',
-      counterparty: lp.vendor || '—',
-      description: lp.description,
-      ...tax,
+      date: lp.date,
+      documentRef: lp.documentRef || '',
+      vendor: lp.vendor || '',
+      receiptPath: lp.receiptPath,
+      createdAt: lp.createdAt,
+      tax,
     });
   }
+
+  creditItems.push(...groupedCreditMap.values());
 
   const sortByDate = (a: IvaReportRow, b: IvaReportRow) => b.date.localeCompare(a.date);
   debitItems.sort(sortByDate);
