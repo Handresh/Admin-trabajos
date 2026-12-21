@@ -24,6 +24,7 @@ interface FinanceTransactionModalProps {
   onClose: () => void;
   editingTx: FinanceTransaction | null;
   defaultTxType?: FinanceTransactionType;
+  defaultCategory?: string;
   projects: Project[];
   onSave: (input: FinanceTransactionInput, editingId?: string) => Promise<void>;
 }
@@ -39,6 +40,7 @@ export const FinanceTransactionModal: React.FC<FinanceTransactionModalProps> = (
   onClose,
   editingTx,
   defaultTxType = 'egreso',
+  defaultCategory,
   projects,
   onSave,
 }) => {
@@ -71,21 +73,30 @@ export const FinanceTransactionModal: React.FC<FinanceTransactionModalProps> = (
       setNotes(editingTx.notes);
     } else {
       const cats = getCategoriesForType(defaultTxType);
+      const initialCategory =
+        defaultCategory && cats.some((cat) => cat.value === defaultCategory)
+          ? defaultCategory
+          : cats[0].value;
       setTxType(defaultTxType);
-      setCategory(cats[0].value);
+      setCategory(initialCategory);
       setDescription('');
       setAmount('');
       setTxDate(new Date().toISOString().slice(0, 10));
       setPaymentMethod('transferencia');
-      setDocumentType(defaultTxType === 'retiro_socio' ? 'sin_documento' : 'factura');
+      setDocumentType(
+        defaultTxType === 'retiro_socio' || initialCategory === 'abono_proyecto'
+          ? 'sin_documento'
+          : 'factura',
+      );
       setDocumentRef('');
       setCounterparty('');
       setProjectId('');
       setNotes('');
     }
-  }, [defaultTxType, editingTx, open]);
+  }, [defaultCategory, defaultTxType, editingTx, open]);
 
   const categories = getCategoriesForType(txType);
+  const isProjectAdvance = txType === 'ingreso' && category === 'abono_proyecto';
   const numericAmount = Number(amount) || 0;
   const taxPreview = calculateTaxBreakdown(numericAmount, documentType, 19, false);
 
@@ -152,7 +163,13 @@ export const FinanceTransactionModal: React.FC<FinanceTransactionModalProps> = (
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Categoría *</label>
             <select
               value={category}
-              onChange={(e) => setCategory(e.target.value)}
+              onChange={(e) => {
+                const nextCategory = e.target.value;
+                setCategory(nextCategory);
+                if (!editingTx && nextCategory === 'abono_proyecto') {
+                  setDocumentType('sin_documento');
+                }
+              }}
               className="mac-input"
             >
               {categories.map((cat) => (
@@ -270,20 +287,28 @@ export const FinanceTransactionModal: React.FC<FinanceTransactionModalProps> = (
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-[#48484A]">
-              Proyecto (opcional)
+              {isProjectAdvance ? 'Proyecto *' : 'Proyecto (opcional)'}
             </label>
             <select
+              required={isProjectAdvance}
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
               className="mac-input"
             >
-              <option value="">General de empresa</option>
+              <option value="">
+                {isProjectAdvance ? 'Seleccionar proyecto…' : 'General de empresa'}
+              </option>
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.projectNumber} — {p.title}
                 </option>
               ))}
             </select>
+            {isProjectAdvance && (
+              <p className="mt-1 text-[11px] text-[#0F766E]">
+                Este abono aparecerá automáticamente en WorkDesk Gastos y en Economía del proyecto.
+              </p>
+            )}
           </div>
         </div>
 

@@ -32,6 +32,7 @@ import {
   calculateProjectsProfitability,
   calculateTaxBreakdown,
   getEffectiveObligationStatus,
+  validateFinanceTransactionInput,
 } from '../financeHelpers';
 import {
   computeNextStockQuantity,
@@ -977,6 +978,38 @@ describe('Economía del proyecto', () => {
     );
     expect(profitabilityRows[0].collected).toBe(550000);
     expect(profitabilityRows[0].profit).toBe(350000);
+    expect(
+      validateFinanceTransactionInput({
+        txType: 'ingreso',
+        category: 'abono_proyecto',
+        description: 'Abono inicial',
+        amount: 200000,
+        txDate: '2026-02-01',
+        paymentMethod: 'transferencia',
+        documentType: 'sin_documento',
+        documentRef: '',
+        counterparty: 'Cliente A',
+        projectId: null,
+        notes: '',
+      }),
+    ).toBe('Selecciona el proyecto al que corresponde el abono.');
+
+    expect(
+      validateFinanceTransactionInput({
+        txType: 'ingreso',
+        category: 'abono_proyecto',
+        description: 'Abono inicial',
+        amount: 200000,
+        txDate: '2026-02-01',
+        paymentMethod: 'transferencia',
+        documentType: 'sin_documento',
+        documentRef: '',
+        counterparty: 'Cliente A',
+        projectId: 'p-1',
+        notes: '',
+      }),
+    ).toBeNull();
+
     expect(
       validateProjectAdvanceInput({
         amount: 0,

@@ -104,6 +104,7 @@ export const FinancePage: React.FC = () => {
 
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [txDefaultType, setTxDefaultType] = useState<FinanceTransactionType>('egreso');
+  const [txDefaultCategory, setTxDefaultCategory] = useState<string | undefined>(undefined);
   const [editingTx, setEditingTx] = useState<FinanceTransaction | null>(null);
 
   const [oblModalOpen, setOblModalOpen] = useState(false);
@@ -543,7 +544,21 @@ export const FinancePage: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setEditingTx(null);
+                  setTxDefaultType('ingreso');
+                  setTxDefaultCategory('abono_proyecto');
+                  setTxModalOpen(true);
+                }}
+                className="mac-btn-secondary border-[#34C759]/35 bg-[#34C759]/10 text-[#1E7E34] hover:bg-[#34C759]/20"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Abono a proyecto</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingTx(null);
                   setTxDefaultType('egreso');
+                  setTxDefaultCategory(undefined);
                   setTxModalOpen(true);
                 }}
                 className="mac-btn-primary"
@@ -1282,6 +1297,7 @@ export const FinancePage: React.FC = () => {
         onClose={() => setTxModalOpen(false)}
         editingTx={editingTx}
         defaultTxType={txDefaultType}
+        defaultCategory={txDefaultCategory}
         projects={workspace.projects}
         onSave={handleSaveTx}
       />

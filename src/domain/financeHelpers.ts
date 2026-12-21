@@ -60,6 +60,7 @@ export const FINANCE_EXPENSE_CATEGORIES = [
 ] as const;
 
 export const FINANCE_INCOME_CATEGORIES = [
+  { value: 'abono_proyecto', label: 'Abono de proyecto' },
   { value: 'pago_cliente', label: 'Pago de cliente' },
   { value: 'aporte_capital', label: 'Aporte de capital' },
   { value: 'otros_ingresos', label: 'Otros ingresos' },
@@ -135,6 +136,9 @@ export function validateFinanceTransactionInput(input: FinanceTransactionInput):
   }
   if (!input.txDate.trim()) {
     return 'La fecha es obligatoria.';
+  }
+  if (input.txType === 'ingreso' && input.category === 'abono_proyecto' && !input.projectId) {
+    return 'Selecciona el proyecto al que corresponde el abono.';
   }
   return null;
 }

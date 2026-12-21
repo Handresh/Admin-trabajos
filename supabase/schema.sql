@@ -400,6 +400,9 @@ create index if not exists idx_finance_tx_project on public.finance_transactions
 create index if not exists idx_finance_tx_created_by on public.finance_transactions (created_by);
 create index if not exists idx_finance_tx_obligation on public.finance_transactions (obligation_id);
 create index if not exists idx_finance_tx_recurring on public.finance_transactions (recurring_id);
+create index if not exists idx_finance_tx_project_advances
+  on public.finance_transactions (project_id, tx_date desc, created_at desc)
+  where tx_type = 'ingreso' and project_id is not null and category <> 'aporte_capital';
 create index if not exists idx_finance_obl_direction on public.finance_obligations (direction);
 create index if not exists idx_finance_obl_due_date on public.finance_obligations (due_date);
 create index if not exists idx_finance_obl_client on public.finance_obligations (client_id);
@@ -755,44 +758,16 @@ create policy "expenses_delete" on public.project_expenses
     )
   );
 
--- project_advances: abonos de proyecto
+-- project_advances: histórico de abonos (solo admin modifica; nuevos abonos se ingresan en Finanzas)
 create policy "advances_select" on public.project_advances
   for select to authenticated
   using (public.is_admin() or public.is_assigned_to_project(project_id));
 create policy "advances_insert" on public.project_advances
-  for insert to authenticated
-  with check (
-    public.is_admin()
-    or (
-      public.is_assigned_to_project(project_id)
-      and created_by = (select auth.uid())
-    )
-  );
+  for insert to authenticated with check (public.is_admin());
 create policy "advances_update" on public.project_advances
-  for update to authenticated
-  using (
-    public.is_admin()
-    or (
-      public.is_assigned_to_project(project_id)
-      and created_by = (select auth.uid())
-    )
-  )
-  with check (
-    public.is_admin()
-    or (
-      public.is_assigned_to_project(project_id)
-      and created_by = (select auth.uid())
-    )
-  );
+  for update to authenticated using (public.is_admin()) with check (public.is_admin());
 create policy "advances_delete" on public.project_advances
-  for delete to authenticated
-  using (
-    public.is_admin()
-    or (
-      public.is_assigned_to_project(project_id)
-      and created_by = (select auth.uid())
-    )
-  );
+  for delete to authenticated using (public.is_admin());
 
 -- apus y apu_resources: todos leen; solo admin crea, edita y elimina
 create policy "apus_read_all" on public.apus
@@ -1298,9 +1273,18 @@ grant execute on function public.record_logistics_purchases(jsonb) to authentica
 revoke all on function public.delete_logistics_purchase(uuid) from public, anon;
 grant execute on function public.delete_logistics_purchase(uuid) to authenticated;
 
--- finance_*: exclusivo para Administrador
-create policy "finance_tx_admin_select" on public.finance_transactions
-  for select to authenticated using (public.is_admin());
+-- finance_*: exclusivo para Administrador (salvo lectura de abonos de proyecto para asignados)
+create policy "finance_tx_select" on public.finance_transactions
+  for select to authenticated
+  using (
+    public.is_admin()
+    or (
+      tx_type = 'ingreso'
+      and project_id is not null
+      and category <> 'aporte_capital'
+      and public.is_assigned_to_project(project_id)
+    )
+  );
 create policy "finance_tx_admin_insert" on public.finance_transactions
   for insert to authenticated with check (public.is_admin());
 create policy "finance_tx_admin_update" on public.finance_transactions

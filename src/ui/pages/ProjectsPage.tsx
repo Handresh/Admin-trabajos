@@ -53,7 +53,6 @@ export const ProjectsPage: React.FC = () => {
     updateProjectEconomy,
     addProjectExpense,
     deleteProjectExpense,
-    addProjectAdvance,
     deleteProjectAdvance,
     deleteProject,
   } = useApp();
@@ -373,7 +372,6 @@ export const ProjectsPage: React.FC = () => {
                 onUpdateEconomy={updateProjectEconomy}
                 onAddExpense={addProjectExpense}
                 onDeleteExpense={deleteProjectExpense}
-                onAddAdvance={addProjectAdvance}
                 onDeleteAdvance={deleteProjectAdvance}
               />
             ) : (

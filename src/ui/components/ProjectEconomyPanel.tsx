@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Banknote, Image, Layers, Pencil, Plus, Receipt, Trash2, Wallet } from 'lucide-react';
 import { formatCLP, formatDateCL } from '@/domain/currency';
+import { FINANCE_PAYMENT_METHOD_LABELS } from '@/domain/financeHelpers';
 import {
   calculateProjectEconomySummary,
   calculateProjectFinanceIncome,
@@ -12,8 +13,6 @@ import type {
   Apu,
   FinanceTransaction,
   Project,
-  ProjectAdvanceInput,
-  ProjectAdvanceMethod,
   ProjectEconomyCategory,
   ProjectEconomyEstimates,
   ProjectExpenseInput,
@@ -34,7 +33,6 @@ interface ProjectEconomyPanelProps {
   ) => Promise<void>;
   onAddExpense: (projectId: string, input: ProjectExpenseInput) => Promise<void>;
   onDeleteExpense: (projectId: string, expenseId: string) => Promise<void>;
-  onAddAdvance: (projectId: string, input: ProjectAdvanceInput) => Promise<void>;
   onDeleteAdvance: (projectId: string, advanceId: string) => Promise<void>;
 }
 
@@ -49,7 +47,6 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
   onUpdateEconomy,
   onAddExpense,
   onDeleteExpense,
-  onAddAdvance,
   onDeleteAdvance,
 }) => {
   const [editingEstimates, setEditingEstimates] = useState(false);
@@ -71,12 +68,6 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
   const [savingExpense, setSavingExpense] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
 
-  const [advanceMethod, setAdvanceMethod] = useState<ProjectAdvanceMethod>('transferencia');
-  const [advanceDescription, setAdvanceDescription] = useState('');
-  const [advanceAmountText, setAdvanceAmountText] = useState('');
-  const [advanceDate, setAdvanceDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [advanceRef, setAdvanceRef] = useState('');
-  const [savingAdvance, setSavingAdvance] = useState(false);
   const [viewerReceipt, setViewerReceipt] = useState<{
     title: string;
     subtitle?: string;
@@ -164,29 +155,40 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
     }
   };
 
-  const handleAddAdvanceSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingAdvance(true);
-    try {
-      await onAddAdvance(project.id, {
-        amount: Number(advanceAmountText) || 0,
-        date: advanceDate,
-        description: advanceDescription,
-        method: advanceMethod,
-        bank: '',
-        senderName: '',
-        operationNumber: advanceRef,
-      });
-      setAdvanceDescription('');
-      setAdvanceAmountText('');
-      setAdvanceRef('');
-    } finally {
-      setSavingAdvance(false);
-    }
-  };
-
   const categoriesToShow =
     categoryFilter === 'all' ? PROJECT_ECONOMY_CATEGORY_ORDER : [categoryFilter];
+
+  const fieldBalance = summary.totalPaidByClient - summary.fieldSpent;
+  const projectFinanceAdvances = financeTransactions.filter(
+    (tx) =>
+      tx.projectId === project.id &&
+      tx.txType === 'ingreso' &&
+      tx.category !== 'aporte_capital',
+  );
+  const combinedAdvances = [
+    ...projectFinanceAdvances.map((tx) => ({
+      id: `fin-${tx.id}`,
+      source: 'finanzas' as const,
+      description: tx.description,
+      amount: tx.amount,
+      date: tx.txDate,
+      methodLabel: FINANCE_PAYMENT_METHOD_LABELS[tx.paymentMethod] ?? tx.paymentMethod,
+      meta: [tx.counterparty, tx.documentRef].filter(Boolean).join(' • '),
+      receiptPath: '',
+      legacyAdvanceId: null as string | null,
+    })),
+    ...(project.advances ?? []).map((adv) => ({
+      id: `leg-${adv.id}`,
+      source: 'legacy' as const,
+      description: adv.description,
+      amount: adv.amount,
+      date: adv.date,
+      methodLabel: adv.method === 'transferencia' ? 'Transferencia' : 'Efectivo',
+      meta: [adv.bank, adv.operationNumber].filter(Boolean).join(' • '),
+      receiptPath: adv.receiptPath,
+      legacyAdvanceId: adv.id,
+    })),
+  ].sort((a, b) => b.date.localeCompare(a.date));
 
   const isNegativeBalance = summary.availableBalance < 0;
   const paidBreakdownTitle =
@@ -695,144 +697,66 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
         </div>
       </div>
 
-      {/* Abonos y rendición (sincronizado con WorkDesk Gastos) */}
+      {/* Abonos de Finanzas y rendición (sincronizado con WorkDesk Gastos) */}
       <div className="rounded-xl border border-black/[0.07] bg-white p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Banknote className="h-4 w-4 text-[#34C759]" />
             <div>
               <h4 className="text-xs font-semibold text-[#1D1D1F]">
-                Abonos y Rendición de Terreno (Materiales + Maq. y Herram.)
+                Abonos de Finanzas y Rendición de Terreno (Materiales + Maq. y Herram.)
               </h4>
               <p className="text-[11px] text-[#6E6E73]">
-                Control de dinero entregado a rendir y comprobantes subidos desde WorkDesk Gastos.
+                Abonos ingresados desde el módulo Finanzas sincronizados en tiempo real con WorkDesk Gastos.
               </p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs">
             <span>
-              Abonos: <strong className="text-[#1D1D1F]">{formatCLP(summary.totalAdvances)}</strong>
+              Abonos:{' '}
+              <strong className="text-[#1D1D1F]">{formatCLP(summary.totalPaidByClient)}</strong>
             </span>
             <span>
-              Gastado terreno: <strong className="text-[#1D1D1F]">{formatCLP(summary.fieldSpent)}</strong>
+              Gastado terreno:{' '}
+              <strong className="text-[#1D1D1F]">{formatCLP(summary.fieldSpent)}</strong>
             </span>
             <span>
-              Saldo por rendir:{' '}
-              <strong
-                className={
-                  summary.advanceBalance < 0 ? 'text-[#FF3B30]' : 'text-[#1E7E34]'
-                }
-              >
-                {formatCLP(summary.advanceBalance)}
+              Saldo terreno:{' '}
+              <strong className={fieldBalance < 0 ? 'text-[#FF3B30]' : 'text-[#1E7E34]'}>
+                {formatCLP(fieldBalance)}
               </strong>
             </span>
           </div>
         </div>
 
-        {canEdit && (
-          <form
-            onSubmit={(e) => void handleAddAdvanceSubmit(e)}
-            className="mb-3 grid grid-cols-1 gap-2 rounded-xl border border-black/[0.07] bg-[#F5F5F7] p-3 sm:grid-cols-12"
-          >
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-[10px] font-semibold uppercase text-[#6E6E73]">
-                Método
-              </label>
-              <select
-                className="mac-input !py-1.5 text-xs"
-                value={advanceMethod}
-                onChange={(e) => setAdvanceMethod(e.target.value as ProjectAdvanceMethod)}
-              >
-                <option value="transferencia">Transferencia</option>
-                <option value="efectivo">Efectivo</option>
-              </select>
-            </div>
-            <div className="sm:col-span-4">
-              <label className="mb-1 block text-[10px] font-semibold uppercase text-[#6E6E73]">
-                Descripción *
-              </label>
-              <input
-                required
-                className="mac-input !py-1.5 text-xs"
-                placeholder="Ej: Anticipo compra materiales"
-                value={advanceDescription}
-                onChange={(e) => setAdvanceDescription(e.target.value)}
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-[10px] font-semibold uppercase text-[#6E6E73]">
-                Monto CLP *
-              </label>
-              <input
-                required
-                type="number"
-                min={1}
-                step="1"
-                className="mac-input !py-1.5 text-right text-xs"
-                placeholder="0"
-                value={advanceAmountText}
-                onChange={(e) => setAdvanceAmountText(e.target.value)}
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-[10px] font-semibold uppercase text-[#6E6E73]">
-                Fecha
-              </label>
-              <input
-                type="date"
-                className="mac-input !py-1.5 text-xs"
-                value={advanceDate}
-                onChange={(e) => setAdvanceDate(e.target.value)}
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-[10px] font-semibold uppercase text-[#6E6E73]">
-                N° Operación
-              </label>
-              <div className="flex gap-1.5">
-                <input
-                  className="mac-input !py-1.5 text-xs"
-                  placeholder="OP-123"
-                  value={advanceRef}
-                  onChange={(e) => setAdvanceRef(e.target.value)}
-                />
-                <button
-                  type="submit"
-                  disabled={savingAdvance}
-                  className="mac-btn-primary shrink-0 !px-2.5 !py-1.5 text-xs"
-                  title="Registrar abono"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-          </form>
-        )}
-
-        {(project.advances ?? []).length === 0 ? (
+        {combinedAdvances.length === 0 ? (
           <p className="py-3 text-center text-[11px] text-[#8E8E93]">
-            No hay abonos registrados en este proyecto.
+            No hay abonos registrados desde Finanzas en este proyecto.
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {(project.advances ?? []).map((adv) => (
+            {combinedAdvances.map((adv) => (
               <div
                 key={adv.id}
                 className="flex items-center justify-between gap-2 rounded-lg border border-black/[0.06] bg-[#FAFAFC] px-3 py-2 text-xs"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
+                    {adv.source === 'finanzas' && (
+                      <span className="shrink-0 rounded bg-[#34C759]/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-[#1E7E34]">
+                        Finanzas
+                      </span>
+                    )}
                     <span className="truncate font-medium text-[#1D1D1F]">
                       {adv.description}
                     </span>
                     <span className="shrink-0 rounded bg-black/[0.06] px-1.5 py-0.5 text-[9px] font-semibold uppercase text-[#48484A]">
-                      {adv.method === 'transferencia' ? 'Transferencia' : 'Efectivo'}
+                      {adv.methodLabel}
                     </span>
                   </div>
                   <p className="text-[10px] text-[#6E6E73]">
                     {formatDateCL(adv.date)}
-                    {adv.bank ? ` • ${adv.bank}` : ''}
-                    {adv.operationNumber ? ` • ${adv.operationNumber}` : ''}
+                    {adv.meta ? ` • ${adv.meta}` : ''}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
@@ -845,7 +769,7 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
                       onClick={() =>
                         setViewerReceipt({
                           title: adv.description,
-                          subtitle: `${formatDateCL(adv.date)}${adv.bank ? ` • ${adv.bank}` : ''}`,
+                          subtitle: `${formatDateCL(adv.date)}${adv.meta ? ` • ${adv.meta}` : ''}`,
                           path: adv.receiptPath,
                         })
                       }
@@ -855,20 +779,20 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
                       <Image className="h-3.5 w-3.5" />
                     </button>
                   )}
-                  {canEdit && (
+                  {canEdit && adv.legacyAdvanceId && (
                     <button
                       type="button"
                       onClick={() => {
                         if (
                           window.confirm(
-                            `¿Eliminar el abono "${adv.description}" (${formatCLP(adv.amount)})?`,
+                            `¿Eliminar el abono histórico "${adv.description}" (${formatCLP(adv.amount)})?`,
                           )
                         ) {
-                          void onDeleteAdvance(project.id, adv.id);
+                          void onDeleteAdvance(project.id, adv.legacyAdvanceId!);
                         }
                       }}
                       className="rounded p-1 text-[#8E8E93] hover:bg-black/5 hover:text-[#FF3B30]"
-                      title="Eliminar abono"
+                      title="Eliminar abono histórico"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
