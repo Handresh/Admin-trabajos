@@ -32,7 +32,6 @@ export const LaborEditorModal: React.FC<LaborEditorModalProps> = ({
   const [name, setName] = useState('');
   const [category, setCategory] = useState<LaborCategory>('mano_obra');
   const [unit, setUnit] = useState('hr');
-  const [defaultYieldText, setDefaultYieldText] = useState('');
   const [unitPriceText, setUnitPriceText] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
@@ -43,14 +42,12 @@ export const LaborEditorModal: React.FC<LaborEditorModalProps> = ({
       setName(laborItem.name);
       setCategory(laborItem.category);
       setUnit(laborItem.unit);
-      setDefaultYieldText(laborItem.defaultYield ? String(laborItem.defaultYield) : '');
       setUnitPriceText(laborItem.unitPrice > 0 ? String(laborItem.unitPrice) : '');
       setNotes(laborItem.notes);
     } else {
       setName('');
       setCategory('mano_obra');
       setUnit('hr');
-      setDefaultYieldText('');
       setUnitPriceText('');
       setNotes('');
     }
@@ -82,13 +79,12 @@ export const LaborEditorModal: React.FC<LaborEditorModalProps> = ({
     setSaving(true);
     try {
       const parsedPrice = unitPriceText.trim() === '' ? 0 : Number(unitPriceText);
-      const parsedYield = defaultYieldText.trim() === '' ? 1 : Number(defaultYieldText);
       await onSave(
         {
           name,
           category,
           unit,
-          defaultYield: Number.isFinite(parsedYield) && parsedYield >= 0 ? parsedYield : 1,
+          defaultYield: 1,
           unitPrice: Number.isFinite(parsedPrice) && parsedPrice >= 0 ? parsedPrice : 0,
           notes,
         },
@@ -228,7 +224,7 @@ export const LaborEditorModal: React.FC<LaborEditorModalProps> = ({
             Datos de referencia (opcionales)
           </p>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-            <div className="sm:col-span-4">
+            <div className="sm:col-span-5">
               <label className="mb-1 block text-xs font-medium text-[#48484A]">
                 Precio Unitario CLP
               </label>
@@ -243,20 +239,7 @@ export const LaborEditorModal: React.FC<LaborEditorModalProps> = ({
                 onChange={(e) => setUnitPriceText(e.target.value)}
               />
             </div>
-            <div className="sm:col-span-3">
-              <label className="mb-1 block text-xs font-medium text-[#48484A]">Rendimiento</label>
-              <input
-                type="number"
-                min={0}
-                step="0.01"
-                disabled={readOnly}
-                className="mac-input text-right"
-                placeholder="Opcional"
-                value={defaultYieldText}
-                onChange={(e) => setDefaultYieldText(e.target.value)}
-              />
-            </div>
-            <div className="sm:col-span-5">
+            <div className="sm:col-span-7">
               <label className="mb-1 block text-xs font-medium text-[#48484A]">Notas</label>
               <input
                 disabled={readOnly}
