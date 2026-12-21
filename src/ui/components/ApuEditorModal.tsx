@@ -10,7 +10,15 @@ import {
   normalizeApuCategoryPrefix,
 } from '@/domain/apuCalculator';
 import { formatCLP } from '@/domain/currency';
-import type { Apu, ApuInput, ApuResourceCategory, ApuResourceInput, Material } from '@/domain/types';
+import type {
+  Apu,
+  ApuInput,
+  ApuResourceCategory,
+  ApuResourceInput,
+  LaborItem,
+  Material,
+} from '@/domain/types';
+import { LaborAutocompleteInput } from './LaborAutocompleteInput';
 import { MaterialAutocompleteInput } from './MaterialAutocompleteInput';
 import { Modal } from './Modal';
 
@@ -19,6 +27,7 @@ interface ApuEditorModalProps {
   apu: Apu | null;
   existingApus: Apu[];
   materials: Material[];
+  laborItems: LaborItem[];
   readOnly: boolean;
   onClose: () => void;
   onSave: (input: ApuInput, existingId?: string) => Promise<void>;
@@ -38,6 +47,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
   apu,
   existingApus,
   materials,
+  laborItems,
   readOnly,
   onClose,
   onSave,
@@ -67,6 +77,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
               quantity: r.quantity,
               unitPrice: r.unitPrice,
               materialId: r.materialId ?? null,
+              laborItemId: r.laborItemId ?? null,
             }))
           : [createEmptyResource()],
       );
@@ -311,6 +322,10 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                         updateResource(idx, {
                           category: nextCategory,
                           materialId: nextCategory === 'materiales' ? res.materialId : null,
+                          laborItemId:
+                            nextCategory === 'mano_obra' || nextCategory === 'otros'
+                              ? res.laborItemId
+                              : null,
                         });
                       }}
                     >
@@ -342,6 +357,31 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                             quantity: mat.defaultYield ?? 1,
                             unitPrice: mat.unitPrice,
                             materialId: mat.id,
+                            laborItemId: null,
+                          })
+                        }
+                      />
+                    ) : (res.category === 'mano_obra' || res.category === 'otros') && !readOnly ? (
+                      <LaborAutocompleteInput
+                        value={res.description}
+                        laborItems={laborItems}
+                        categoryFilter={res.category === 'otros' ? 'servicios' : 'mano_obra'}
+                        linkedLaborItemId={res.laborItemId}
+                        disabled={readOnly}
+                        onChange={(nextDescription) =>
+                          updateResource(idx, {
+                            description: nextDescription,
+                            laborItemId: null,
+                          })
+                        }
+                        onSelectLaborItem={(item) =>
+                          updateResource(idx, {
+                            description: item.name,
+                            unit: item.unit,
+                            quantity: item.defaultYield || 1,
+                            unitPrice: item.unitPrice > 0 ? item.unitPrice : res.unitPrice,
+                            laborItemId: item.id,
+                            materialId: null,
                           })
                         }
                       />

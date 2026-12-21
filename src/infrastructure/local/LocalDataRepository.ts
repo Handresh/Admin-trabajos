@@ -6,6 +6,7 @@ import type {
   Apu,
   Client,
   CompanySettings,
+  LaborItem,
   Material,
   Profile,
   Project,
@@ -105,6 +106,19 @@ export class LocalDataRepository implements DataRepository {
               ? m.defaultYield
               : 1,
         })),
+        laborItems: Array.isArray(parsed.laborItems)
+          ? parsed.laborItems.map((item) => ({
+              ...item,
+              category: item.category === 'servicios' ? 'servicios' : 'mano_obra',
+              defaultYield:
+                typeof item.defaultYield === 'number' && Number.isFinite(item.defaultYield)
+                  ? item.defaultYield
+                  : 1,
+              unitPrice: Number.isFinite(item.unitPrice) ? item.unitPrice : 0,
+            }))
+          : this.environment === 'demo'
+            ? createSeedSnapshot().laborItems
+            : [],
       };
     } catch {
       const initial = this.createInitialSnapshot();
@@ -271,6 +285,24 @@ export class LocalDataRepository implements DataRepository {
     const snapshot = this.readSnapshot();
     const materials = (snapshot.materials ?? []).filter((m) => m.id !== materialId);
     this.writeSnapshot({ ...snapshot, materials }, summary);
+  }
+
+  async saveLaborItem(item: LaborItem, summary = 'Mano de obra guardada'): Promise<LaborItem> {
+    const snapshot = this.readSnapshot();
+    const currentItems = snapshot.laborItems ?? [];
+    const idx = currentItems.findIndex((entry) => entry.id === item.id);
+    const laborItems =
+      idx >= 0
+        ? currentItems.map((entry) => (entry.id === item.id ? item : entry))
+        : [item, ...currentItems];
+    this.writeSnapshot({ ...snapshot, laborItems }, summary);
+    return item;
+  }
+
+  async deleteLaborItem(laborItemId: string, summary = 'Registro eliminado'): Promise<void> {
+    const snapshot = this.readSnapshot();
+    const laborItems = (snapshot.laborItems ?? []).filter((entry) => entry.id !== laborItemId);
+    this.writeSnapshot({ ...snapshot, laborItems }, summary);
   }
 
   async createProfile(profile: Profile, summary = 'Nuevo usuario agregado'): Promise<Profile> {

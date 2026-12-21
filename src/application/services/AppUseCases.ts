@@ -11,6 +11,12 @@ import {
   validateClientInput,
 } from '@/domain/clientHelpers';
 import {
+  generateNextLaborCode,
+  getLaborCodePrefix,
+  normalizeLaborFields,
+  validateLaborInput,
+} from '@/domain/laborHelpers';
+import {
   generateNextMaterialCode,
   normalizeMaterialFields,
   validateMaterialInput,
@@ -28,6 +34,7 @@ import {
   canEditProjectDetails,
   canEditQuote,
   canManageApus,
+  canManageLaborItems,
   canManageMaterials,
   canManageTeam,
   canUpdateProjectWork,
@@ -53,6 +60,8 @@ import type {
   CompanySettings,
   ConvertQuoteToProjectInput,
   CreateProfileInput,
+  LaborItem,
+  LaborItemInput,
   Material,
   MaterialInput,
   Profile,
@@ -135,6 +144,7 @@ export class AppUseCases {
       projects: visibleProjects,
       apus: snapshot.apus,
       materials: snapshot.materials,
+      laborItems: snapshot.laborItems,
     };
   }
 
@@ -1216,5 +1226,98 @@ export class AppUseCases {
       throw new Error('Material no encontrado.');
     }
     await this.repo.deleteMaterial(materialId, `Material ${existing.code} eliminado`);
+  }
+
+  async createLaborItem(user: Profile, input: LaborItemInput): Promise<LaborItem> {
+    if (!canManageLaborItems(user)) {
+      throw new Error('Solo el Administrador puede crear mano de obra o servicios.');
+    }
+    const validationError = validateLaborInput(input);
+    if (validationError) {
+      throw new Error(validationError);
+    }
+
+    const clean = normalizeLaborFields(input);
+    const snapshot = await this.repo.getSnapshot();
+    const code = generateNextLaborCode(
+      clean.category,
+      snapshot.laborItems.map((item) => item.code),
+    );
+
+    const timestamp = nowIso();
+    const laborItem: LaborItem = {
+      id: createId(),
+      code,
+      name: clean.name,
+      unit: clean.unit,
+      category: clean.category,
+      defaultYield: clean.defaultYield,
+      unitPrice: clean.unitPrice,
+      notes: clean.notes,
+      createdBy: user.id,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+
+    return this.repo.saveLaborItem(
+      laborItem,
+      `Nuevo registro en Mano de Obra: ${laborItem.code} — ${laborItem.name}`,
+    );
+  }
+
+  async updateLaborItem(
+    user: Profile,
+    laborItemId: string,
+    input: LaborItemInput,
+  ): Promise<LaborItem> {
+    if (!canManageLaborItems(user)) {
+      throw new Error('Solo el Administrador puede editar mano de obra o servicios.');
+    }
+    const validationError = validateLaborInput(input);
+    if (validationError) {
+      throw new Error(validationError);
+    }
+
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.laborItems.find((item) => item.id === laborItemId);
+    if (!existing) {
+      throw new Error('Registro de mano de obra o servicio no encontrado.');
+    }
+
+    const clean = normalizeLaborFields(input);
+    const nextPrefix = getLaborCodePrefix(clean.category);
+    const keepsSamePrefix = existing.code.toUpperCase().startsWith(`${nextPrefix}-`);
+    const code = keepsSamePrefix
+      ? existing.code
+      : generateNextLaborCode(
+          clean.category,
+          snapshot.laborItems.filter((item) => item.id !== existing.id).map((item) => item.code),
+        );
+
+    const updated: LaborItem = {
+      ...existing,
+      code,
+      name: clean.name,
+      unit: clean.unit,
+      category: clean.category,
+      defaultYield: clean.defaultYield,
+      unitPrice: clean.unitPrice,
+      notes: clean.notes,
+      updatedAt: nowIso(),
+    };
+
+    return this.repo.saveLaborItem(updated, `Mano de obra actualizada: ${updated.code}`);
+  }
+
+  async deleteLaborItem(user: Profile, laborItemId: string): Promise<void> {
+    if (!canManageLaborItems(user)) {
+      throw new Error('Solo el Administrador puede eliminar mano de obra o servicios.');
+    }
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.laborItems.find((item) => item.id === laborItemId);
+    if (!existing) {
+      throw new Error('Registro de mano de obra o servicio no encontrado.');
+    }
+    await this.repo.deleteLaborItem(laborItemId, `Registro ${existing.code} eliminado`);
   }
 }

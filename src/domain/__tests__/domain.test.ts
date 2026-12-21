@@ -6,13 +6,21 @@ import {
   canEditClient,
   canEditQuote,
   canManageApus,
+  canManageLaborItems,
   canManageMaterials,
   canViewApus,
+  canViewLaborItems,
   canViewMaterials,
   canViewProject,
   canViewProjectBudget,
   canViewQuote,
 } from '../permissions';
+import {
+  generateNextLaborCode,
+  normalizeLaborFields,
+  searchLaborItems,
+  validateLaborInput,
+} from '../laborHelpers';
 import {
   generateNextMaterialCode,
   normalizeMaterialFields,
@@ -757,5 +765,91 @@ describe('Economía del proyecto', () => {
         operationNumber: '',
       }),
     ).toBe('El monto del abono debe ser mayor a 0.');
+  });
+});
+
+describe('Catálogo de Mano de Obra y Servicios', () => {
+  it('genera códigos correlativos MO/SER, valida, normaliza, filtra y respeta permisos', () => {
+    expect(generateNextLaborCode('mano_obra', ['MO-001', 'SER-002'])).toBe('MO-002');
+    expect(generateNextLaborCode('servicios', ['MO-003', 'SER-001'])).toBe('SER-002');
+    expect(generateNextLaborCode('mano_obra', [])).toBe('MO-001');
+    expect(generateNextLaborCode('servicios', [])).toBe('SER-001');
+
+    expect(
+      validateLaborInput({
+        name: '   ',
+        unit: 'hr',
+        category: 'mano_obra',
+        defaultYield: 1,
+        unitPrice: 0,
+        notes: '',
+      }),
+    ).toBe('El nombre de la mano de obra o servicio es obligatorio.');
+
+    expect(
+      validateLaborInput({
+        name: 'Gasfiter',
+        unit: ' ',
+        category: 'mano_obra',
+        defaultYield: 1,
+        unitPrice: 0,
+        notes: '',
+      }),
+    ).toBe('La unidad de medida es obligatoria.');
+
+    const normalized = normalizeLaborFields({
+      name: '  Maestro Eléctrico  ',
+      unit: '',
+      category: 'mano_obra',
+      defaultYield: 1.23456,
+      unitPrice: 12000.6,
+      notes: '  SEC  ',
+    });
+    expect(normalized).toEqual({
+      name: 'Maestro Eléctrico',
+      unit: 'hr',
+      category: 'mano_obra',
+      defaultYield: 1.235,
+      unitPrice: 12001,
+      notes: 'SEC',
+    });
+
+    const items = [
+      {
+        id: 'l1',
+        code: 'MO-001',
+        name: 'Maestro Eléctrico SEC',
+        unit: 'hr',
+        category: 'mano_obra' as const,
+        defaultYield: 1,
+        unitPrice: 12000,
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'l2',
+        code: 'SER-001',
+        name: 'Certificación SEC TE1',
+        unit: 'GL',
+        category: 'servicios' as const,
+        defaultYield: 1,
+        unitPrice: 180000,
+        notes: 'Tramitación',
+        createdBy: adminUser.id,
+        createdAt: '',
+        updatedAt: '',
+      },
+    ];
+
+    expect(searchLaborItems(items, 'electrico', 'all')).toHaveLength(1);
+    expect(searchLaborItems(items, '', 'servicios')).toEqual([items[1]]);
+    expect(searchLaborItems(items, 'sec', 'mano_obra')).toEqual([items[0]]);
+
+    expect(canViewLaborItems(adminUser)).toBe(true);
+    expect(canViewLaborItems(employeeA)).toBe(true);
+    expect(canManageLaborItems(adminUser)).toBe(true);
+    expect(canManageLaborItems(employeeA)).toBe(false);
   });
 });

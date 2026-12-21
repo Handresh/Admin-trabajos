@@ -32,5 +32,6 @@ export function createCleanProductionSnapshot(): WorkspaceSnapshot {
     projects: [],
     apus: [],
     materials: [],
+    laborItems: [],
   };
 }

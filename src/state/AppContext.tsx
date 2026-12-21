@@ -7,6 +7,7 @@ import type {
   ConvertQuoteToProjectInput,
   CreateProfileInput,
   DataMode,
+  LaborItemInput,
   MaterialInput,
   Profile,
   ProjectAdvanceInput,
@@ -87,6 +88,9 @@ interface AppContextValue {
   createMaterial: (input: MaterialInput) => Promise<void>;
   updateMaterial: (materialId: string, input: MaterialInput) => Promise<void>;
   deleteMaterial: (materialId: string) => Promise<void>;
+  createLaborItem: (input: LaborItemInput) => Promise<void>;
+  updateLaborItem: (laborItemId: string, input: LaborItemInput) => Promise<void>;
+  deleteLaborItem: (laborItemId: string) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -424,6 +428,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       runAction(async () => {
         await useCases.deleteMaterial(requireUser(), materialId);
       }, 'Material eliminado'),
+    createLaborItem: (input) =>
+      runAction(async () => {
+        await useCases.createLaborItem(requireUser(), input);
+      }, 'Mano de obra / servicio guardado'),
+    updateLaborItem: (laborItemId, input) =>
+      runAction(async () => {
+        await useCases.updateLaborItem(requireUser(), laborItemId, input);
+      }, 'Mano de obra / servicio actualizado'),
+    deleteLaborItem: (laborItemId) =>
+      runAction(async () => {
+        await useCases.deleteLaborItem(requireUser(), laborItemId);
+      }, 'Registro eliminado'),
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

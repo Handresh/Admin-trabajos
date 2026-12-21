@@ -110,6 +110,20 @@ create table if not exists public.materials (
   updated_at timestamptz not null default now()
 );
 
+create table if not exists public.labor_items (
+  id uuid primary key default gen_random_uuid(),
+  code text not null unique,
+  name text not null,
+  unit text not null default 'hr',
+  category text not null default 'mano_obra' check (category in ('mano_obra', 'servicios')),
+  default_yield numeric(12,3) not null default 1,
+  unit_price bigint not null default 0,
+  notes text not null default '',
+  created_by uuid not null references public.profiles (id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 create table if not exists public.apu_resources (
   id uuid primary key default gen_random_uuid(),
   apu_id uuid not null references public.apus (id) on delete cascade,
@@ -120,6 +134,7 @@ create table if not exists public.apu_resources (
   unit_price bigint not null default 0,
   subtotal bigint not null default 0,
   material_id uuid references public.materials (id) on delete set null,
+  labor_item_id uuid references public.labor_items (id) on delete set null,
   position integer not null default 0
 );
 
@@ -232,6 +247,9 @@ create index if not exists idx_apu_resources_apu on public.apu_resources (apu_id
 create index if not exists idx_apu_resources_material on public.apu_resources (material_id);
 create index if not exists idx_apus_created_by on public.apus (created_by);
 create index if not exists idx_materials_created_by on public.materials (created_by);
+create index if not exists idx_labor_items_created_by on public.labor_items (created_by);
+create index if not exists idx_labor_items_category on public.labor_items (category);
+create index if not exists idx_apu_resources_labor_item on public.apu_resources (labor_item_id);
 create index if not exists idx_projects_client on public.projects (client_id);
 create index if not exists idx_projects_quote on public.projects (quote_id);
 create index if not exists idx_projects_created_by on public.projects (created_by);
@@ -311,6 +329,10 @@ drop trigger if exists trg_materials_updated_at on public.materials;
 create trigger trg_materials_updated_at before update on public.materials
 for each row execute function public.set_updated_at();
 
+drop trigger if exists trg_labor_items_updated_at on public.labor_items;
+create trigger trg_labor_items_updated_at before update on public.labor_items
+for each row execute function public.set_updated_at();
+
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
@@ -367,6 +389,7 @@ alter table public.project_advances enable row level security;
 alter table public.apus enable row level security;
 alter table public.apu_resources enable row level security;
 alter table public.materials enable row level security;
+alter table public.labor_items enable row level security;
 
 -- company_settings: todos leen (para PDF), solo admin edita
 create policy "company_read_all" on public.company_settings
@@ -631,6 +654,16 @@ create policy "materials_admin_update" on public.materials
 create policy "materials_admin_delete" on public.materials
   for delete to authenticated using (public.is_admin());
 
+-- labor_items: todos leen; solo admin crea, edita y elimina
+create policy "labor_items_read_all" on public.labor_items
+  for select to authenticated using (true);
+create policy "labor_items_admin_insert" on public.labor_items
+  for insert to authenticated with check (public.is_admin());
+create policy "labor_items_admin_update" on public.labor_items
+  for update to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "labor_items_admin_delete" on public.labor_items
+  for delete to authenticated using (public.is_admin());
+
 -- -----------------------------------------------------------------------------
 -- 4. Publicación Realtime
 -- -----------------------------------------------------------------------------
@@ -648,7 +681,8 @@ alter publication supabase_realtime add table
   public.project_advances,
   public.apus,
   public.apu_resources,
-  public.materials;
+  public.materials,
+  public.labor_items;
 
 alter table public.project_expenses replica identity full;
 alter table public.project_advances replica identity full;

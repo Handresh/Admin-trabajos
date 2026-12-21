@@ -4,6 +4,7 @@ import {
   Eye,
   FileText,
   FolderPlus,
+  HardHat,
   Layers,
   Package,
   Pencil,
@@ -15,6 +16,10 @@ import {
 } from 'lucide-react';
 import { getClientDisplayName, getClientPrimaryAddress } from '@/domain/clientHelpers';
 import { DEFAULT_TAX_PERCENT, formatCLP, formatDateCL } from '@/domain/currency';
+import {
+  LABOR_CATEGORY_LABELS,
+  searchLaborItems,
+} from '@/domain/laborHelpers';
 import { searchMaterials } from '@/domain/materialHelpers';
 import {
   canApproveOrRejectQuote,
@@ -23,6 +28,7 @@ import {
   canDeleteQuote,
   canEditQuote,
   canManageApus,
+  canManageLaborItems,
   canManageMaterials,
   canSubmitQuoteForReview,
   isAdmin,
@@ -32,6 +38,9 @@ import type {
   Apu,
   ApuInput,
   ConvertQuoteToProjectInput,
+  LaborCategory,
+  LaborItem,
+  LaborItemInput,
   Material,
   MaterialInput,
   ProjectPriority,
@@ -44,13 +53,14 @@ import { useApp } from '@/state/AppContext';
 import { ApuEditorModal } from '@/ui/components/ApuEditorModal';
 import { ApuPickerModal } from '@/ui/components/ApuPickerModal';
 import { EmptyState } from '@/ui/components/EmptyState';
+import { LaborEditorModal } from '@/ui/components/LaborEditorModal';
 import { MaterialEditorModal } from '@/ui/components/MaterialEditorModal';
 import { Modal } from '@/ui/components/Modal';
 import { QuotePreviewModal } from '@/ui/components/QuotePreviewModal';
 import { StatusBadge } from '@/ui/components/StatusBadge';
 
 type FilterStatus = 'all' | QuoteStatus;
-type SectionTab = 'quotes' | 'apus' | 'materials';
+type SectionTab = 'quotes' | 'apus' | 'materials' | 'labor';
 
 interface QuoteFormState {
   clientId: string;
@@ -79,6 +89,9 @@ export const QuotesPage: React.FC = () => {
     createMaterial,
     updateMaterial,
     deleteMaterial,
+    createLaborItem,
+    updateLaborItem,
+    deleteLaborItem,
   } = useApp();
 
   const [sectionTab, setSectionTab] = useState<SectionTab>('quotes');
@@ -89,6 +102,10 @@ export const QuotesPage: React.FC = () => {
   const [materialSearch, setMaterialSearch] = useState('');
   const [materialEditorOpen, setMaterialEditorOpen] = useState(false);
   const [editingMaterial, setEditingMaterial] = useState<Material | null>(null);
+  const [laborSearch, setLaborSearch] = useState('');
+  const [laborCategoryFilter, setLaborCategoryFilter] = useState<'all' | LaborCategory>('all');
+  const [laborEditorOpen, setLaborEditorOpen] = useState(false);
+  const [editingLaborItem, setEditingLaborItem] = useState<LaborItem | null>(null);
 
   const [filter, setFilter] = useState<FilterStatus>('all');
   const [editorOpen, setEditorOpen] = useState(false);
@@ -147,6 +164,7 @@ export const QuotesPage: React.FC = () => {
   const admin = isAdmin(currentUser);
   const manageApus = canManageApus(currentUser);
   const manageMaterials = canManageMaterials(currentUser);
+  const manageLabor = canManageLaborItems(currentUser);
   const clientById = new Map(workspace.clients.map((c) => [c.id, c]));
   const profileById = new Map(workspace.profiles.map((p) => [p.id, p]));
 
@@ -312,6 +330,20 @@ export const QuotesPage: React.FC = () => {
     }
   };
 
+  const handleSaveLaborItem = async (input: LaborItemInput, existingId?: string) => {
+    if (existingId) {
+      await updateLaborItem(existingId, input);
+    } else {
+      await createLaborItem(input);
+    }
+  };
+
+  const filteredLaborItems = searchLaborItems(
+    workspace.laborItems,
+    laborSearch,
+    laborCategoryFilter,
+  );
+
   const handleSave = async (submitForReview = false) => {
     setSaving(true);
     try {
@@ -469,6 +501,28 @@ export const QuotesPage: React.FC = () => {
               {workspace.materials.length}
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setSectionTab('labor')}
+            className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-xs font-semibold transition ${
+              sectionTab === 'labor'
+                ? 'bg-[#D97706] text-white shadow-sm'
+                : 'bg-[#D97706]/12 text-[#B45309] hover:bg-[#D97706]/20'
+            }`}
+          >
+            <HardHat className="h-3.5 w-3.5" />
+            <span>Mano de Obra</span>
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                sectionTab === 'labor'
+                  ? 'bg-white/25 text-white'
+                  : 'bg-[#D97706]/15 text-[#B45309]'
+              }`}
+            >
+              {workspace.laborItems.length}
+            </span>
+          </button>
         </div>
 
         {sectionTab === 'quotes' && canCreateQuote(currentUser) && (
@@ -505,9 +559,179 @@ export const QuotesPage: React.FC = () => {
             <span>Nuevo Material</span>
           </button>
         )}
+
+        {sectionTab === 'labor' && manageLabor && (
+          <button
+            type="button"
+            onClick={() => {
+              setEditingLaborItem(null);
+              setLaborEditorOpen(true);
+            }}
+            className="mac-btn-primary !bg-[#D97706] hover:!bg-[#B45309]"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Nueva Mano de Obra</span>
+          </button>
+        )}
       </div>
 
-      {sectionTab === 'materials' ? (
+      {sectionTab === 'labor' ? (
+        <div className="space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative max-w-md flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8E8E93]" />
+              <input
+                type="text"
+                className="mac-input pl-9"
+                placeholder="Buscar por código, especialidad o servicio…"
+                value={laborSearch}
+                onChange={(e) => setLaborSearch(e.target.value)}
+              />
+            </div>
+            <div className="inline-flex rounded-[10px] bg-black/[0.055] p-1 text-xs">
+              {(
+                [
+                  { id: 'all', label: 'Todos' },
+                  { id: 'mano_obra', label: 'Mano de Obra' },
+                  { id: 'servicios', label: 'Servicios' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setLaborCategoryFilter(opt.id)}
+                  className={`rounded-[8px] px-3 py-1 font-medium transition ${
+                    laborCategoryFilter === opt.id
+                      ? 'bg-white text-[#1D1D1F] shadow-sm'
+                      : 'text-[#6E6E73] hover:text-[#1D1D1F]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {filteredLaborItems.length === 0 ? (
+            <EmptyState
+              icon={<HardHat className="h-6 w-6" />}
+              title="No hay registros de mano de obra o servicios"
+              description={
+                manageLabor
+                  ? 'Agrega especialidades de Mano de Obra y Servicios con su unidad de medida para usarlos al armar APUs.'
+                  : 'Cuando el Administrador agregue especialidades o servicios aparecerán aquí.'
+              }
+              action={
+                manageLabor ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingLaborItem(null);
+                      setLaborEditorOpen(true);
+                    }}
+                    className="mac-btn-primary !bg-[#D97706] hover:!bg-[#B45309]"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Agregar primer registro</span>
+                  </button>
+                ) : undefined
+              }
+            />
+          ) : (
+            <div className="mac-surface overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[680px] border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-black/[0.07] bg-[#FAFAFC] text-[11px] font-semibold uppercase tracking-wider text-[#6E6E73]">
+                      <th className="px-4 py-3">Código</th>
+                      <th className="px-4 py-3">Nombre / Especialidad</th>
+                      <th className="px-4 py-3">Categoría</th>
+                      <th className="px-4 py-3">Und.</th>
+                      <th className="px-4 py-3 text-right">Precio Ref. CLP</th>
+                      <th className="px-4 py-3 text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-black/[0.06]">
+                    {filteredLaborItems.map((item) => (
+                      <tr
+                        key={item.id}
+                        onClick={() => {
+                          setEditingLaborItem(item);
+                          setLaborEditorOpen(true);
+                        }}
+                        className="cursor-pointer transition hover:bg-[#D97706]/[0.04]"
+                      >
+                        <td className="px-4 py-3.5 font-semibold text-[#B45309]">{item.code}</td>
+                        <td className="px-4 py-3.5">
+                          <p className="font-semibold text-[#1D1D1F]">{item.name}</p>
+                          {item.notes && (
+                            <p className="text-[11px] text-[#6E6E73]">{item.notes}</p>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <span
+                            className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                              item.category === 'servicios'
+                                ? 'bg-[#5856D6]/12 text-[#4B49C8]'
+                                : 'bg-[#D97706]/12 text-[#B45309]'
+                            }`}
+                          >
+                            {LABOR_CATEGORY_LABELS[item.category]}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 text-[#48484A]">{item.unit}</td>
+                        <td className="px-4 py-3.5 text-right font-bold text-[#1D1D1F]">
+                          {item.unitPrice > 0 ? formatCLP(item.unitPrice) : '—'}
+                        </td>
+                        <td
+                          className="px-4 py-3.5 text-right"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingLaborItem(item);
+                                setLaborEditorOpen(true);
+                              }}
+                              className="mac-btn-secondary !p-2"
+                              title={manageLabor ? 'Editar' : 'Ver detalle'}
+                              aria-label={manageLabor ? 'Editar' : 'Ver detalle'}
+                            >
+                              {manageLabor ? (
+                                <Pencil className="h-3.5 w-3.5" />
+                              ) : (
+                                <Eye className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                            {manageLabor && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (
+                                    window.confirm(`¿Eliminar ${item.code} (${item.name})?`)
+                                  ) {
+                                    void deleteLaborItem(item.id);
+                                  }
+                                }}
+                                className="mac-btn-secondary !p-2 text-[#FF3B30]"
+                                title="Eliminar"
+                                aria-label="Eliminar"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : sectionTab === 'materials' ? (
         <div className="space-y-4">
           <div className="relative max-w-md">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8E8E93]" />
@@ -1470,6 +1694,7 @@ export const QuotesPage: React.FC = () => {
         apu={editingApu}
         existingApus={workspace.apus}
         materials={workspace.materials}
+        laborItems={workspace.laborItems}
         readOnly={!manageApus}
         onClose={() => setApuEditorOpen(false)}
         onSave={handleSaveApu}
@@ -1487,6 +1712,18 @@ export const QuotesPage: React.FC = () => {
         onSave={handleSaveMaterial}
         onDelete={async (mat) => {
           await deleteMaterial(mat.id);
+        }}
+      />
+
+      <LaborEditorModal
+        open={laborEditorOpen}
+        laborItem={editingLaborItem}
+        existingItems={workspace.laborItems}
+        readOnly={!manageLabor}
+        onClose={() => setLaborEditorOpen(false)}
+        onSave={handleSaveLaborItem}
+        onDelete={async (item) => {
+          await deleteLaborItem(item.id);
         }}
       />
 

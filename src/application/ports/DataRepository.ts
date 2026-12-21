@@ -4,6 +4,7 @@ import type {
   Client,
   CompanySettings,
   DataMode,
+  LaborItem,
   Material,
   Profile,
   Project,
@@ -41,6 +42,9 @@ export interface DataRepository {
 
   saveMaterial(material: Material, summary?: string): Promise<Material>;
   deleteMaterial(materialId: string, summary?: string): Promise<void>;
+
+  saveLaborItem(item: LaborItem, summary?: string): Promise<LaborItem>;
+  deleteLaborItem(laborItemId: string, summary?: string): Promise<void>;
 
   createProfile?(profile: Profile, summary?: string): Promise<Profile>;
   updateProfile(profile: Profile, summary?: string): Promise<Profile>;

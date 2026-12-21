@@ -7,6 +7,7 @@ import type {
   ApuResourceCategory,
   Client,
   CompanySettings,
+  LaborItem,
   Material,
   Profile,
   Project,
@@ -128,6 +129,7 @@ export class SupabaseDataRepository implements DataRepository {
       apusRes,
       apuResourcesRes,
       materialsRes,
+      laborItemsRes,
     ] = await Promise.all([
       this.client.from('company_settings').select('*').limit(1).maybeSingle(),
       this.client.from('profiles').select('*').order('full_name'),
@@ -143,6 +145,7 @@ export class SupabaseDataRepository implements DataRepository {
       this.client.from('apus').select('*').order('updated_at', { ascending: false }),
       this.client.from('apu_resources').select('*').order('position'),
       this.client.from('materials').select('*').order('name'),
+      this.client.from('labor_items').select('*').order('code'),
     ]);
 
     if (companyRes.error) throw new Error(companyRes.error.message);
@@ -152,6 +155,7 @@ export class SupabaseDataRepository implements DataRepository {
     if (projectsRes.error) throw new Error(projectsRes.error.message);
     if (apusRes.error) throw new Error(apusRes.error.message);
     if (materialsRes.error) throw new Error(materialsRes.error.message);
+    if (laborItemsRes.error) throw new Error(laborItemsRes.error.message);
 
     const profiles = (profilesRes.data ?? []).map(mapProfile);
     const itemsByQuote = new Map<string, QuoteItem[]>();
@@ -182,6 +186,7 @@ export class SupabaseDataRepository implements DataRepository {
         unitPrice: Number(row.unit_price),
         subtotal: Number(row.subtotal),
         materialId: row.material_id ?? null,
+        laborItemId: row.labor_item_id ?? null,
       });
       resourcesByApu.set(row.apu_id, list);
     }
@@ -396,7 +401,21 @@ export class SupabaseDataRepository implements DataRepository {
       updatedAt: row.updated_at,
     }));
 
-    return { company, profiles, clients, quotes, projects, apus, materials };
+    const laborItems: LaborItem[] = (laborItemsRes.data ?? []).map((row) => ({
+      id: row.id,
+      code: row.code,
+      name: row.name,
+      unit: row.unit ?? 'hr',
+      category: row.category === 'servicios' ? 'servicios' : 'mano_obra',
+      defaultYield: Number(row.default_yield ?? 1),
+      unitPrice: Number(row.unit_price ?? 0),
+      notes: row.notes ?? '',
+      createdBy: row.created_by,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+
+    return { company, profiles, clients, quotes, projects, apus, materials, laborItems };
   }
 
   async saveClient(client: Client): Promise<Client> {
@@ -643,6 +662,7 @@ export class SupabaseDataRepository implements DataRepository {
           unit_price: res.unitPrice,
           subtotal: res.subtotal,
           material_id: res.materialId ?? null,
+          labor_item_id: res.laborItemId ?? null,
           position: idx,
         })),
       );
@@ -676,6 +696,28 @@ export class SupabaseDataRepository implements DataRepository {
 
   async deleteMaterial(materialId: string): Promise<void> {
     const { error } = await this.client.from('materials').delete().eq('id', materialId);
+    if (error) throw new Error(error.message);
+  }
+
+  async saveLaborItem(item: LaborItem): Promise<LaborItem> {
+    const { error } = await this.client.from('labor_items').upsert({
+      id: item.id,
+      code: item.code,
+      name: item.name,
+      unit: item.unit,
+      category: item.category,
+      default_yield: item.defaultYield,
+      unit_price: item.unitPrice,
+      notes: item.notes,
+      created_by: item.createdBy,
+      updated_at: item.updatedAt,
+    });
+    if (error) throw new Error(error.message);
+    return item;
+  }
+
+  async deleteLaborItem(laborItemId: string): Promise<void> {
+    const { error } = await this.client.from('labor_items').delete().eq('id', laborItemId);
     if (error) throw new Error(error.message);
   }
 
@@ -725,6 +767,7 @@ export class SupabaseDataRepository implements DataRepository {
       'apus',
       'apu_resources',
       'materials',
+      'labor_items',
     ];
 
     let disposed = false;

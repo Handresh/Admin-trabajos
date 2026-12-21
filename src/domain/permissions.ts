@@ -120,3 +120,11 @@ export function canViewMaterials(_user: Profile): boolean {
 export function canManageMaterials(user: Profile): boolean {
   return isAdmin(user);
 }
+
+export function canViewLaborItems(_user: Profile): boolean {
+  return true;
+}
+
+export function canManageLaborItems(user: Profile): boolean {
+  return isAdmin(user);
+}
