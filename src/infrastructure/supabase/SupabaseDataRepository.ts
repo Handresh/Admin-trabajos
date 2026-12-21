@@ -7,7 +7,16 @@ import type {
   ApuResourceCategory,
   Client,
   CompanySettings,
+  FinanceDocumentType,
+  FinanceObligation,
+  FinanceObligationDirection,
+  FinanceObligationStatus,
+  FinancePaymentMethod,
+  FinanceRecurringExpense,
+  FinanceTransaction,
+  FinanceTransactionType,
   LaborItem,
+  LogisticsPurchase,
   Material,
   Profile,
   Project,
@@ -136,6 +145,10 @@ export class SupabaseDataRepository implements DataRepository {
       laborItemsRes,
       stockItemsRes,
       stockMovementsRes,
+      logisticsPurchasesRes,
+      financeTxRes,
+      financeOblRes,
+      financeRecRes,
     ] = await Promise.all([
       this.client.from('company_settings').select('*').limit(1).maybeSingle(),
       this.client.from('profiles').select('*').order('full_name'),
@@ -158,6 +171,22 @@ export class SupabaseDataRepository implements DataRepository {
         .select('*')
         .order('movement_date', { ascending: false })
         .order('created_at', { ascending: false }),
+      this.client
+        .from('logistics_purchases')
+        .select('*')
+        .order('purchase_date', { ascending: false })
+        .order('created_at', { ascending: false }),
+      this.client
+        .from('finance_transactions')
+        .select('*')
+        .order('tx_date', { ascending: false })
+        .order('created_at', { ascending: false }),
+      this.client
+        .from('finance_obligations')
+        .select('*')
+        .order('due_date', { ascending: true })
+        .order('created_at', { ascending: false }),
+      this.client.from('finance_recurring_expenses').select('*').order('day_of_month'),
     ]);
 
     if (companyRes.error) throw new Error(companyRes.error.message);
@@ -170,6 +199,10 @@ export class SupabaseDataRepository implements DataRepository {
     if (laborItemsRes.error) throw new Error(laborItemsRes.error.message);
     if (stockItemsRes.error) throw new Error(stockItemsRes.error.message);
     if (stockMovementsRes.error) throw new Error(stockMovementsRes.error.message);
+    if (logisticsPurchasesRes.error) throw new Error(logisticsPurchasesRes.error.message);
+    if (financeTxRes.error) throw new Error(financeTxRes.error.message);
+    if (financeOblRes.error) throw new Error(financeOblRes.error.message);
+    if (financeRecRes.error) throw new Error(financeRecRes.error.message);
 
     const profiles = (profilesRes.data ?? []).map(mapProfile);
     const itemsByQuote = new Map<string, QuoteItem[]>();
@@ -461,6 +494,96 @@ export class SupabaseDataRepository implements DataRepository {
       createdAt: row.created_at,
     }));
 
+    const logisticsPurchases: LogisticsPurchase[] = (logisticsPurchasesRes.data ?? []).map(
+      (row) => ({
+        id: row.id,
+        stockItemId: row.stock_item_id ?? null,
+        stockMovementId: row.stock_movement_id ?? null,
+        category: (row.category === 'epp' || row.category === 'herramientas'
+          ? row.category
+          : 'materiales') as StockCategory,
+        description: row.description ?? '',
+        amount: Number(row.amount ?? 0),
+        date: row.purchase_date ?? '',
+        documentRef: row.document_ref ?? '',
+        documentType: row.document_type === 'factura' ? 'factura' : 'boleta',
+        vendor: row.vendor ?? '',
+        quantity: Number(row.quantity ?? 1),
+        unit: row.unit ?? 'Unid',
+        unitPrice: Number(row.unit_price ?? 0),
+        discountPercent: Number(row.discount_percent ?? 0),
+        netAmount: Number(row.net_amount ?? 0),
+        taxAmount: Number(row.tax_amount ?? 0),
+        receiptPath: row.receipt_path ?? '',
+        sourceApp: row.source_app ?? 'workdesk_gastos',
+        createdBy: row.created_by,
+        createdAt: row.created_at,
+      }),
+    );
+
+    const financeTransactions: FinanceTransaction[] = (financeTxRes.data ?? []).map((row) => ({
+      id: row.id,
+      txType: (row.tx_type as FinanceTransactionType) ?? 'egreso',
+      category: row.category ?? 'otros_gastos',
+      description: row.description ?? '',
+      amount: Number(row.amount ?? 0),
+      txDate: row.tx_date ?? '',
+      paymentMethod: (row.payment_method as FinancePaymentMethod) ?? 'transferencia',
+      documentType: (row.document_type as FinanceDocumentType) ?? 'sin_documento',
+      documentRef: row.document_ref ?? '',
+      netAmount: Number(row.net_amount ?? 0),
+      taxAmount: Number(row.tax_amount ?? 0),
+      counterparty: row.counterparty ?? '',
+      projectId: row.project_id ?? null,
+      obligationId: row.obligation_id ?? null,
+      recurringId: row.recurring_id ?? null,
+      notes: row.notes ?? '',
+      createdBy: row.created_by,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+
+    const financeObligations: FinanceObligation[] = (financeOblRes.data ?? []).map((row) => ({
+      id: row.id,
+      direction: (row.direction as FinanceObligationDirection) ?? 'por_cobrar',
+      title: row.title ?? '',
+      counterparty: row.counterparty ?? '',
+      clientId: row.client_id ?? null,
+      projectId: row.project_id ?? null,
+      category: row.category ?? 'pago_cliente',
+      documentType: (row.document_type as FinanceDocumentType) ?? 'factura',
+      documentRef: row.document_ref ?? '',
+      totalAmount: Number(row.total_amount ?? 0),
+      paidAmount: Number(row.paid_amount ?? 0),
+      netAmount: Number(row.net_amount ?? 0),
+      taxAmount: Number(row.tax_amount ?? 0),
+      issueDate: row.issue_date ?? '',
+      dueDate: row.due_date ?? '',
+      status: (row.status as FinanceObligationStatus) ?? 'pendiente',
+      notes: row.notes ?? '',
+      createdBy: row.created_by,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+
+    const financeRecurringExpenses: FinanceRecurringExpense[] = (financeRecRes.data ?? []).map(
+      (row) => ({
+        id: row.id,
+        name: row.name ?? '',
+        category: row.category ?? 'arriendo',
+        amount: Number(row.amount ?? 0),
+        dayOfMonth: Number(row.day_of_month ?? 5),
+        paymentMethod: (row.payment_method as FinancePaymentMethod) ?? 'transferencia',
+        documentType: (row.document_type as FinanceDocumentType) ?? 'factura',
+        counterparty: row.counterparty ?? '',
+        active: Boolean(row.active ?? true),
+        notes: row.notes ?? '',
+        createdBy: row.created_by,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      }),
+    );
+
     return {
       company,
       profiles,
@@ -472,6 +595,10 @@ export class SupabaseDataRepository implements DataRepository {
       laborItems,
       stockItems,
       stockMovements,
+      logisticsPurchases,
+      financeTransactions,
+      financeObligations,
+      financeRecurringExpenses,
     };
   }
 
@@ -835,6 +962,99 @@ export class SupabaseDataRepository implements DataRepository {
     if (error) throw new Error(error.message);
   }
 
+  async saveFinanceTransaction(tx: FinanceTransaction): Promise<FinanceTransaction> {
+    const { error } = await this.client.from('finance_transactions').upsert({
+      id: tx.id,
+      tx_type: tx.txType,
+      category: tx.category,
+      description: tx.description,
+      amount: tx.amount,
+      tx_date: tx.txDate,
+      payment_method: tx.paymentMethod,
+      document_type: tx.documentType,
+      document_ref: tx.documentRef,
+      net_amount: tx.netAmount,
+      tax_amount: tx.taxAmount,
+      counterparty: tx.counterparty,
+      project_id: tx.projectId,
+      obligation_id: tx.obligationId,
+      recurring_id: tx.recurringId,
+      notes: tx.notes,
+      created_by: tx.createdBy,
+      updated_at: tx.updatedAt,
+    });
+    if (error) throw new Error(error.message);
+    return tx;
+  }
+
+  async deleteFinanceTransaction(txId: string): Promise<void> {
+    const { error } = await this.client.from('finance_transactions').delete().eq('id', txId);
+    if (error) throw new Error(error.message);
+  }
+
+  async saveFinanceObligation(obligation: FinanceObligation): Promise<FinanceObligation> {
+    const { error } = await this.client.from('finance_obligations').upsert({
+      id: obligation.id,
+      direction: obligation.direction,
+      title: obligation.title,
+      counterparty: obligation.counterparty,
+      client_id: obligation.clientId,
+      project_id: obligation.projectId,
+      category: obligation.category,
+      document_type: obligation.documentType,
+      document_ref: obligation.documentRef,
+      total_amount: obligation.totalAmount,
+      paid_amount: obligation.paidAmount,
+      net_amount: obligation.netAmount,
+      tax_amount: obligation.taxAmount,
+      issue_date: obligation.issueDate,
+      due_date: obligation.dueDate,
+      status: obligation.status,
+      notes: obligation.notes,
+      created_by: obligation.createdBy,
+      updated_at: obligation.updatedAt,
+    });
+    if (error) throw new Error(error.message);
+    return obligation;
+  }
+
+  async deleteFinanceObligation(obligationId: string): Promise<void> {
+    const { error } = await this.client
+      .from('finance_obligations')
+      .delete()
+      .eq('id', obligationId);
+    if (error) throw new Error(error.message);
+  }
+
+  async saveFinanceRecurringExpense(
+    item: FinanceRecurringExpense,
+  ): Promise<FinanceRecurringExpense> {
+    const { error } = await this.client.from('finance_recurring_expenses').upsert({
+      id: item.id,
+      name: item.name,
+      category: item.category,
+      amount: item.amount,
+      day_of_month: item.dayOfMonth,
+      payment_method: item.paymentMethod,
+      document_type: item.documentType,
+      counterparty: item.counterparty,
+      active: item.active,
+      notes: item.notes,
+      created_by: item.createdBy,
+      updated_at: item.updatedAt,
+    });
+    if (error) throw new Error(error.message);
+    return item;
+  }
+
+  async deleteFinanceRecurringExpense(itemId: string): Promise<void> {
+    const { error } = await this.client
+      .from('finance_recurring_expenses')
+      .delete()
+      .eq('id', itemId);
+    if (error) throw new Error(error.message);
+  }
+
   async updateProfile(profile: Profile): Promise<Profile> {
     const { error } = await this.client
       .from('profiles')
@@ -884,6 +1104,10 @@ export class SupabaseDataRepository implements DataRepository {
       'labor_items',
       'stock_items',
       'stock_movements',
+      'logistics_purchases',
+      'finance_transactions',
+      'finance_obligations',
+      'finance_recurring_expenses',
     ];
 
     let disposed = false;

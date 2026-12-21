@@ -7,12 +7,14 @@ import {
   canEditClient,
   canEditQuote,
   canManageApus,
+  canManageFinance,
   canManageLaborItems,
   canManageMaterials,
   canManageStock,
   canRecordStockEntry,
   canRecordStockMovement,
   canViewApus,
+  canViewFinance,
   canViewLaborItems,
   canViewLogistics,
   canViewMaterials,
@@ -21,6 +23,15 @@ import {
   canViewQuote,
   canViewStockMovement,
 } from '../permissions';
+import {
+  buildFinanceLedgerCsv,
+  buildUnifiedLedger,
+  calculateBreakEvenRevenue,
+  calculateFinanceSummary,
+  calculateMonthlyIvaReport,
+  calculateTaxBreakdown,
+  getEffectiveObligationStatus,
+} from '../financeHelpers';
 import {
   computeNextStockQuantity,
   computeRevertedStockQuantity,
@@ -277,6 +288,10 @@ describe('Entorno de Producción limpia', () => {
     expect(clean.materials).toHaveLength(0);
     expect(clean.stockItems).toHaveLength(0);
     expect(clean.stockMovements).toHaveLength(0);
+    expect(clean.logisticsPurchases).toHaveLength(0);
+    expect(clean.financeTransactions).toHaveLength(0);
+    expect(clean.financeObligations).toHaveLength(0);
+    expect(clean.financeRecurringExpenses).toHaveLength(0);
   });
 });
 
@@ -1077,5 +1092,239 @@ describe('Módulo de Logística (Stock y Movimientos)', () => {
     expect(canViewStockMovement(employeeA, movOwn, new Set())).toBe(true);
     expect(canViewStockMovement(employeeA, movAssignedProject, new Set(['proj-1']))).toBe(true);
     expect(canViewStockMovement(employeeA, movUnrelated, new Set(['proj-1']))).toBe(false);
+  });
+});
+
+describe('Módulo de Finanzas (Caja, Rentabilidad, Cobros/Pagos, IVA 19% y Fijos)', () => {
+  it('restringe acceso exclusivamente a Administrador', () => {
+    expect(canViewFinance(adminUser)).toBe(true);
+    expect(canManageFinance(adminUser)).toBe(true);
+    expect(canViewFinance(employeeA)).toBe(false);
+    expect(canManageFinance(employeeA)).toBe(false);
+  });
+
+  it('calcula desglose Neto + IVA 19% para facturas y 0 para boletas', () => {
+    expect(calculateTaxBreakdown(119000, 'factura', 19, false)).toEqual({
+      netAmount: 100000,
+      taxAmount: 19000,
+      totalAmount: 119000,
+    });
+    expect(calculateTaxBreakdown(100000, 'factura', 19, true)).toEqual({
+      netAmount: 100000,
+      taxAmount: 19000,
+      totalAmount: 119000,
+    });
+    expect(calculateTaxBreakdown(50000, 'boleta', 19, false)).toEqual({
+      netAmount: 0,
+      taxAmount: 0,
+      totalAmount: 50000,
+    });
+  });
+
+  it('unifica caja de Proyectos, Logística y Empresa, separa retiros y calcula IVA/punto de equilibrio', () => {
+    const projects: Project[] = [
+      {
+        id: 'p1',
+        projectNumber: 'PROY-2026-001',
+        clientId: 'c1',
+        quoteId: null,
+        title: 'Tablero general',
+        description: '',
+        address: '',
+        status: 'en_curso',
+        priority: 'media',
+        startDate: '2026-12-01',
+        dueDate: '2026-12-30',
+        budgetAmount: 1500000,
+        budgetEstimates: createEmptyProjectEstimates(),
+        expenses: [
+          {
+            id: 'pe1',
+            category: 'materiales',
+            description: 'Cableado proyecto',
+            amount: 119000,
+            date: '2026-12-10',
+            documentRef: 'FC-1',
+            documentType: 'factura',
+            netAmount: 100000,
+            taxAmount: 19000,
+            createdBy: adminUser.id,
+            createdAt: '2026-12-10T10:00:00Z',
+          },
+        ],
+        advances: [
+          {
+            id: 'pa1',
+            amount: 1000000,
+            date: '2026-12-05',
+            description: 'Abono inicial',
+            method: 'transferencia',
+            bank: 'BancoEstado',
+            senderName: 'Cliente Uno',
+            operationNumber: 'OP-1',
+            receiptPath: '',
+            createdBy: adminUser.id,
+            createdAt: '2026-12-05T10:00:00Z',
+          },
+        ],
+        progress: 50,
+        assignedUserIds: [],
+        tasks: [],
+        notes: [],
+        createdBy: adminUser.id,
+        createdAt: '2026-12-01T10:00:00Z',
+        updatedAt: '2026-12-10T10:00:00Z',
+      },
+    ];
+
+    const logisticsPurchases = [
+      {
+        id: 'lp1',
+        stockItemId: 's1',
+        stockMovementId: null,
+        category: 'materiales' as const,
+        description: 'Stock cables',
+        amount: 238000,
+        date: '2026-12-12',
+        documentRef: 'FC-2',
+        documentType: 'factura' as const,
+        vendor: 'Dartel',
+        quantity: 2,
+        unit: 'rollo',
+        unitPrice: 100000,
+        discountPercent: 0,
+        netAmount: 200000,
+        taxAmount: 38000,
+        receiptPath: '',
+        sourceApp: 'workdesk_gastos',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-12T10:00:00Z',
+      },
+    ];
+
+    const financeTransactions = [
+      {
+        id: 'ft1',
+        txType: 'egreso' as const,
+        category: 'arriendo',
+        description: 'Arriendo bodega',
+        amount: 119000,
+        txDate: '2026-12-05',
+        paymentMethod: 'transferencia' as const,
+        documentType: 'factura' as const,
+        documentRef: 'FA-9',
+        netAmount: 100000,
+        taxAmount: 19000,
+        counterparty: 'Inmobiliaria',
+        projectId: null,
+        obligationId: null,
+        recurringId: null,
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-05T11:00:00Z',
+        updatedAt: '2026-12-05T11:00:00Z',
+      },
+      {
+        id: 'ft2',
+        txType: 'retiro_socio' as const,
+        category: 'retiro_utilidades',
+        description: 'Retiro socio',
+        amount: 200000,
+        txDate: '2026-12-15',
+        paymentMethod: 'transferencia' as const,
+        documentType: 'sin_documento' as const,
+        documentRef: '',
+        netAmount: 0,
+        taxAmount: 0,
+        counterparty: 'Socio 1',
+        projectId: null,
+        obligationId: null,
+        recurringId: null,
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-15T11:00:00Z',
+        updatedAt: '2026-12-15T11:00:00Z',
+      },
+      {
+        id: 'ft3',
+        txType: 'ingreso' as const,
+        category: 'pago_cliente',
+        description: 'Pago parcial factura venta',
+        amount: 50000,
+        txDate: '2026-12-18',
+        paymentMethod: 'transferencia' as const,
+        documentType: 'factura' as const,
+        documentRef: 'FE-1',
+        netAmount: 42017,
+        taxAmount: 7983,
+        counterparty: 'Cliente Uno',
+        projectId: 'p1',
+        obligationId: 'ob1', // debe excluirse del IVA para no duplicar la obligación
+        recurringId: null,
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-18T11:00:00Z',
+        updatedAt: '2026-12-18T11:00:00Z',
+      },
+    ];
+
+    const obligations = [
+      {
+        id: 'ob1',
+        direction: 'por_cobrar' as const,
+        title: 'Factura venta #1',
+        counterparty: 'Cliente Uno',
+        clientId: 'c1',
+        projectId: 'p1',
+        category: 'pago_cliente',
+        documentType: 'factura' as const,
+        documentRef: 'FE-1',
+        totalAmount: 595000,
+        paidAmount: 50000,
+        netAmount: 500000,
+        taxAmount: 95000,
+        issueDate: '2026-12-08',
+        dueDate: '2026-12-10',
+        status: 'parcial' as const,
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-08T10:00:00Z',
+        updatedAt: '2026-12-18T10:00:00Z',
+      },
+    ];
+
+    expect(getEffectiveObligationStatus(obligations[0], '2026-12-21')).toBe('vencida');
+    expect(getEffectiveObligationStatus(obligations[0], '2026-12-09')).toBe('parcial');
+
+    const ledger = buildUnifiedLedger(projects, logisticsPurchases, financeTransactions, []);
+    const summary = calculateFinanceSummary(ledger, obligations, '2026-12', '2026-12-21');
+    expect(summary.totalIncome).toBe(1050000);
+    expect(summary.projectExpenses).toBe(119000);
+    expect(summary.logisticsExpenses).toBe(238000);
+    expect(summary.companyExpenses).toBe(119000);
+    expect(summary.totalOperatingExpenses).toBe(476000);
+    expect(summary.operatingProfit).toBe(574000);
+    expect(summary.partnerWithdrawals).toBe(200000);
+    expect(summary.netCashFlow).toBe(374000);
+    expect(summary.pendingReceivables).toBe(545000);
+    expect(summary.overdueReceivables).toBe(545000);
+
+    const iva = calculateMonthlyIvaReport(
+      '2026-12',
+      projects,
+      logisticsPurchases,
+      financeTransactions,
+      obligations,
+    );
+    expect(iva.totalDebitIva).toBe(95000); // no duplica ft3 con obligationId
+    expect(iva.totalCreditIva).toBe(19000 + 38000 + 19000);
+    expect(iva.ivaBalance).toBe(19000);
+
+    expect(calculateBreakEvenRevenue(600000, 30)).toBe(2000000);
+
+    const csv = buildFinanceLedgerCsv(ledger, '2026-12');
+    expect(csv).toContain('WorkDesk — Reporte Financiero');
+    expect(csv).toContain('Stock cables');
+    expect(csv).toContain('Arriendo bodega');
   });
 });

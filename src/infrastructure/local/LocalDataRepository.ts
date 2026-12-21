@@ -6,6 +6,9 @@ import type {
   Apu,
   Client,
   CompanySettings,
+  FinanceObligation,
+  FinanceRecurringExpense,
+  FinanceTransaction,
   LaborItem,
   Material,
   Profile,
@@ -138,6 +141,26 @@ export class LocalDataRepository implements DataRepository {
           ? parsed.stockMovements
           : this.environment === 'demo'
             ? createSeedSnapshot().stockMovements
+            : [],
+        logisticsPurchases: Array.isArray(parsed.logisticsPurchases)
+          ? parsed.logisticsPurchases
+          : this.environment === 'demo'
+            ? createSeedSnapshot().logisticsPurchases
+            : [],
+        financeTransactions: Array.isArray(parsed.financeTransactions)
+          ? parsed.financeTransactions
+          : this.environment === 'demo'
+            ? createSeedSnapshot().financeTransactions
+            : [],
+        financeObligations: Array.isArray(parsed.financeObligations)
+          ? parsed.financeObligations
+          : this.environment === 'demo'
+            ? createSeedSnapshot().financeObligations
+            : [],
+        financeRecurringExpenses: Array.isArray(parsed.financeRecurringExpenses)
+          ? parsed.financeRecurringExpenses
+          : this.environment === 'demo'
+            ? createSeedSnapshot().financeRecurringExpenses
             : [],
       };
     } catch {
@@ -370,6 +393,80 @@ export class LocalDataRepository implements DataRepository {
       (entry) => entry.id !== movementId,
     );
     this.writeSnapshot({ ...snapshot, stockItems, stockMovements }, summary);
+  }
+
+  async saveFinanceTransaction(
+    tx: FinanceTransaction,
+    summary = 'Movimiento financiero guardado',
+  ): Promise<FinanceTransaction> {
+    const snapshot = this.readSnapshot();
+    const list = snapshot.financeTransactions ?? [];
+    const idx = list.findIndex((item) => item.id === tx.id);
+    const financeTransactions =
+      idx >= 0 ? list.map((item) => (item.id === tx.id ? tx : item)) : [tx, ...list];
+    this.writeSnapshot({ ...snapshot, financeTransactions }, summary);
+    return tx;
+  }
+
+  async deleteFinanceTransaction(
+    txId: string,
+    summary = 'Movimiento financiero eliminado',
+  ): Promise<void> {
+    const snapshot = this.readSnapshot();
+    const financeTransactions = (snapshot.financeTransactions ?? []).filter(
+      (item) => item.id !== txId,
+    );
+    this.writeSnapshot({ ...snapshot, financeTransactions }, summary);
+  }
+
+  async saveFinanceObligation(
+    obligation: FinanceObligation,
+    summary = 'Registro de cobro/pago guardado',
+  ): Promise<FinanceObligation> {
+    const snapshot = this.readSnapshot();
+    const list = snapshot.financeObligations ?? [];
+    const idx = list.findIndex((item) => item.id === obligation.id);
+    const financeObligations =
+      idx >= 0
+        ? list.map((item) => (item.id === obligation.id ? obligation : item))
+        : [obligation, ...list];
+    this.writeSnapshot({ ...snapshot, financeObligations }, summary);
+    return obligation;
+  }
+
+  async deleteFinanceObligation(
+    obligationId: string,
+    summary = 'Registro eliminado',
+  ): Promise<void> {
+    const snapshot = this.readSnapshot();
+    const financeObligations = (snapshot.financeObligations ?? []).filter(
+      (item) => item.id !== obligationId,
+    );
+    this.writeSnapshot({ ...snapshot, financeObligations }, summary);
+  }
+
+  async saveFinanceRecurringExpense(
+    item: FinanceRecurringExpense,
+    summary = 'Gasto fijo guardado',
+  ): Promise<FinanceRecurringExpense> {
+    const snapshot = this.readSnapshot();
+    const list = snapshot.financeRecurringExpenses ?? [];
+    const idx = list.findIndex((entry) => entry.id === item.id);
+    const financeRecurringExpenses =
+      idx >= 0 ? list.map((entry) => (entry.id === item.id ? item : entry)) : [item, ...list];
+    this.writeSnapshot({ ...snapshot, financeRecurringExpenses }, summary);
+    return item;
+  }
+
+  async deleteFinanceRecurringExpense(
+    itemId: string,
+    summary = 'Gasto fijo eliminado',
+  ): Promise<void> {
+    const snapshot = this.readSnapshot();
+    const financeRecurringExpenses = (snapshot.financeRecurringExpenses ?? []).filter(
+      (entry) => entry.id !== itemId,
+    );
+    this.writeSnapshot({ ...snapshot, financeRecurringExpenses }, summary);
   }
 
   async createProfile(profile: Profile, summary = 'Nuevo usuario agregado'): Promise<Profile> {

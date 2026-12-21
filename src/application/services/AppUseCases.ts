@@ -11,6 +11,12 @@ import {
   validateClientInput,
 } from '@/domain/clientHelpers';
 import {
+  calculateTaxBreakdown,
+  validateFinanceObligationInput,
+  validateFinanceRecurringInput,
+  validateFinanceTransactionInput,
+} from '@/domain/financeHelpers';
+import {
   generateNextLaborCode,
   getLaborCodePrefix,
   normalizeLaborFields,
@@ -47,11 +53,13 @@ import {
   canManageApus,
   canManageLaborItems,
   canManageMaterials,
+  canManageFinance,
   canManageStock,
   canManageTeam,
   canRecordStockEntry,
   canRecordStockMovement,
   canUpdateProjectWork,
+  canViewFinance,
   canViewProject,
   canViewProjectBudget,
   canViewQuote,
@@ -75,6 +83,14 @@ import type {
   CompanySettings,
   ConvertQuoteToProjectInput,
   CreateProfileInput,
+  FinanceObligation,
+  FinanceObligationInput,
+  FinanceObligationPaymentInput,
+  FinanceObligationStatus,
+  FinanceRecurringExpense,
+  FinanceRecurringExpenseInput,
+  FinanceTransaction,
+  FinanceTransactionInput,
   LaborItem,
   LaborItemInput,
   Material,
@@ -160,6 +176,8 @@ export class AppUseCases {
       canViewStockMovement(user, movement, visibleProjectIds),
     );
 
+    const canSeeFinance = canViewFinance(user);
+
     return {
       company: snapshot.company,
       profiles: snapshot.profiles,
@@ -171,6 +189,10 @@ export class AppUseCases {
       laborItems: snapshot.laborItems,
       stockItems: snapshot.stockItems,
       stockMovements: visibleStockMovements,
+      logisticsPurchases: canSeeFinance ? snapshot.logisticsPurchases : [],
+      financeTransactions: canSeeFinance ? snapshot.financeTransactions : [],
+      financeObligations: canSeeFinance ? snapshot.financeObligations : [],
+      financeRecurringExpenses: canSeeFinance ? snapshot.financeRecurringExpenses : [],
     };
   }
 
@@ -1559,5 +1581,376 @@ export class AppUseCases {
       revertedItem,
       `Movimiento anulado: ${stockItem.code} (${movement.quantity} ${stockItem.unit})`,
     );
+  }
+
+  async createFinanceTransaction(
+    user: Profile,
+    input: FinanceTransactionInput,
+  ): Promise<FinanceTransaction> {
+    if (!canManageFinance(user)) {
+      throw new Error('Solo el Administrador puede registrar movimientos financieros.');
+    }
+    const validationError = validateFinanceTransactionInput(input);
+    if (validationError) throw new Error(validationError);
+
+    const tax = calculateTaxBreakdown(input.amount, input.documentType, DEFAULT_TAX_PERCENT, false);
+    const timestamp = nowIso();
+    const tx: FinanceTransaction = {
+      id: createId(),
+      txType: input.txType,
+      category: input.category,
+      description: input.description.trim(),
+      amount: tax.totalAmount,
+      txDate: input.txDate,
+      paymentMethod: input.paymentMethod,
+      documentType: input.documentType,
+      documentRef: input.documentRef.trim(),
+      netAmount: input.netAmount !== undefined && input.netAmount > 0 ? roundCLP(input.netAmount) : tax.netAmount,
+      taxAmount: input.taxAmount !== undefined && input.taxAmount > 0 ? roundCLP(input.taxAmount) : tax.taxAmount,
+      counterparty: input.counterparty.trim(),
+      projectId: input.projectId || null,
+      obligationId: null,
+      recurringId: null,
+      notes: input.notes.trim(),
+      createdBy: user.id,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+
+    return this.repo.saveFinanceTransaction(tx, `Movimiento financiero: ${tx.description}`);
+  }
+
+  async updateFinanceTransaction(
+    user: Profile,
+    txId: string,
+    input: FinanceTransactionInput,
+  ): Promise<FinanceTransaction> {
+    if (!canManageFinance(user)) {
+      throw new Error('Solo el Administrador puede editar movimientos financieros.');
+    }
+    const validationError = validateFinanceTransactionInput(input);
+    if (validationError) throw new Error(validationError);
+
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.financeTransactions.find((t) => t.id === txId);
+    if (!existing) throw new Error('Movimiento financiero no encontrado.');
+
+    const tax = calculateTaxBreakdown(input.amount, input.documentType, DEFAULT_TAX_PERCENT, false);
+    const updated: FinanceTransaction = {
+      ...existing,
+      txType: input.txType,
+      category: input.category,
+      description: input.description.trim(),
+      amount: tax.totalAmount,
+      txDate: input.txDate,
+      paymentMethod: input.paymentMethod,
+      documentType: input.documentType,
+      documentRef: input.documentRef.trim(),
+      netAmount: tax.netAmount,
+      taxAmount: tax.taxAmount,
+      counterparty: input.counterparty.trim(),
+      projectId: input.projectId || null,
+      notes: input.notes.trim(),
+      updatedAt: nowIso(),
+    };
+
+    return this.repo.saveFinanceTransaction(updated, `Movimiento actualizado: ${updated.description}`);
+  }
+
+  async deleteFinanceTransaction(user: Profile, txId: string): Promise<void> {
+    if (!canManageFinance(user)) {
+      throw new Error('Solo el Administrador puede eliminar movimientos financieros.');
+    }
+    await this.repo.deleteFinanceTransaction(txId, 'Movimiento financiero eliminado');
+  }
+
+  async createFinanceObligation(
+    user: Profile,
+    input: FinanceObligationInput,
+  ): Promise<FinanceObligation> {
+    if (!canManageFinance(user)) {
+      throw new Error('Solo el Administrador puede registrar cobros o pagos pendientes.');
+    }
+    const validationError = validateFinanceObligationInput(input);
+    if (validationError) throw new Error(validationError);
+
+    const tax = calculateTaxBreakdown(
+      input.totalAmount,
+      input.documentType,
+      DEFAULT_TAX_PERCENT,
+      false,
+    );
+    const timestamp = nowIso();
+    const obligation: FinanceObligation = {
+      id: createId(),
+      direction: input.direction,
+      title: input.title.trim(),
+      counterparty: input.counterparty.trim(),
+      clientId: input.clientId || null,
+      projectId: input.projectId || null,
+      category: input.category,
+      documentType: input.documentType,
+      documentRef: input.documentRef.trim(),
+      totalAmount: tax.totalAmount,
+      paidAmount: 0,
+      netAmount: tax.netAmount,
+      taxAmount: tax.taxAmount,
+      issueDate: input.issueDate,
+      dueDate: input.dueDate,
+      status: 'pendiente',
+      notes: input.notes.trim(),
+      createdBy: user.id,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+
+    return this.repo.saveFinanceObligation(
+      obligation,
+      `${obligation.direction === 'por_cobrar' ? 'Cuenta por cobrar' : 'Cuenta por pagar'}: ${obligation.title}`,
+    );
+  }
+
+  async updateFinanceObligation(
+    user: Profile,
+    obligationId: string,
+    input: FinanceObligationInput,
+  ): Promise<FinanceObligation> {
+    if (!canManageFinance(user)) {
+      throw new Error('Solo el Administrador puede editar cobros o pagos.');
+    }
+    const validationError = validateFinanceObligationInput(input);
+    if (validationError) throw new Error(validationError);
+
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.financeObligations.find((o) => o.id === obligationId);
+    if (!existing) throw new Error('Registro no encontrado.');
+
+    const tax = calculateTaxBreakdown(
+      input.totalAmount,
+      input.documentType,
+      DEFAULT_TAX_PERCENT,
+      false,
+    );
+    const nextStatus: FinanceObligationStatus =
+      existing.status === 'anulada'
+        ? 'anulada'
+        : existing.paidAmount >= tax.totalAmount
+          ? 'pagada'
+          : existing.paidAmount > 0
+            ? 'parcial'
+            : 'pendiente';
+
+    const updated: FinanceObligation = {
+      ...existing,
+      direction: input.direction,
+      title: input.title.trim(),
+      counterparty: input.counterparty.trim(),
+      clientId: input.clientId || null,
+      projectId: input.projectId || null,
+      category: input.category,
+      documentType: input.documentType,
+      documentRef: input.documentRef.trim(),
+      totalAmount: tax.totalAmount,
+      netAmount: tax.netAmount,
+      taxAmount: tax.taxAmount,
+      issueDate: input.issueDate,
+      dueDate: input.dueDate,
+      status: nextStatus,
+      notes: input.notes.trim(),
+      updatedAt: nowIso(),
+    };
+
+    return this.repo.saveFinanceObligation(updated, `Registro actualizado: ${updated.title}`);
+  }
+
+  async registerObligationPayment(
+    user: Profile,
+    obligationId: string,
+    input: FinanceObligationPaymentInput,
+  ): Promise<FinanceObligation> {
+    if (!canManageFinance(user)) {
+      throw new Error('Solo el Administrador puede registrar pagos.');
+    }
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.financeObligations.find((o) => o.id === obligationId);
+    if (!existing) throw new Error('Registro no encontrado.');
+    if (existing.status === 'pagada' || existing.status === 'anulada') {
+      throw new Error('Este registro ya no tiene saldo pendiente.');
+    }
+
+    const pending = Math.max(0, roundCLP(existing.totalAmount - existing.paidAmount));
+    const payAmount = roundCLP(input.amount);
+    if (!Number.isFinite(payAmount) || payAmount <= 0) {
+      throw new Error('El monto del pago debe ser mayor a 0.');
+    }
+    if (payAmount > pending) {
+      throw new Error(`El monto supera el saldo pendiente ($${pending.toLocaleString('es-CL')}).`);
+    }
+
+    const timestamp = nowIso();
+    const nextPaid = existing.paidAmount + payAmount;
+    const nextStatus: FinanceObligationStatus =
+      nextPaid >= existing.totalAmount ? 'pagada' : 'parcial';
+
+    const updatedObl: FinanceObligation = {
+      ...existing,
+      paidAmount: nextPaid,
+      status: nextStatus,
+      updatedAt: timestamp,
+    };
+
+    const tx: FinanceTransaction = {
+      id: createId(),
+      txType: existing.direction === 'por_cobrar' ? 'ingreso' : 'egreso',
+      category: existing.direction === 'por_cobrar' ? 'pago_cliente' : 'pago_proveedor',
+      description: `${nextStatus === 'pagada' ? 'Pago total' : 'Abono parcial'}: ${existing.title}`,
+      amount: payAmount,
+      txDate: input.paymentDate || timestamp.slice(0, 10),
+      paymentMethod: input.paymentMethod,
+      documentType: existing.documentType,
+      documentRef: existing.documentRef,
+      netAmount: 0,
+      taxAmount: 0,
+      counterparty: existing.counterparty,
+      projectId: existing.projectId,
+      obligationId: existing.id,
+      recurringId: null,
+      notes: input.notes.trim(),
+      createdBy: user.id,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+
+    await this.repo.saveFinanceTransaction(tx, `Movimiento generado por pago: ${existing.title}`);
+    return this.repo.saveFinanceObligation(
+      updatedObl,
+      `Pago registrado en ${existing.title}`,
+    );
+  }
+
+  async deleteFinanceObligation(user: Profile, obligationId: string): Promise<void> {
+    if (!canManageFinance(user)) {
+      throw new Error('Solo el Administrador puede eliminar cobros o pagos.');
+    }
+    await this.repo.deleteFinanceObligation(obligationId, 'Registro de cobro/pago eliminado');
+  }
+
+  async createFinanceRecurringExpense(
+    user: Profile,
+    input: FinanceRecurringExpenseInput,
+  ): Promise<FinanceRecurringExpense> {
+    if (!canManageFinance(user)) {
+      throw new Error('Solo el Administrador puede gestionar gastos fijos.');
+    }
+    const validationError = validateFinanceRecurringInput(input);
+    if (validationError) throw new Error(validationError);
+
+    const timestamp = nowIso();
+    const item: FinanceRecurringExpense = {
+      id: createId(),
+      name: input.name.trim(),
+      category: input.category,
+      amount: roundCLP(input.amount),
+      dayOfMonth: input.dayOfMonth,
+      paymentMethod: input.paymentMethod,
+      documentType: input.documentType,
+      counterparty: input.counterparty.trim(),
+      active: input.active,
+      notes: input.notes.trim(),
+      createdBy: user.id,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+
+    return this.repo.saveFinanceRecurringExpense(item, `Gasto fijo creado: ${item.name}`);
+  }
+
+  async updateFinanceRecurringExpense(
+    user: Profile,
+    itemId: string,
+    input: FinanceRecurringExpenseInput,
+  ): Promise<FinanceRecurringExpense> {
+    if (!canManageFinance(user)) {
+      throw new Error('Solo el Administrador puede editar gastos fijos.');
+    }
+    const validationError = validateFinanceRecurringInput(input);
+    if (validationError) throw new Error(validationError);
+
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.financeRecurringExpenses.find((r) => r.id === itemId);
+    if (!existing) throw new Error('Gasto fijo no encontrado.');
+
+    const updated: FinanceRecurringExpense = {
+      ...existing,
+      name: input.name.trim(),
+      category: input.category,
+      amount: roundCLP(input.amount),
+      dayOfMonth: input.dayOfMonth,
+      paymentMethod: input.paymentMethod,
+      documentType: input.documentType,
+      counterparty: input.counterparty.trim(),
+      active: input.active,
+      notes: input.notes.trim(),
+      updatedAt: nowIso(),
+    };
+
+    return this.repo.saveFinanceRecurringExpense(updated, `Gasto fijo actualizado: ${updated.name}`);
+  }
+
+  async deleteFinanceRecurringExpense(user: Profile, itemId: string): Promise<void> {
+    if (!canManageFinance(user)) {
+      throw new Error('Solo el Administrador puede eliminar gastos fijos.');
+    }
+    await this.repo.deleteFinanceRecurringExpense(itemId, 'Gasto fijo eliminado');
+  }
+
+  async applyMonthlyRecurringExpenses(user: Profile, monthKey: string): Promise<number> {
+    if (!canManageFinance(user)) {
+      throw new Error('Solo el Administrador puede cargar gastos fijos del mes.');
+    }
+    if (!/^\d{4}-\d{2}$/.test(monthKey)) {
+      throw new Error('Selecciona un mes válido.');
+    }
+
+    const snapshot = await this.repo.getSnapshot();
+    const activeItems = snapshot.financeRecurringExpenses.filter((item) => item.active);
+    let createdCount = 0;
+
+    for (const item of activeItems) {
+      const alreadyLoaded = snapshot.financeTransactions.some(
+        (tx) => tx.recurringId === item.id && tx.txDate.startsWith(monthKey),
+      );
+      if (alreadyLoaded) continue;
+
+      const day = String(Math.min(28, Math.max(1, item.dayOfMonth))).padStart(2, '0');
+      const tax = calculateTaxBreakdown(item.amount, item.documentType, DEFAULT_TAX_PERCENT, false);
+      const timestamp = nowIso();
+      const tx: FinanceTransaction = {
+        id: createId(),
+        txType: 'egreso',
+        category: item.category,
+        description: `${item.name} (${monthKey})`,
+        amount: tax.totalAmount,
+        txDate: `${monthKey}-${day}`,
+        paymentMethod: item.paymentMethod,
+        documentType: item.documentType,
+        documentRef: '',
+        netAmount: tax.netAmount,
+        taxAmount: tax.taxAmount,
+        counterparty: item.counterparty,
+        projectId: null,
+        obligationId: null,
+        recurringId: item.id,
+        notes: item.notes,
+        createdBy: user.id,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      };
+
+      await this.repo.saveFinanceTransaction(tx, `Gasto fijo cargado: ${item.name}`);
+      createdCount += 1;
+    }
+
+    return createdCount;
   }
 }

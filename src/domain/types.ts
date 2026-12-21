@@ -139,6 +139,150 @@ export interface StockMovementInput {
   notes: string;
 }
 
+export interface LogisticsPurchase {
+  id: string;
+  stockItemId: string | null;
+  stockMovementId: string | null;
+  category: StockCategory;
+  description: string;
+  amount: number;
+  date: string;
+  documentRef: string;
+  documentType: 'boleta' | 'factura';
+  vendor: string;
+  quantity: number;
+  unit: string;
+  unitPrice: number;
+  discountPercent: number;
+  netAmount: number;
+  taxAmount: number;
+  receiptPath: string;
+  sourceApp: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export type FinanceTransactionType = 'ingreso' | 'egreso' | 'retiro_socio';
+
+export type FinancePaymentMethod = 'transferencia' | 'efectivo' | 'tarjeta';
+
+export type FinanceDocumentType = 'sin_documento' | 'boleta' | 'factura' | 'boleta_honorarios';
+
+export type FinanceObligationDirection = 'por_cobrar' | 'por_pagar';
+
+export type FinanceObligationStatus = 'pendiente' | 'parcial' | 'pagada' | 'anulada';
+
+export interface FinanceTransaction {
+  id: string;
+  txType: FinanceTransactionType;
+  category: string;
+  description: string;
+  amount: number;
+  txDate: string;
+  paymentMethod: FinancePaymentMethod;
+  documentType: FinanceDocumentType;
+  documentRef: string;
+  netAmount: number;
+  taxAmount: number;
+  counterparty: string;
+  projectId: string | null;
+  obligationId: string | null;
+  recurringId: string | null;
+  notes: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FinanceTransactionInput {
+  txType: FinanceTransactionType;
+  category: string;
+  description: string;
+  amount: number;
+  txDate: string;
+  paymentMethod: FinancePaymentMethod;
+  documentType: FinanceDocumentType;
+  documentRef: string;
+  netAmount?: number;
+  taxAmount?: number;
+  counterparty: string;
+  projectId: string | null;
+  notes: string;
+}
+
+export interface FinanceObligation {
+  id: string;
+  direction: FinanceObligationDirection;
+  title: string;
+  counterparty: string;
+  clientId: string | null;
+  projectId: string | null;
+  category: string;
+  documentType: FinanceDocumentType;
+  documentRef: string;
+  totalAmount: number;
+  paidAmount: number;
+  netAmount: number;
+  taxAmount: number;
+  issueDate: string;
+  dueDate: string;
+  status: FinanceObligationStatus;
+  notes: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FinanceObligationInput {
+  direction: FinanceObligationDirection;
+  title: string;
+  counterparty: string;
+  clientId: string | null;
+  projectId: string | null;
+  category: string;
+  documentType: FinanceDocumentType;
+  documentRef: string;
+  totalAmount: number;
+  issueDate: string;
+  dueDate: string;
+  notes: string;
+}
+
+export interface FinanceObligationPaymentInput {
+  amount: number;
+  paymentDate: string;
+  paymentMethod: FinancePaymentMethod;
+  notes: string;
+}
+
+export interface FinanceRecurringExpense {
+  id: string;
+  name: string;
+  category: string;
+  amount: number;
+  dayOfMonth: number;
+  paymentMethod: FinancePaymentMethod;
+  documentType: FinanceDocumentType;
+  counterparty: string;
+  active: boolean;
+  notes: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FinanceRecurringExpenseInput {
+  name: string;
+  category: string;
+  amount: number;
+  dayOfMonth: number;
+  paymentMethod: FinancePaymentMethod;
+  documentType: FinanceDocumentType;
+  counterparty: string;
+  active: boolean;
+  notes: string;
+}
+
 export interface LaborItem {
   id: string;
   code: string;
@@ -383,6 +527,10 @@ export interface WorkspaceSnapshot {
   laborItems: LaborItem[];
   stockItems: StockItem[];
   stockMovements: StockMovement[];
+  logisticsPurchases: LogisticsPurchase[];
+  financeTransactions: FinanceTransaction[];
+  financeObligations: FinanceObligation[];
+  financeRecurringExpenses: FinanceRecurringExpense[];
 }
 
 export interface RealtimeNotification {

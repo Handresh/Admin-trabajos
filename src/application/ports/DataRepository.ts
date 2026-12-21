@@ -4,6 +4,9 @@ import type {
   Client,
   CompanySettings,
   DataMode,
+  FinanceObligation,
+  FinanceRecurringExpense,
+  FinanceTransaction,
   LaborItem,
   Material,
   Profile,
@@ -60,6 +63,21 @@ export interface DataRepository {
     revertedItem: StockItem,
     summary?: string,
   ): Promise<void>;
+
+  saveFinanceTransaction(tx: FinanceTransaction, summary?: string): Promise<FinanceTransaction>;
+  deleteFinanceTransaction(txId: string, summary?: string): Promise<void>;
+
+  saveFinanceObligation(
+    obligation: FinanceObligation,
+    summary?: string,
+  ): Promise<FinanceObligation>;
+  deleteFinanceObligation(obligationId: string, summary?: string): Promise<void>;
+
+  saveFinanceRecurringExpense(
+    item: FinanceRecurringExpense,
+    summary?: string,
+  ): Promise<FinanceRecurringExpense>;
+  deleteFinanceRecurringExpense(itemId: string, summary?: string): Promise<void>;
 
   createProfile?(profile: Profile, summary?: string): Promise<Profile>;
   updateProfile(profile: Profile, summary?: string): Promise<Profile>;

@@ -161,3 +161,11 @@ export function canViewStockMovement(
     (movement.projectId !== null && visibleProjectIds.has(movement.projectId))
   );
 }
+
+export function canViewFinance(user: Profile): boolean {
+  return isAdmin(user);
+}
+
+export function canManageFinance(user: Profile): boolean {
+  return isAdmin(user);
+}

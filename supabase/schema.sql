@@ -291,6 +291,73 @@ create table if not exists public.logistics_purchases (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.finance_transactions (
+  id uuid primary key default gen_random_uuid(),
+  tx_type text not null check (tx_type in ('ingreso', 'egreso', 'retiro_socio')),
+  category text not null default 'otros_gastos',
+  description text not null,
+  amount bigint not null check (amount > 0),
+  tx_date date not null default current_date,
+  payment_method text not null default 'transferencia'
+    check (payment_method in ('transferencia', 'efectivo', 'tarjeta')),
+  document_type text not null default 'sin_documento'
+    check (document_type in ('sin_documento', 'boleta', 'factura', 'boleta_honorarios')),
+  document_ref text not null default '',
+  net_amount bigint not null default 0 check (net_amount >= 0),
+  tax_amount bigint not null default 0 check (tax_amount >= 0),
+  counterparty text not null default '',
+  project_id uuid references public.projects (id) on delete set null,
+  obligation_id uuid,
+  recurring_id uuid,
+  notes text not null default '',
+  created_by uuid not null references public.profiles (id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.finance_obligations (
+  id uuid primary key default gen_random_uuid(),
+  direction text not null check (direction in ('por_cobrar', 'por_pagar')),
+  title text not null,
+  counterparty text not null default '',
+  client_id uuid references public.clients (id) on delete set null,
+  project_id uuid references public.projects (id) on delete set null,
+  category text not null default 'pago_cliente',
+  document_type text not null default 'factura'
+    check (document_type in ('sin_documento', 'boleta', 'factura', 'boleta_honorarios')),
+  document_ref text not null default '',
+  total_amount bigint not null check (total_amount > 0),
+  paid_amount bigint not null default 0 check (paid_amount >= 0),
+  net_amount bigint not null default 0 check (net_amount >= 0),
+  tax_amount bigint not null default 0 check (tax_amount >= 0),
+  issue_date date not null default current_date,
+  due_date date not null,
+  status text not null default 'pendiente'
+    check (status in ('pendiente', 'parcial', 'pagada', 'anulada')),
+  notes text not null default '',
+  created_by uuid not null references public.profiles (id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.finance_recurring_expenses (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  category text not null default 'arriendo',
+  amount bigint not null check (amount > 0),
+  day_of_month integer not null default 5 check (day_of_month between 1 and 28),
+  payment_method text not null default 'transferencia'
+    check (payment_method in ('transferencia', 'efectivo', 'tarjeta')),
+  document_type text not null default 'factura'
+    check (document_type in ('sin_documento', 'boleta', 'factura', 'boleta_honorarios')),
+  counterparty text not null default '',
+  active boolean not null default true,
+  notes text not null default '',
+  created_by uuid not null references public.profiles (id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 -- Índices recomendados
 create index if not exists idx_quotes_client on public.quotes (client_id);
 create index if not exists idx_quotes_created_by on public.quotes (created_by);
@@ -327,6 +394,20 @@ create index if not exists idx_logistics_purchases_movement on public.logistics_
 create index if not exists idx_logistics_purchases_category on public.logistics_purchases (category);
 create index if not exists idx_logistics_purchases_created_by on public.logistics_purchases (created_by);
 create index if not exists idx_logistics_purchases_date on public.logistics_purchases (purchase_date desc, created_at desc);
+create index if not exists idx_finance_tx_date on public.finance_transactions (tx_date desc, created_at desc);
+create index if not exists idx_finance_tx_type on public.finance_transactions (tx_type);
+create index if not exists idx_finance_tx_project on public.finance_transactions (project_id);
+create index if not exists idx_finance_tx_created_by on public.finance_transactions (created_by);
+create index if not exists idx_finance_tx_obligation on public.finance_transactions (obligation_id);
+create index if not exists idx_finance_tx_recurring on public.finance_transactions (recurring_id);
+create index if not exists idx_finance_obl_direction on public.finance_obligations (direction);
+create index if not exists idx_finance_obl_due_date on public.finance_obligations (due_date);
+create index if not exists idx_finance_obl_client on public.finance_obligations (client_id);
+create index if not exists idx_finance_obl_project on public.finance_obligations (project_id);
+create index if not exists idx_finance_obl_status on public.finance_obligations (status);
+create index if not exists idx_finance_obl_created_by on public.finance_obligations (created_by);
+create index if not exists idx_finance_rec_active on public.finance_recurring_expenses (active);
+create index if not exists idx_finance_rec_created_by on public.finance_recurring_expenses (created_by);
 
 -- -----------------------------------------------------------------------------
 -- 2. Funciones auxiliares y Triggers
@@ -403,6 +484,18 @@ drop trigger if exists trg_stock_items_updated_at on public.stock_items;
 create trigger trg_stock_items_updated_at before update on public.stock_items
 for each row execute function public.set_updated_at();
 
+drop trigger if exists trg_finance_transactions_updated_at on public.finance_transactions;
+create trigger trg_finance_transactions_updated_at before update on public.finance_transactions
+for each row execute function public.set_updated_at();
+
+drop trigger if exists trg_finance_obligations_updated_at on public.finance_obligations;
+create trigger trg_finance_obligations_updated_at before update on public.finance_obligations
+for each row execute function public.set_updated_at();
+
+drop trigger if exists trg_finance_recurring_updated_at on public.finance_recurring_expenses;
+create trigger trg_finance_recurring_updated_at before update on public.finance_recurring_expenses
+for each row execute function public.set_updated_at();
+
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
@@ -463,6 +556,9 @@ alter table public.labor_items enable row level security;
 alter table public.stock_items enable row level security;
 alter table public.stock_movements enable row level security;
 alter table public.logistics_purchases enable row level security;
+alter table public.finance_transactions enable row level security;
+alter table public.finance_obligations enable row level security;
+alter table public.finance_recurring_expenses enable row level security;
 
 -- company_settings: todos leen (para PDF), solo admin edita
 create policy "company_read_all" on public.company_settings
@@ -1202,6 +1298,40 @@ grant execute on function public.record_logistics_purchases(jsonb) to authentica
 revoke all on function public.delete_logistics_purchase(uuid) from public, anon;
 grant execute on function public.delete_logistics_purchase(uuid) to authenticated;
 
+-- finance_*: exclusivo para Administrador
+create policy "finance_tx_admin_select" on public.finance_transactions
+  for select to authenticated using (public.is_admin());
+create policy "finance_tx_admin_insert" on public.finance_transactions
+  for insert to authenticated with check (public.is_admin());
+create policy "finance_tx_admin_update" on public.finance_transactions
+  for update to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "finance_tx_admin_delete" on public.finance_transactions
+  for delete to authenticated using (public.is_admin());
+
+create policy "finance_obl_admin_select" on public.finance_obligations
+  for select to authenticated using (public.is_admin());
+create policy "finance_obl_admin_insert" on public.finance_obligations
+  for insert to authenticated with check (public.is_admin());
+create policy "finance_obl_admin_update" on public.finance_obligations
+  for update to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "finance_obl_admin_delete" on public.finance_obligations
+  for delete to authenticated using (public.is_admin());
+
+create policy "finance_rec_admin_select" on public.finance_recurring_expenses
+  for select to authenticated using (public.is_admin());
+create policy "finance_rec_admin_insert" on public.finance_recurring_expenses
+  for insert to authenticated with check (public.is_admin());
+create policy "finance_rec_admin_update" on public.finance_recurring_expenses
+  for update to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "finance_rec_admin_delete" on public.finance_recurring_expenses
+  for delete to authenticated using (public.is_admin());
+
+grant select, insert, update, delete on
+  public.finance_transactions,
+  public.finance_obligations,
+  public.finance_recurring_expenses
+to authenticated;
+
 -- -----------------------------------------------------------------------------
 -- 4. Publicación Realtime
 -- -----------------------------------------------------------------------------
@@ -1223,13 +1353,19 @@ alter publication supabase_realtime add table
   public.labor_items,
   public.stock_items,
   public.stock_movements,
-  public.logistics_purchases;
+  public.logistics_purchases,
+  public.finance_transactions,
+  public.finance_obligations,
+  public.finance_recurring_expenses;
 
 alter table public.project_expenses replica identity full;
 alter table public.project_advances replica identity full;
 alter table public.stock_items replica identity full;
 alter table public.stock_movements replica identity full;
 alter table public.logistics_purchases replica identity full;
+alter table public.finance_transactions replica identity full;
+alter table public.finance_obligations replica identity full;
+alter table public.finance_recurring_expenses replica identity full;
 
 -- Empresa inicial por defecto (limpia para producción)
 insert into public.company_settings (company_name, default_tax_percent)

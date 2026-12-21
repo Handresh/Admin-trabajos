@@ -7,6 +7,10 @@ import type {
   ConvertQuoteToProjectInput,
   CreateProfileInput,
   DataMode,
+  FinanceObligationInput,
+  FinanceObligationPaymentInput,
+  FinanceRecurringExpenseInput,
+  FinanceTransactionInput,
   LaborItemInput,
   MaterialInput,
   Profile,
@@ -25,7 +29,14 @@ import type {
 } from '@/domain/types';
 import { getAppUseCases, getDataRepository } from '@/infrastructure/repositoryFactory';
 
-export type NavTab = 'dashboard' | 'clients' | 'quotes' | 'projects' | 'logistics' | 'team';
+export type NavTab =
+  | 'dashboard'
+  | 'clients'
+  | 'quotes'
+  | 'projects'
+  | 'logistics'
+  | 'finance'
+  | 'team';
 
 export interface ToastMessage {
   id: string;
@@ -98,6 +109,23 @@ interface AppContextValue {
   deleteStockItem: (stockItemId: string) => Promise<void>;
   recordStockMovement: (input: StockMovementInput) => Promise<void>;
   deleteStockMovement: (movementId: string) => Promise<void>;
+  createFinanceTransaction: (input: FinanceTransactionInput) => Promise<void>;
+  updateFinanceTransaction: (txId: string, input: FinanceTransactionInput) => Promise<void>;
+  deleteFinanceTransaction: (txId: string) => Promise<void>;
+  createFinanceObligation: (input: FinanceObligationInput) => Promise<void>;
+  updateFinanceObligation: (obligationId: string, input: FinanceObligationInput) => Promise<void>;
+  registerObligationPayment: (
+    obligationId: string,
+    input: FinanceObligationPaymentInput,
+  ) => Promise<void>;
+  deleteFinanceObligation: (obligationId: string) => Promise<void>;
+  createFinanceRecurringExpense: (input: FinanceRecurringExpenseInput) => Promise<void>;
+  updateFinanceRecurringExpense: (
+    itemId: string,
+    input: FinanceRecurringExpenseInput,
+  ) => Promise<void>;
+  deleteFinanceRecurringExpense: (itemId: string) => Promise<void>;
+  applyMonthlyRecurringExpenses: (monthKey: string) => Promise<number>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -271,7 +299,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     await runAction(async () => {
       const nextUser = await repo.switchDemoUser!(userId);
       setCurrentUser(nextUser);
-      if (nextUser.role !== 'admin' && activeTab === 'team') {
+      if (nextUser.role !== 'admin' && (activeTab === 'team' || activeTab === 'finance')) {
         setActiveTab('dashboard');
       }
     }, 'Cuenta de prueba cambiada en esta pestaña');
@@ -467,6 +495,59 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       runAction(async () => {
         await useCases.deleteStockMovement(requireUser(), movementId);
       }, 'Movimiento anulado y stock revertido'),
+    createFinanceTransaction: (input) =>
+      runAction(async () => {
+        await useCases.createFinanceTransaction(requireUser(), input);
+      }, 'Movimiento financiero registrado'),
+    updateFinanceTransaction: (txId, input) =>
+      runAction(async () => {
+        await useCases.updateFinanceTransaction(requireUser(), txId, input);
+      }, 'Movimiento financiero actualizado'),
+    deleteFinanceTransaction: (txId) =>
+      runAction(async () => {
+        await useCases.deleteFinanceTransaction(requireUser(), txId);
+      }, 'Movimiento financiero eliminado'),
+    createFinanceObligation: (input) =>
+      runAction(async () => {
+        await useCases.createFinanceObligation(requireUser(), input);
+      }, 'Registro de cobro/pago creado'),
+    updateFinanceObligation: (obligationId, input) =>
+      runAction(async () => {
+        await useCases.updateFinanceObligation(requireUser(), obligationId, input);
+      }, 'Registro actualizado'),
+    registerObligationPayment: (obligationId, input) =>
+      runAction(async () => {
+        await useCases.registerObligationPayment(requireUser(), obligationId, input);
+      }, 'Pago registrado y reflejado en caja'),
+    deleteFinanceObligation: (obligationId) =>
+      runAction(async () => {
+        await useCases.deleteFinanceObligation(requireUser(), obligationId);
+      }, 'Registro eliminado'),
+    createFinanceRecurringExpense: (input) =>
+      runAction(async () => {
+        await useCases.createFinanceRecurringExpense(requireUser(), input);
+      }, 'Gasto fijo guardado'),
+    updateFinanceRecurringExpense: (itemId, input) =>
+      runAction(async () => {
+        await useCases.updateFinanceRecurringExpense(requireUser(), itemId, input);
+      }, 'Gasto fijo actualizado'),
+    deleteFinanceRecurringExpense: (itemId) =>
+      runAction(async () => {
+        await useCases.deleteFinanceRecurringExpense(requireUser(), itemId);
+      }, 'Gasto fijo eliminado'),
+    applyMonthlyRecurringExpenses: async (monthKey) => {
+      let count = 0;
+      await runAction(async () => {
+        count = await useCases.applyMonthlyRecurringExpenses(requireUser(), monthKey);
+        if (count === 0) {
+          notify('Todos los gastos fijos activos ya estaban cargados en este mes.', 'info');
+        }
+      });
+      if (count > 0) {
+        notify(`${count} gasto(s) fijo(s) cargado(s) en ${monthKey}`, 'success');
+      }
+      return count;
+    },
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

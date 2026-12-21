@@ -23,6 +23,10 @@ const TAB_TITLES: Record<NavTab, { title: string; subtitle: string }> = {
     title: 'Logística',
     subtitle: 'Control de stock de materiales, EPP, herramientas y retiros a proyectos',
   },
+  finance: {
+    title: 'Finanzas',
+    subtitle: 'Flujo de caja, rentabilidad, cobros, pagos, IVA 19% y costos fijos',
+  },
   team: {
     title: 'Equipo y Empresa',
     subtitle: 'Roles de usuario y datos corporativos para documentos',

@@ -6,6 +6,7 @@ import { TopBar } from '@/ui/components/TopBar';
 import { UpdateBanner } from '@/ui/components/UpdateBanner';
 import { ClientsPage } from '@/ui/pages/ClientsPage';
 import { DashboardPage } from '@/ui/pages/DashboardPage';
+import { FinancePage } from '@/ui/pages/FinancePage';
 import { LoginPage } from '@/ui/pages/LoginPage';
 import { LogisticsPage } from '@/ui/pages/LogisticsPage';
 import { ProjectsPage } from '@/ui/pages/ProjectsPage';
@@ -45,6 +46,7 @@ const MainShell: React.FC = () => {
           {activeTab === 'quotes' && <QuotesPage />}
           {activeTab === 'projects' && <ProjectsPage />}
           {activeTab === 'logistics' && <LogisticsPage />}
+          {activeTab === 'finance' && <FinancePage />}
           {activeTab === 'team' && <TeamPage />}
         </main>
       </div>

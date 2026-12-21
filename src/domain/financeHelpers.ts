@@ -1,0 +1,656 @@
+import { getClientDisplayName } from './clientHelpers';
+import { DEFAULT_TAX_PERCENT, roundCLP } from './currency';
+import type {
+  Client,
+  FinanceDocumentType,
+  FinanceObligation,
+  FinanceObligationInput,
+  FinanceObligationStatus,
+  FinancePaymentMethod,
+  FinanceRecurringExpenseInput,
+  FinanceTransaction,
+  FinanceTransactionInput,
+  FinanceTransactionType,
+  LogisticsPurchase,
+  Project,
+} from './types';
+
+export const FINANCE_TX_TYPE_LABELS: Record<FinanceTransactionType, string> = {
+  ingreso: 'Ingreso',
+  egreso: 'Egreso',
+  retiro_socio: 'Retiro de socio',
+};
+
+export const FINANCE_PAYMENT_METHOD_LABELS: Record<FinancePaymentMethod, string> = {
+  transferencia: 'Transferencia',
+  efectivo: 'Efectivo',
+  tarjeta: 'Tarjeta',
+};
+
+export const FINANCE_DOCUMENT_TYPE_LABELS: Record<FinanceDocumentType, string> = {
+  sin_documento: 'Sin documento',
+  boleta: 'Boleta',
+  factura: 'Factura (IVA 19%)',
+  boleta_honorarios: 'Boleta de honorarios',
+};
+
+export const FINANCE_OBLIGATION_STATUS_LABELS: Record<
+  FinanceObligationStatus | 'vencida',
+  string
+> = {
+  pendiente: 'Pendiente',
+  parcial: 'Parcial',
+  pagada: 'Pagada',
+  anulada: 'Anulada',
+  vencida: 'Vencida',
+};
+
+export const FINANCE_EXPENSE_CATEGORIES = [
+  { value: 'arriendo', label: 'Arriendo oficina / bodega' },
+  { value: 'servicios_basicos', label: 'Luz, agua e internet' },
+  { value: 'sueldos_admin', label: 'Sueldos administrativos' },
+  { value: 'contador', label: 'Contador / asesoría' },
+  { value: 'vehiculos_combustible', label: 'Vehículos y combustible' },
+  { value: 'seguros_patentes', label: 'Seguros y patentes' },
+  { value: 'suscripciones', label: 'Software y suscripciones' },
+  { value: 'impuestos', label: 'Impuestos y F29' },
+  { value: 'pago_proveedor', label: 'Pago a proveedor' },
+  { value: 'otros_gastos', label: 'Otros gastos generales' },
+] as const;
+
+export const FINANCE_INCOME_CATEGORIES = [
+  { value: 'pago_cliente', label: 'Pago de cliente' },
+  { value: 'aporte_capital', label: 'Aporte de capital' },
+  { value: 'otros_ingresos', label: 'Otros ingresos' },
+] as const;
+
+export const FINANCE_WITHDRAWAL_CATEGORIES = [
+  { value: 'retiro_utilidades', label: 'Retiro de utilidades' },
+  { value: 'sueldo_socio', label: 'Remuneración de socio' },
+] as const;
+
+export const FINANCE_CATEGORY_LABELS: Record<string, string> = {
+  arriendo: 'Arriendo oficina / bodega',
+  servicios_basicos: 'Luz, agua e internet',
+  sueldos_admin: 'Sueldos administrativos',
+  contador: 'Contador / asesoría',
+  vehiculos_combustible: 'Vehículos y combustible',
+  seguros_patentes: 'Seguros y patentes',
+  suscripciones: 'Software y suscripciones',
+  impuestos: 'Impuestos y F29',
+  pago_proveedor: 'Pago a proveedor',
+  otros_gastos: 'Otros gastos generales',
+  pago_cliente: 'Pago de cliente',
+  aporte_capital: 'Aporte de capital',
+  otros_ingresos: 'Otros ingresos',
+  retiro_utilidades: 'Retiro de utilidades',
+  sueldo_socio: 'Remuneración de socio',
+  abono_proyecto: 'Abono de proyecto',
+  gasto_proyecto: 'Gasto de proyecto',
+  compra_logistica: 'Compra Logística',
+};
+
+export function getFinanceCategoryLabel(category: string): string {
+  return FINANCE_CATEGORY_LABELS[category] ?? category;
+}
+
+export interface TaxBreakdown {
+  netAmount: number;
+  taxAmount: number;
+  totalAmount: number;
+}
+
+export function calculateTaxBreakdown(
+  amount: number,
+  documentType: FinanceDocumentType,
+  taxPercent = DEFAULT_TAX_PERCENT,
+  inputIsNet = false,
+): TaxBreakdown {
+  const safe = Math.max(0, Number.isFinite(amount) ? amount : 0);
+  if (documentType !== 'factura') {
+    const total = roundCLP(safe);
+    return { netAmount: 0, taxAmount: 0, totalAmount: total };
+  }
+
+  const rate = Math.max(0, taxPercent) / 100;
+  if (inputIsNet) {
+    const netAmount = roundCLP(safe);
+    const taxAmount = roundCLP(netAmount * rate);
+    return { netAmount, taxAmount, totalAmount: netAmount + taxAmount };
+  }
+
+  const totalAmount = roundCLP(safe);
+  const netAmount = roundCLP(totalAmount / (1 + rate));
+  const taxAmount = Math.max(0, totalAmount - netAmount);
+  return { netAmount, taxAmount, totalAmount };
+}
+
+export function validateFinanceTransactionInput(input: FinanceTransactionInput): string | null {
+  if (!input.description.trim()) {
+    return 'La descripción es obligatoria.';
+  }
+  if (!Number.isFinite(input.amount) || input.amount <= 0) {
+    return 'El monto debe ser mayor a 0.';
+  }
+  if (!input.txDate.trim()) {
+    return 'La fecha es obligatoria.';
+  }
+  return null;
+}
+
+export function validateFinanceObligationInput(input: FinanceObligationInput): string | null {
+  if (!input.title.trim()) {
+    return 'El concepto o título es obligatorio.';
+  }
+  if (!Number.isFinite(input.totalAmount) || input.totalAmount <= 0) {
+    return 'El monto total debe ser mayor a 0.';
+  }
+  if (!input.issueDate.trim()) {
+    return 'La fecha de emisión es obligatoria.';
+  }
+  if (!input.dueDate.trim()) {
+    return 'La fecha de vencimiento es obligatoria.';
+  }
+  return null;
+}
+
+export function validateFinanceRecurringInput(input: FinanceRecurringExpenseInput): string | null {
+  if (!input.name.trim()) {
+    return 'El nombre del gasto fijo es obligatorio.';
+  }
+  if (!Number.isFinite(input.amount) || input.amount <= 0) {
+    return 'El monto debe ser mayor a 0.';
+  }
+  if (!Number.isInteger(input.dayOfMonth) || input.dayOfMonth < 1 || input.dayOfMonth > 28) {
+    return 'El día de cobro debe estar entre 1 y 28.';
+  }
+  return null;
+}
+
+export function getEffectiveObligationStatus(
+  obligation: Pick<FinanceObligation, 'status' | 'dueDate'>,
+  todayIso = new Date().toISOString().slice(0, 10),
+): FinanceObligationStatus | 'vencida' {
+  if (
+    (obligation.status === 'pendiente' || obligation.status === 'parcial') &&
+    obligation.dueDate &&
+    obligation.dueDate < todayIso
+  ) {
+    return 'vencida';
+  }
+  return obligation.status;
+}
+
+export type CashMovementSource = 'proyecto' | 'logistica' | 'empresa';
+
+export interface UnifiedCashMovement {
+  id: string;
+  source: CashMovementSource;
+  sourceId: string;
+  txType: FinanceTransactionType;
+  category: string;
+  description: string;
+  amount: number;
+  date: string;
+  paymentMethod: string;
+  documentType: string;
+  documentRef: string;
+  counterparty: string;
+  projectLabel: string;
+  createdAt: string;
+  editableTransaction?: FinanceTransaction;
+}
+
+export function buildUnifiedLedger(
+  projects: Project[],
+  logisticsPurchases: LogisticsPurchase[],
+  financeTransactions: FinanceTransaction[],
+  clients: Client[],
+): UnifiedCashMovement[] {
+  const clientById = new Map(clients.map((c) => [c.id, c]));
+  const projectById = new Map(projects.map((p) => [p.id, p]));
+  const entries: UnifiedCashMovement[] = [];
+
+  for (const project of projects) {
+    const clientName = getClientDisplayName(clientById.get(project.clientId));
+    const projectLabel = `${project.projectNumber} — ${project.title}`;
+
+    for (const adv of project.advances ?? []) {
+      entries.push({
+        id: `adv-${adv.id}`,
+        source: 'proyecto',
+        sourceId: adv.id,
+        txType: 'ingreso',
+        category: 'abono_proyecto',
+        description: adv.description || `Abono ${project.projectNumber}`,
+        amount: roundCLP(Math.max(0, adv.amount)),
+        date: adv.date || adv.createdAt.slice(0, 10),
+        paymentMethod: adv.method === 'transferencia' ? 'Transferencia' : 'Efectivo',
+        documentType: 'sin_documento',
+        documentRef: adv.operationNumber || '',
+        counterparty: adv.senderName || clientName,
+        projectLabel,
+        createdAt: adv.createdAt,
+      });
+    }
+
+    for (const exp of project.expenses ?? []) {
+      entries.push({
+        id: `pexp-${exp.id}`,
+        source: 'proyecto',
+        sourceId: exp.id,
+        txType: 'egreso',
+        category: 'gasto_proyecto',
+        description: exp.description || `Gasto ${project.projectNumber}`,
+        amount: roundCLP(Math.max(0, exp.amount)),
+        date: exp.date || exp.createdAt.slice(0, 10),
+        paymentMethod: '—',
+        documentType: exp.documentType ?? 'boleta',
+        documentRef: exp.documentRef || '',
+        counterparty: exp.vendor || '',
+        projectLabel,
+        createdAt: exp.createdAt,
+      });
+    }
+  }
+
+  for (const lp of logisticsPurchases) {
+    entries.push({
+      id: `lp-${lp.id}`,
+      source: 'logistica',
+      sourceId: lp.id,
+      txType: 'egreso',
+      category: 'compra_logistica',
+      description: lp.description || 'Compra para stock',
+      amount: roundCLP(Math.max(0, lp.amount)),
+      date: lp.date || lp.createdAt.slice(0, 10),
+      paymentMethod: '—',
+      documentType: lp.documentType,
+      documentRef: lp.documentRef || '',
+      counterparty: lp.vendor || '',
+      projectLabel: 'Bodega / Logística',
+      createdAt: lp.createdAt,
+    });
+  }
+
+  for (const tx of financeTransactions) {
+    const linkedProject = tx.projectId ? projectById.get(tx.projectId) : undefined;
+    entries.push({
+      id: `ftx-${tx.id}`,
+      source: 'empresa',
+      sourceId: tx.id,
+      txType: tx.txType,
+      category: tx.category,
+      description: tx.description,
+      amount: roundCLP(Math.max(0, tx.amount)),
+      date: tx.txDate || tx.createdAt.slice(0, 10),
+      paymentMethod: FINANCE_PAYMENT_METHOD_LABELS[tx.paymentMethod] ?? tx.paymentMethod,
+      documentType: tx.documentType,
+      documentRef: tx.documentRef || '',
+      counterparty: tx.counterparty || '',
+      projectLabel: linkedProject
+        ? `${linkedProject.projectNumber} — ${linkedProject.title}`
+        : 'Empresa',
+      createdAt: tx.createdAt,
+      editableTransaction: tx,
+    });
+  }
+
+  return entries.sort((a, b) => {
+    const dateCmp = b.date.localeCompare(a.date);
+    if (dateCmp !== 0) return dateCmp;
+    return b.createdAt.localeCompare(a.createdAt);
+  });
+}
+
+export function filterLedgerByPeriod(
+  ledger: UnifiedCashMovement[],
+  periodKey: string,
+): UnifiedCashMovement[] {
+  if (!periodKey || periodKey === 'all') return ledger;
+  return ledger.filter((item) => item.date.startsWith(periodKey));
+}
+
+export interface FinanceSummary {
+  totalIncome: number;
+  projectExpenses: number;
+  logisticsExpenses: number;
+  companyExpenses: number;
+  totalOperatingExpenses: number;
+  operatingProfit: number;
+  operatingMarginPercent: number;
+  partnerWithdrawals: number;
+  netCashFlow: number;
+  pendingReceivables: number;
+  overdueReceivables: number;
+  pendingPayables: number;
+  overduePayables: number;
+}
+
+export function calculateFinanceSummary(
+  ledger: UnifiedCashMovement[],
+  obligations: FinanceObligation[],
+  periodKey: string,
+  todayIso = new Date().toISOString().slice(0, 10),
+): FinanceSummary {
+  const scoped = filterLedgerByPeriod(ledger, periodKey);
+
+  let totalIncome = 0;
+  let projectExpenses = 0;
+  let logisticsExpenses = 0;
+  let companyExpenses = 0;
+  let partnerWithdrawals = 0;
+
+  for (const item of scoped) {
+    if (item.txType === 'ingreso') {
+      totalIncome += item.amount;
+    } else if (item.txType === 'retiro_socio') {
+      partnerWithdrawals += item.amount;
+    } else if (item.source === 'proyecto') {
+      projectExpenses += item.amount;
+    } else if (item.source === 'logistica') {
+      logisticsExpenses += item.amount;
+    } else {
+      companyExpenses += item.amount;
+    }
+  }
+
+  const totalOperatingExpenses = projectExpenses + logisticsExpenses + companyExpenses;
+  const operatingProfit = totalIncome - totalOperatingExpenses;
+  const operatingMarginPercent =
+    totalIncome > 0 ? Math.round((operatingProfit / totalIncome) * 100) : 0;
+  const netCashFlow = operatingProfit - partnerWithdrawals;
+
+  let pendingReceivables = 0;
+  let overdueReceivables = 0;
+  let pendingPayables = 0;
+  let overduePayables = 0;
+
+  for (const obl of obligations) {
+    if (obl.status === 'pagada' || obl.status === 'anulada') continue;
+    const balance = Math.max(0, roundCLP(obl.totalAmount - obl.paidAmount));
+    const effective = getEffectiveObligationStatus(obl, todayIso);
+    if (obl.direction === 'por_cobrar') {
+      pendingReceivables += balance;
+      if (effective === 'vencida') overdueReceivables += balance;
+    } else {
+      pendingPayables += balance;
+      if (effective === 'vencida') overduePayables += balance;
+    }
+  }
+
+  return {
+    totalIncome,
+    projectExpenses,
+    logisticsExpenses,
+    companyExpenses,
+    totalOperatingExpenses,
+    operatingProfit,
+    operatingMarginPercent,
+    partnerWithdrawals,
+    netCashFlow,
+    pendingReceivables,
+    overdueReceivables,
+    pendingPayables,
+    overduePayables,
+  };
+}
+
+export interface ProjectProfitabilityRow {
+  projectId: string;
+  projectNumber: string;
+  title: string;
+  clientName: string;
+  status: Project['status'];
+  budgetAmount: number;
+  collected: number;
+  spent: number;
+  profit: number;
+  marginPercent: number;
+}
+
+export function calculateProjectsProfitability(
+  projects: Project[],
+  clients: Client[],
+): ProjectProfitabilityRow[] {
+  const clientById = new Map(clients.map((c) => [c.id, c]));
+
+  return projects
+    .map((project) => {
+      const collected = (project.advances ?? []).reduce(
+        (acc, adv) => acc + roundCLP(Math.max(0, adv.amount)),
+        0,
+      );
+      const spent = (project.expenses ?? []).reduce(
+        (acc, exp) => acc + roundCLP(Math.max(0, exp.amount)),
+        0,
+      );
+      const profit = collected - spent;
+      const marginPercent = collected > 0 ? Math.round((profit / collected) * 100) : 0;
+
+      return {
+        projectId: project.id,
+        projectNumber: project.projectNumber,
+        title: project.title,
+        clientName: getClientDisplayName(clientById.get(project.clientId)),
+        status: project.status,
+        budgetAmount: project.budgetAmount ?? 0,
+        collected,
+        spent,
+        profit,
+        marginPercent,
+      };
+    })
+    .sort((a, b) => b.profit - a.profit);
+}
+
+export interface IvaReportRow {
+  id: string;
+  date: string;
+  sourceLabel: string;
+  documentRef: string;
+  counterparty: string;
+  description: string;
+  netAmount: number;
+  taxAmount: number;
+  totalAmount: number;
+}
+
+export interface MonthlyIvaReport {
+  monthKey: string;
+  debitItems: IvaReportRow[];
+  creditItems: IvaReportRow[];
+  totalDebitNet: number;
+  totalDebitIva: number;
+  totalCreditNet: number;
+  totalCreditIva: number;
+  /** Positivo = IVA estimado a pagar; Negativo = remanente a favor. */
+  ivaBalance: number;
+}
+
+export function calculateMonthlyIvaReport(
+  monthKey: string,
+  projects: Project[],
+  logisticsPurchases: LogisticsPurchase[],
+  financeTransactions: FinanceTransaction[],
+  obligations: FinanceObligation[],
+): MonthlyIvaReport {
+  const debitItems: IvaReportRow[] = [];
+  const creditItems: IvaReportRow[] = [];
+
+  for (const obl of obligations) {
+    if (obl.status === 'anulada' || obl.documentType !== 'factura') continue;
+    if (!obl.issueDate.startsWith(monthKey)) continue;
+    const tax =
+      obl.netAmount > 0 || obl.taxAmount > 0
+        ? { netAmount: obl.netAmount, taxAmount: obl.taxAmount, totalAmount: obl.totalAmount }
+        : calculateTaxBreakdown(obl.totalAmount, 'factura', DEFAULT_TAX_PERCENT, false);
+
+    const row: IvaReportRow = {
+      id: `obl-${obl.id}`,
+      date: obl.issueDate,
+      sourceLabel: obl.direction === 'por_cobrar' ? 'Venta (Por cobrar)' : 'Compra (Por pagar)',
+      documentRef: obl.documentRef || '—',
+      counterparty: obl.counterparty || '—',
+      description: obl.title,
+      ...tax,
+    };
+
+    if (obl.direction === 'por_cobrar') {
+      debitItems.push(row);
+    } else {
+      creditItems.push(row);
+    }
+  }
+
+  for (const tx of financeTransactions) {
+    if (tx.obligationId) continue;
+    if (tx.documentType !== 'factura' || !tx.txDate.startsWith(monthKey)) continue;
+    const tax =
+      tx.netAmount > 0 || tx.taxAmount > 0
+        ? { netAmount: tx.netAmount, taxAmount: tx.taxAmount, totalAmount: tx.amount }
+        : calculateTaxBreakdown(tx.amount, 'factura', DEFAULT_TAX_PERCENT, false);
+
+    const row: IvaReportRow = {
+      id: `tx-${tx.id}`,
+      date: tx.txDate,
+      sourceLabel: 'Empresa',
+      documentRef: tx.documentRef || '—',
+      counterparty: tx.counterparty || '—',
+      description: tx.description,
+      ...tax,
+    };
+
+    if (tx.txType === 'ingreso') {
+      debitItems.push(row);
+    } else if (tx.txType === 'egreso') {
+      creditItems.push(row);
+    }
+  }
+
+  for (const project of projects) {
+    for (const exp of project.expenses ?? []) {
+      if (exp.documentType !== 'factura' || !exp.date.startsWith(monthKey)) continue;
+      const tax =
+        (exp.netAmount ?? 0) > 0 || (exp.taxAmount ?? 0) > 0
+          ? {
+              netAmount: exp.netAmount ?? 0,
+              taxAmount: exp.taxAmount ?? 0,
+              totalAmount: exp.amount,
+            }
+          : calculateTaxBreakdown(exp.amount, 'factura', DEFAULT_TAX_PERCENT, false);
+
+      creditItems.push({
+        id: `pexp-${exp.id}`,
+        date: exp.date,
+        sourceLabel: project.projectNumber,
+        documentRef: exp.documentRef || '—',
+        counterparty: exp.vendor || '—',
+        description: exp.description,
+        ...tax,
+      });
+    }
+  }
+
+  for (const lp of logisticsPurchases) {
+    if (lp.documentType !== 'factura' || !lp.date.startsWith(monthKey)) continue;
+    const tax =
+      lp.netAmount > 0 || lp.taxAmount > 0
+        ? { netAmount: lp.netAmount, taxAmount: lp.taxAmount, totalAmount: lp.amount }
+        : calculateTaxBreakdown(lp.amount, 'factura', DEFAULT_TAX_PERCENT, false);
+
+    creditItems.push({
+      id: `lp-${lp.id}`,
+      date: lp.date,
+      sourceLabel: 'Logística',
+      documentRef: lp.documentRef || '—',
+      counterparty: lp.vendor || '—',
+      description: lp.description,
+      ...tax,
+    });
+  }
+
+  const sortByDate = (a: IvaReportRow, b: IvaReportRow) => b.date.localeCompare(a.date);
+  debitItems.sort(sortByDate);
+  creditItems.sort(sortByDate);
+
+  const totalDebitNet = debitItems.reduce((acc, r) => acc + r.netAmount, 0);
+  const totalDebitIva = debitItems.reduce((acc, r) => acc + r.taxAmount, 0);
+  const totalCreditNet = creditItems.reduce((acc, r) => acc + r.netAmount, 0);
+  const totalCreditIva = creditItems.reduce((acc, r) => acc + r.taxAmount, 0);
+
+  return {
+    monthKey,
+    debitItems,
+    creditItems,
+    totalDebitNet,
+    totalDebitIva,
+    totalCreditNet,
+    totalCreditIva,
+    ivaBalance: totalDebitIva - totalCreditIva,
+  };
+}
+
+export function calculateBreakEvenRevenue(
+  monthlyFixedTotal: number,
+  targetMarginPercent: number,
+): number {
+  if (!Number.isFinite(monthlyFixedTotal) || monthlyFixedTotal <= 0) return 0;
+  if (!Number.isFinite(targetMarginPercent) || targetMarginPercent <= 0) return 0;
+  return roundCLP(monthlyFixedTotal / (targetMarginPercent / 100));
+}
+
+function escapeCsvCell(value: unknown): string {
+  const str = String(value ?? '');
+  if (/[;"\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function buildFinanceLedgerCsv(
+  ledger: UnifiedCashMovement[],
+  periodLabel: string,
+): string {
+  const rows: unknown[][] = [
+    ['WorkDesk — Reporte Financiero'],
+    ['Período', periodLabel],
+    [],
+    [
+      'Fecha',
+      'Tipo',
+      'Origen',
+      'Categoría',
+      'Descripción',
+      'Contraparte',
+      'Proyecto / Destino',
+      'Medio de pago',
+      'Documento',
+      'N° Doc',
+      'Monto CLP',
+    ],
+  ];
+
+  for (const row of ledger) {
+    const signedAmount = row.txType === 'ingreso' ? row.amount : -row.amount;
+    rows.push([
+      row.date,
+      FINANCE_TX_TYPE_LABELS[row.txType],
+      row.source === 'proyecto'
+        ? 'Proyecto'
+        : row.source === 'logistica'
+          ? 'Logística'
+          : 'Empresa',
+      getFinanceCategoryLabel(row.category),
+      row.description,
+      row.counterparty,
+      row.projectLabel,
+      row.paymentMethod,
+      row.documentType,
+      row.documentRef,
+      signedAmount,
+    ]);
+  }
+
+  return '\uFEFF' + rows.map((r) => r.map(escapeCsvCell).join(';')).join('\r\n');
+}

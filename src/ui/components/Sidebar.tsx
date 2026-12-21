@@ -4,12 +4,14 @@ import {
   Briefcase,
   FileText,
   FolderKanban,
+  Landmark,
   LayoutDashboard,
   Settings2,
   Users,
 } from 'lucide-react';
+import { getEffectiveObligationStatus } from '@/domain/financeHelpers';
 import { getStockStatus } from '@/domain/logisticsHelpers';
-import { canManageTeam } from '@/domain/permissions';
+import { canManageTeam, canViewFinance } from '@/domain/permissions';
 import { useApp, type NavTab } from '@/state/AppContext';
 
 export const Sidebar: React.FC = () => {
@@ -22,6 +24,9 @@ export const Sidebar: React.FC = () => {
   ).length;
   const lowStockCount = workspace.stockItems.filter(
     (item) => getStockStatus(item) !== 'disponible',
+  ).length;
+  const overdueObligationsCount = workspace.financeObligations.filter(
+    (obl) => getEffectiveObligationStatus(obl) === 'vencida',
   ).length;
 
   const navItems: {
@@ -58,6 +63,13 @@ export const Sidebar: React.FC = () => {
       label: 'Logística',
       icon: <Boxes className="h-4 w-4" />,
       badge: lowStockCount > 0 ? lowStockCount : undefined,
+    },
+    {
+      id: 'finance',
+      label: 'Finanzas',
+      icon: <Landmark className="h-4 w-4" />,
+      badge: overdueObligationsCount > 0 ? overdueObligationsCount : undefined,
+      hidden: !canViewFinance(currentUser),
     },
     {
       id: 'team',
