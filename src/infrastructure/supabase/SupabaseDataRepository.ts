@@ -1,5 +1,6 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import type { DataRepository } from '@/application/ports/DataRepository';
+import { normalizeAttachments } from '@/domain/documentHelpers';
 import type {
   AppEnvironment,
   Apu,
@@ -381,6 +382,7 @@ export class SupabaseDataRepository implements DataRepository {
       createdBy: row.created_by,
       approvedBy: row.approved_by,
       convertedProjectId: row.converted_project_id,
+      attachments: normalizeAttachments(row.attachments),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     }));
@@ -410,6 +412,7 @@ export class SupabaseDataRepository implements DataRepository {
       assignedUserIds: assignmentsByProject.get(row.id) ?? [],
       tasks: tasksByProject.get(row.id) ?? [],
       notes: notesByProject.get(row.id) ?? [],
+      attachments: normalizeAttachments(row.attachments),
       createdBy: row.created_by,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -653,6 +656,7 @@ export class SupabaseDataRepository implements DataRepository {
       created_by: quote.createdBy,
       approved_by: quote.approvedBy,
       converted_project_id: quote.convertedProjectId,
+      attachments: quote.attachments ?? [],
       updated_at: quote.updatedAt,
     });
     if (error) throw new Error(error.message);
@@ -707,6 +711,7 @@ export class SupabaseDataRepository implements DataRepository {
         est_maquinarias_herramientas: project.budgetEstimates.maquinarias_herramientas,
         est_servicios: project.budgetEstimates.servicios,
         progress: project.progress,
+        attachments: project.attachments ?? [],
         created_by: project.createdBy,
         updated_at: project.updatedAt,
       });

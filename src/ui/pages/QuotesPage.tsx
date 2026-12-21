@@ -7,6 +7,7 @@ import {
   HardHat,
   Layers,
   Package,
+  Paperclip,
   Pencil,
   Plus,
   Search,
@@ -38,6 +39,7 @@ import type {
   Apu,
   ApuInput,
   ConvertQuoteToProjectInput,
+  DocumentAttachment,
   LaborCategory,
   LaborItem,
   LaborItemInput,
@@ -52,6 +54,7 @@ import { QUOTE_STATUS_META } from '@/domain/workflows';
 import { useApp } from '@/state/AppContext';
 import { ApuEditorModal } from '@/ui/components/ApuEditorModal';
 import { ApuPickerModal } from '@/ui/components/ApuPickerModal';
+import { DocumentAttachmentsSection } from '@/ui/components/DocumentAttachmentsSection';
 import { EmptyState } from '@/ui/components/EmptyState';
 import { LaborEditorModal } from '@/ui/components/LaborEditorModal';
 import { MaterialEditorModal } from '@/ui/components/MaterialEditorModal';
@@ -72,6 +75,7 @@ interface QuoteFormState {
   taxPercent: number;
   notes: string;
   items: QuoteItemInput[];
+  attachments: DocumentAttachment[];
 }
 
 export const QuotesPage: React.FC = () => {
@@ -92,6 +96,7 @@ export const QuotesPage: React.FC = () => {
     createLaborItem,
     updateLaborItem,
     deleteLaborItem,
+    notify,
   } = useApp();
 
   const [sectionTab, setSectionTab] = useState<SectionTab>('quotes');
@@ -135,6 +140,7 @@ export const QuotesPage: React.FC = () => {
     taxPercent: DEFAULT_TAX_PERCENT,
     notes: '',
     items: [{ description: '', quantity: 1, unitPrice: 0 }],
+    attachments: [],
   });
 
   const filteredQuotes = useMemo(() => {
@@ -193,6 +199,7 @@ export const QuotesPage: React.FC = () => {
       taxPercent: workspace.company.defaultTaxPercent ?? DEFAULT_TAX_PERCENT,
       notes: workspace.company.defaultQuoteNotes,
       items: [{ description: '', quantity: 1, unitPrice: 0 }],
+      attachments: [],
     });
     setEditorOpen(true);
   };
@@ -223,6 +230,7 @@ export const QuotesPage: React.FC = () => {
               unit: item.unit,
             }))
           : [{ description: '', quantity: 1, unitPrice: 0 }],
+      attachments: quote.attachments ?? [],
     });
     setEditorOpen(true);
   };
@@ -357,6 +365,7 @@ export const QuotesPage: React.FC = () => {
         discountPercent: parsedDiscount,
         taxPercent: form.taxPercent,
         notes: form.notes,
+        attachments: form.attachments,
       };
       if (editingQuote) {
         await updateQuote(editingQuote.id, payload);
@@ -1068,7 +1077,18 @@ export const QuotesPage: React.FC = () => {
                         {quote.quoteNumber}
                       </td>
                       <td className="px-4 py-3.5">
-                        <p className="font-semibold text-[#1D1D1F]">{quote.title}</p>
+                        <div className="flex items-center gap-1.5">
+                          <p className="font-semibold text-[#1D1D1F]">{quote.title}</p>
+                          {(quote.attachments ?? []).length > 0 && (
+                            <span
+                              className="inline-flex items-center gap-0.5 rounded-full bg-black/[0.06] px-1.5 py-0.5 text-[10px] font-semibold text-[#48484A]"
+                              title={`${quote.attachments.length} documento(s) adjunto(s)`}
+                            >
+                              <Paperclip className="h-2.5 w-2.5" />
+                              {quote.attachments.length}
+                            </span>
+                          )}
+                        </div>
                         <p className="text-[11px] text-[#6E6E73]">
                           {getClientDisplayName(client)} • Válido:{' '}
                           {formatDateCL(quote.validUntil)}
@@ -1531,6 +1551,19 @@ export const QuotesPage: React.FC = () => {
             </div>
           </div>
 
+          {/* Documentos adjuntos opcionales */}
+          <DocumentAttachmentsSection
+            attachments={form.attachments}
+            folder="quotes"
+            editable={!isFormReadOnly}
+            uploadedBy={currentUser.id}
+            title="Documentos adjuntos (opcional)"
+            subtitle="Planos DWG, especificaciones Word, PDF, Excel o imágenes asociadas a la cotización."
+            emptyText="Aún no has adjuntado documentos. Si esta cotización se aprueba y se convierte en proyecto, los archivos estarán disponibles allí."
+            onChange={(next) => setForm((prev) => ({ ...prev, attachments: next }))}
+            onError={(msg) => notify(msg, 'error')}
+          />
+
           <div className="flex flex-wrap justify-end gap-2 border-t border-black/[0.07] pt-3">
             <button
               type="button"
@@ -1686,6 +1719,16 @@ export const QuotesPage: React.FC = () => {
             />
             <span>Importar los ítems del presupuesto como checklist de tareas iniciales</span>
           </label>
+
+          {convertModalQuote && (convertModalQuote.attachments ?? []).length > 0 && (
+            <div className="flex items-center gap-2 rounded-xl border border-[#007AFF]/20 bg-[#007AFF]/[0.06] px-3 py-2 text-xs text-[#0055B3]">
+              <Paperclip className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                Se copiarán automáticamente <strong>{convertModalQuote.attachments.length}</strong>{' '}
+                documento(s) adjunto(s) al nuevo proyecto.
+              </span>
+            </div>
+          )}
 
           <div className="flex justify-end gap-2 pt-2">
             <button

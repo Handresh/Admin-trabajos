@@ -24,6 +24,12 @@ import {
   canViewStockMovement,
 } from '../permissions';
 import {
+  formatFileSize,
+  getDocumentKind,
+  mergeUniqueAttachments,
+  validateDocumentFile,
+} from '../documentHelpers';
+import {
   buildFinanceLedgerCsv,
   buildUnifiedLedger,
   calculateBreakEvenRevenue,
@@ -143,6 +149,7 @@ function makeQuote(overrides: Partial<Quote> = {}): Quote {
     createdBy: employeeA.id,
     approvedBy: null,
     convertedProjectId: null,
+    attachments: [],
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
     ...overrides,
@@ -170,6 +177,7 @@ function makeProject(overrides: Partial<Project> = {}): Project {
     assignedUserIds: [employeeA.id],
     tasks: [],
     notes: [],
+    attachments: [],
     createdBy: adminUser.id,
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
@@ -1396,6 +1404,7 @@ describe('Módulo de Finanzas (Caja, Rentabilidad, Cobros/Pagos, IVA 19% y Fijos
         assignedUserIds: [],
         tasks: [],
         notes: [],
+        attachments: [],
         createdBy: adminUser.id,
         createdAt: '2026-12-01T10:00:00Z',
         updatedAt: '2026-12-10T10:00:00Z',
@@ -1606,6 +1615,7 @@ describe('Módulo de Finanzas (Caja, Rentabilidad, Cobros/Pagos, IVA 19% y Fijos
         assignedUserIds: [],
         tasks: [],
         notes: [],
+        attachments: [],
         createdBy: adminUser.id,
         createdAt: '2026-12-01T10:00:00Z',
         updatedAt: '2026-12-10T10:00:00Z',
@@ -1736,5 +1746,96 @@ describe('Módulo de Finanzas (Caja, Rentabilidad, Cobros/Pagos, IVA 19% y Fijos
     );
     expect(paidOtherMonth.txDate).toBe('2027-01-05');
     expect(paidOtherMonth.receiptPath).toBe('u-admin/fin-fijo-enero.jpg');
+  });
+});
+
+describe('Documentos adjuntos en Cotizaciones y Proyectos', () => {
+  it('clasifica, valida formatos/tamaño y deduplica adjuntos', () => {
+    expect(getDocumentKind('plano_electrico.dwg')).toBe('cad');
+    expect(getDocumentKind('especificacion.docx')).toBe('word');
+    expect(getDocumentKind('cotizacion.pdf')).toBe('pdf');
+    expect(getDocumentKind('presupuesto.xlsx')).toBe('spreadsheet');
+    expect(getDocumentKind('notas.txt')).toBe('text');
+    expect(getDocumentKind('foto.png')).toBe('image');
+    expect(formatFileSize(1536)).toBe('1.5 KB');
+    expect(formatFileSize(2 * 1024 * 1024)).toBe('2.00 MB');
+
+    expect(validateDocumentFile({ name: 'plano.dwg', size: 1024 })).toBeNull();
+    expect(validateDocumentFile({ name: 'memoria.docx', size: 2048 })).toBeNull();
+    expect(validateDocumentFile({ name: 'virus.exe', size: 1024 })).toContain('.exe');
+    expect(validateDocumentFile({ name: 'gigante.pdf', size: 30 * 1024 * 1024 })).toContain(
+      '25 MB',
+    );
+
+    const a = {
+      id: '1',
+      name: 'plano.dwg',
+      storagePath: 'u1/quotes/plano.dwg',
+      mimeType: 'application/octet-stream',
+      sizeBytes: 100,
+      uploadedBy: adminUser.id,
+      uploadedAt: '2026-12-21T00:00:00Z',
+    };
+    const b = { ...a, id: '2', name: 'plano-dup.dwg' };
+    expect(mergeUniqueAttachments([a], [b])).toHaveLength(1);
+  });
+
+  it('hereda los adjuntos de una cotización aprobada al proyecto y los mantiene visibles para empleados asignados', async () => {
+    const state = createCleanProductionSnapshot();
+    const doc = {
+      id: 'doc-1',
+      name: 'Plano_Tablero.dwg',
+      storagePath: 'u-admin/quotes/plano.dwg',
+      mimeType: 'application/octet-stream',
+      sizeBytes: 42000,
+      uploadedBy: adminUser.id,
+      uploadedAt: '2026-12-21T00:00:00Z',
+    };
+    const quote = makeQuote({
+      id: 'q-doc',
+      status: 'aprobado',
+      attachments: [doc],
+    });
+    state.quotes.push(quote);
+
+    const repo = {
+      environment: 'demo' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => structuredClone(state),
+      saveQuote: async (q: Quote) => {
+        const idx = state.quotes.findIndex((item) => item.id === q.id);
+        if (idx >= 0) state.quotes[idx] = q;
+        else state.quotes.push(q);
+        return q;
+      },
+      saveProject: async (p: Project) => {
+        const idx = state.projects.findIndex((item) => item.id === p.id);
+        if (idx >= 0) state.projects[idx] = p;
+        else state.projects.push(p);
+        return p;
+      },
+    } as unknown as DataRepository;
+
+    const useCases = new AppUseCases(repo);
+    const createdProject = await useCases.convertQuoteToProject(adminUser, quote.id, {
+      title: 'Proyecto con planos',
+      description: 'Obra',
+      address: 'Santiago',
+      priority: 'alta',
+      startDate: '2026-12-21',
+      dueDate: '2027-01-10',
+      assignedUserIds: [employeeA.id],
+      importItemsAsTasks: false,
+    });
+
+    expect(createdProject.attachments).toHaveLength(1);
+    expect(createdProject.attachments[0].name).toBe('Plano_Tablero.dwg');
+
+    const employeeWorkspace = await useCases.getVisibleWorkspace(employeeA);
+    expect(employeeWorkspace.projects).toHaveLength(1);
+    expect(employeeWorkspace.projects[0].attachments).toHaveLength(1);
+    expect(employeeWorkspace.projects[0].attachments[0].storagePath).toBe(
+      'u-admin/quotes/plano.dwg',
+    );
   });
 });

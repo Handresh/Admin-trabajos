@@ -383,6 +383,16 @@ export interface ApuInput {
   resources: ApuResourceInput[];
 }
 
+export interface DocumentAttachment {
+  id: string;
+  name: string;
+  storagePath: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedBy: string;
+  uploadedAt: string;
+}
+
 export interface Quote {
   id: string;
   quoteNumber: string;
@@ -406,6 +416,7 @@ export interface Quote {
   createdBy: string;
   approvedBy: string | null;
   convertedProjectId: string | null;
+  attachments: DocumentAttachment[];
   createdAt: string;
   updatedAt: string;
 }
@@ -513,6 +524,7 @@ export interface Project {
   assignedUserIds: string[];
   tasks: ProjectTask[];
   notes: ProjectNote[];
+  attachments: DocumentAttachment[];
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -578,6 +590,7 @@ export interface QuoteInput {
   discountPercent: number;
   taxPercent?: number;
   notes: string;
+  attachments?: DocumentAttachment[];
 }
 
 export interface ProjectInput {
@@ -593,6 +606,7 @@ export interface ProjectInput {
   budgetEstimates?: Partial<ProjectEconomyEstimates>;
   assignedUserIds: string[];
   tasks?: { title: string; completed?: boolean }[];
+  attachments?: DocumentAttachment[];
 }
 
 export interface ConvertQuoteToProjectInput {

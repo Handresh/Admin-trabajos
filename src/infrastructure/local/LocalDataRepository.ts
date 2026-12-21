@@ -1,5 +1,6 @@
 import type { DataRepository } from '@/application/ports/DataRepository';
 import { migrateLegacyClient } from '@/domain/clientHelpers';
+import { normalizeAttachments } from '@/domain/documentHelpers';
 import { normalizeProjectEstimates } from '@/domain/projectEconomy';
 import type {
   AppEnvironment,
@@ -87,12 +88,14 @@ export class LocalDataRepository implements DataRepository {
           quoteNumber: q.quoteNumber.replace(/^PRES-/i, 'COT-'),
           profitMarginPercent: q.profitMarginPercent ?? 0,
           profitAmount: q.profitAmount ?? 0,
+          attachments: normalizeAttachments(q.attachments),
         })),
         projects: (parsed.projects ?? []).map((p) => ({
           ...p,
           budgetEstimates: normalizeProjectEstimates(p.budgetEstimates),
           expenses: Array.isArray(p.expenses) ? p.expenses : [],
           advances: Array.isArray(p.advances) ? p.advances : [],
+          attachments: normalizeAttachments(p.attachments),
         })),
         apus: Array.isArray(parsed.apus)
           ? parsed.apus

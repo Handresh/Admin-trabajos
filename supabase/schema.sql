@@ -74,6 +74,7 @@ create table if not exists public.quotes (
   created_by uuid not null references public.profiles (id),
   approved_by uuid references public.profiles (id),
   converted_project_id uuid,
+  attachments jsonb not null default '[]'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -171,6 +172,7 @@ create table if not exists public.projects (
   est_maquinarias_herramientas bigint not null default 0,
   est_servicios bigint not null default 0,
   progress integer not null default 0 check (progress between 0 and 100),
+  attachments jsonb not null default '[]'::jsonb,
   created_by uuid not null references public.profiles (id),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

@@ -11,6 +11,10 @@ import {
   validateClientInput,
 } from '@/domain/clientHelpers';
 import {
+  mergeUniqueAttachments,
+  normalizeAttachments,
+} from '@/domain/documentHelpers';
+import {
   calculateTaxBreakdown,
   validateFinanceObligationInput,
   validateFinanceRecurringInput,
@@ -319,6 +323,7 @@ export class AppUseCases {
       createdBy: user.id,
       approvedBy: null,
       convertedProjectId: null,
+      attachments: normalizeAttachments(input.attachments),
       createdAt: timestamp,
       updatedAt: timestamp,
     };
@@ -381,6 +386,10 @@ export class AppUseCases {
       taxAmount: totals.taxAmount,
       total: totals.total,
       notes: input.notes.trim(),
+      attachments:
+        input.attachments !== undefined
+          ? normalizeAttachments(input.attachments)
+          : existing.attachments ?? [],
       updatedAt: nowIso(),
     };
 
@@ -395,15 +404,26 @@ export class AppUseCases {
       );
       if (linkedProject) {
         const resolved = resolveProjectEstimates(linkedProject, savedQuote, snapshot.apus);
-        if (resolved.source === 'quote_apus') {
+        const mergedAttachments = mergeUniqueAttachments(
+          linkedProject.attachments ?? [],
+          savedQuote.attachments ?? [],
+        );
+        const attachmentsChanged =
+          mergedAttachments.length !== (linkedProject.attachments ?? []).length;
+        if (resolved.source === 'quote_apus' || attachmentsChanged) {
           await this.repo.saveProject(
             {
               ...linkedProject,
-              budgetAmount: savedQuote.total,
-              budgetEstimates: resolved.estimates,
+              ...(resolved.source === 'quote_apus'
+                ? {
+                    budgetAmount: savedQuote.total,
+                    budgetEstimates: resolved.estimates,
+                  }
+                : {}),
+              attachments: mergedAttachments,
               updatedAt: nowIso(),
             },
-            `Economía de ${linkedProject.projectNumber} sincronizada desde ${savedQuote.quoteNumber}`,
+            `Economía y documentos de ${linkedProject.projectNumber} sincronizados desde ${savedQuote.quoteNumber}`,
           );
         }
       }
@@ -506,6 +526,7 @@ export class AppUseCases {
       assignedUserIds: [...new Set(input.assignedUserIds)],
       tasks,
       notes: [initialNote],
+      attachments: normalizeAttachments(quote.attachments),
       createdBy: user.id,
       createdAt: timestamp,
       updatedAt: timestamp,
@@ -575,6 +596,7 @@ export class AppUseCases {
       assignedUserIds: [...new Set(input.assignedUserIds)],
       tasks,
       notes: [],
+      attachments: normalizeAttachments(input.attachments),
       createdBy: user.id,
       createdAt: timestamp,
       updatedAt: timestamp,
@@ -612,6 +634,10 @@ export class AppUseCases {
         input.assignedUserIds !== undefined
           ? [...new Set(input.assignedUserIds)]
           : existing.assignedUserIds,
+      attachments:
+        input.attachments !== undefined
+          ? normalizeAttachments(input.attachments)
+          : existing.attachments ?? [],
       updatedAt: nowIso(),
     };
 

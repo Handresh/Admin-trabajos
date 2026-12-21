@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { getClientDisplayName } from '@/domain/clientHelpers';
 import { formatCLP, formatDateCL, formatDateTimeCL } from '@/domain/currency';
+import { mergeUniqueAttachments } from '@/domain/documentHelpers';
 import {
   canCreateDirectProject,
   canDeleteProject,
@@ -29,6 +30,7 @@ import {
   QUOTE_STATUS_META,
 } from '@/domain/workflows';
 import { useApp } from '@/state/AppContext';
+import { DocumentAttachmentsSection } from '@/ui/components/DocumentAttachmentsSection';
 import { EmptyState } from '@/ui/components/EmptyState';
 import { Modal } from '@/ui/components/Modal';
 import { ProjectEconomyPanel } from '@/ui/components/ProjectEconomyPanel';
@@ -55,6 +57,7 @@ export const ProjectsPage: React.FC = () => {
     deleteProjectExpense,
     deleteProjectAdvance,
     deleteProject,
+    notify,
   } = useApp();
 
   const [viewMode, setViewMode] = useState<ViewMode>('board');
@@ -95,6 +98,12 @@ export const ProjectsPage: React.FC = () => {
   const linkedQuote = selectedProject?.quoteId
     ? quoteById.get(selectedProject.quoteId) ?? null
     : null;
+  const projectAttachments = selectedProject
+    ? mergeUniqueAttachments(
+        selectedProject.attachments ?? [],
+        linkedQuote?.attachments ?? [],
+      )
+    : [];
   const previewQuote = previewQuoteId ? quoteById.get(previewQuoteId) ?? null : null;
 
   const openCreateModal = () => {
@@ -475,6 +484,21 @@ export const ProjectsPage: React.FC = () => {
                 </span>
               </div>
             ) : null}
+
+            {/* Documentos asociados al proyecto y heredados de la cotización */}
+            <DocumentAttachmentsSection
+              attachments={projectAttachments}
+              folder="projects"
+              editable={canEditMeta}
+              uploadedBy={currentUser.id}
+              title="Documentos y planos del proyecto"
+              subtitle="Archivos heredados de la cotización aprobada y documentos técnicos del proyecto."
+              emptyText="Este proyecto no tiene documentos adjuntos."
+              onChange={(next) =>
+                updateProjectDetails(selectedProject.id, { attachments: next })
+              }
+              onError={(msg) => notify(msg, 'error')}
+            />
 
             {/* Información y equipo asignado */}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
