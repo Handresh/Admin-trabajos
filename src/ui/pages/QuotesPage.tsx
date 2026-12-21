@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  CopyPlus,
   Eye,
   FileText,
   FolderPlus,
   HardHat,
+  History,
   Layers,
   Package,
   Paperclip,
@@ -35,6 +37,13 @@ import {
   isAdmin,
 } from '@/domain/permissions';
 import { calculateQuoteTotals } from '@/domain/quoteCalculator';
+import {
+  formatQuoteVersionTag,
+  generateNextQuoteVersion,
+  getQuoteFamilyKey,
+  getQuoteVersions,
+  groupQuotesByLatestVersion,
+} from '@/domain/quoteVersioning';
 import type {
   Apu,
   ApuInput,
@@ -83,6 +92,7 @@ export const QuotesPage: React.FC = () => {
     currentUser,
     workspace,
     createQuote,
+    createQuoteVersion,
     updateQuote,
     changeQuoteStatus,
     deleteQuote,
@@ -115,6 +125,7 @@ export const QuotesPage: React.FC = () => {
   const [filter, setFilter] = useState<FilterStatus>('all');
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingQuote, setEditingQuote] = useState<Quote | null>(null);
+  const [versionSourceQuote, setVersionSourceQuote] = useState<Quote | null>(null);
   const [previewQuote, setPreviewQuote] = useState<Quote | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -143,11 +154,24 @@ export const QuotesPage: React.FC = () => {
     attachments: [],
   });
 
+  const quoteFamilies = useMemo(() => {
+    if (!workspace) return [];
+    return groupQuotesByLatestVersion(workspace.quotes);
+  }, [workspace]);
+
+  const familyCountByKey = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const group of quoteFamilies) {
+      map.set(group.familyKey, group.versionCount);
+    }
+    return map;
+  }, [quoteFamilies]);
+
   const filteredQuotes = useMemo(() => {
     if (!workspace) return [];
-    if (filter === 'all') return workspace.quotes;
+    if (filter === 'all') return quoteFamilies.map((g) => g.latest);
     return workspace.quotes.filter((q) => q.status === filter);
-  }, [filter, workspace]);
+  }, [filter, quoteFamilies, workspace]);
 
   const filteredApus = useMemo(() => {
     if (!workspace) return [];
@@ -183,12 +207,25 @@ export const QuotesPage: React.FC = () => {
     form.taxPercent,
     parsedProfit,
   );
-  const isFormReadOnly = editingQuote ? !canEditQuote(currentUser, editingQuote) : false;
+  const isFormReadOnly = versionSourceQuote
+    ? false
+    : editingQuote
+      ? !canEditQuote(currentUser, editingQuote)
+      : false;
+
+  const activeVersionTarget = editingQuote ?? versionSourceQuote;
+  const familyVersions = activeVersionTarget
+    ? getQuoteVersions(activeVersionTarget, workspace.quotes)
+    : [];
+  const pendingNextVersion = versionSourceQuote
+    ? generateNextQuoteVersion(versionSourceQuote, workspace.quotes)
+    : null;
 
   const openCreate = () => {
     const defaultValid = new Date();
     defaultValid.setDate(defaultValid.getDate() + 15);
     setEditingQuote(null);
+    setVersionSourceQuote(null);
     setForm({
       clientId: workspace.clients[0]?.id ?? '',
       title: '',
@@ -205,6 +242,7 @@ export const QuotesPage: React.FC = () => {
   };
 
   const openQuote = (quote: Quote) => {
+    setVersionSourceQuote(null);
     setEditingQuote(quote);
     setForm({
       clientId: quote.clientId,
@@ -231,6 +269,37 @@ export const QuotesPage: React.FC = () => {
             }))
           : [{ description: '', quantity: 1, unitPrice: 0 }],
       attachments: quote.attachments ?? [],
+    });
+    setEditorOpen(true);
+  };
+
+  const openCreateVersion = (sourceQuote: Quote) => {
+    setEditingQuote(null);
+    setVersionSourceQuote(sourceQuote);
+    setForm({
+      clientId: sourceQuote.clientId,
+      title: sourceQuote.title,
+      description: sourceQuote.description,
+      validUntil: sourceQuote.validUntil ?? '',
+      profitMarginPercent:
+        sourceQuote.profitMarginPercent && sourceQuote.profitMarginPercent > 0
+          ? String(sourceQuote.profitMarginPercent)
+          : '',
+      discountPercent: sourceQuote.discountPercent > 0 ? String(sourceQuote.discountPercent) : '',
+      taxPercent: sourceQuote.taxPercent,
+      notes: sourceQuote.notes,
+      items:
+        sourceQuote.items.length > 0
+          ? sourceQuote.items.map((item) => ({
+              description: item.description,
+              quantity: item.quantity,
+              unitPrice: item.unitPrice,
+              apuId: item.apuId ?? null,
+              apuCode: item.apuCode ?? null,
+              unit: item.unit,
+            }))
+          : [{ description: '', quantity: 1, unitPrice: 0 }],
+      attachments: sourceQuote.attachments ?? [],
     });
     setEditorOpen(true);
   };
@@ -367,7 +436,9 @@ export const QuotesPage: React.FC = () => {
         notes: form.notes,
         attachments: form.attachments,
       };
-      if (editingQuote) {
+      if (versionSourceQuote) {
+        await createQuoteVersion(versionSourceQuote.id, payload, submitForReview);
+      } else if (editingQuote) {
         await updateQuote(editingQuote.id, payload);
         if (submitForReview && canSubmitQuoteForReview(currentUser, editingQuote)) {
           await changeQuoteStatus(editingQuote.id, 'en_revision');
@@ -375,6 +446,7 @@ export const QuotesPage: React.FC = () => {
       } else {
         await createQuote(payload, submitForReview);
       }
+      setVersionSourceQuote(null);
       setEditorOpen(false);
     } finally {
       setSaving(false);
@@ -404,7 +476,7 @@ export const QuotesPage: React.FC = () => {
   };
 
   const filterOptions = [
-    { value: 'all' as const, label: 'Todos', count: workspace.quotes.length },
+    { value: 'all' as const, label: 'Todos', count: quoteFamilies.length },
     {
       value: 'borrador' as const,
       label: 'Borradores',
@@ -455,7 +527,7 @@ export const QuotesPage: React.FC = () => {
                   : 'bg-[#007AFF]/15 text-[#0066CC]'
               }`}
             >
-              {workspace.quotes.length}
+              {quoteFamilies.length}
             </span>
           </button>
 
@@ -1073,8 +1145,14 @@ export const QuotesPage: React.FC = () => {
                       onClick={() => openQuote(quote)}
                       className="cursor-pointer transition hover:bg-[#007AFF]/[0.03]"
                     >
-                      <td className="px-4 py-3.5 font-semibold text-[#007AFF]">
-                        {quote.quoteNumber}
+                      <td className="px-4 py-3.5">
+                        <span className="font-semibold text-[#007AFF]">{quote.quoteNumber}</span>
+                        {(familyCountByKey.get(getQuoteFamilyKey(quote)) ?? 1) > 1 && (
+                          <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#5856D6]/10 px-2 py-0.5 text-[10px] font-semibold text-[#4B49C8]">
+                            <History className="h-2.5 w-2.5" />
+                            {familyCountByKey.get(getQuoteFamilyKey(quote))} versiones
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3.5">
                         <div className="flex items-center gap-1.5">
@@ -1127,6 +1205,17 @@ export const QuotesPage: React.FC = () => {
                           >
                             <Eye className="h-3.5 w-3.5" />
                           </button>
+                          {canCreateQuote(currentUser) && (
+                            <button
+                              type="button"
+                              onClick={() => openCreateVersion(quote)}
+                              className="mac-btn-secondary !p-2 text-[#5856D6] hover:bg-[#5856D6]/10"
+                              title="Crear nueva versión a partir de esta cotización"
+                              aria-label="Crear nueva versión"
+                            >
+                              <CopyPlus className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             disabled={!convertible}
@@ -1153,22 +1242,97 @@ export const QuotesPage: React.FC = () => {
       {/* Modal Editor / Detalle de Presupuesto */}
       <Modal
         open={editorOpen}
-        onClose={() => setEditorOpen(false)}
+        onClose={() => {
+          setVersionSourceQuote(null);
+          setEditorOpen(false);
+        }}
         title={
-          editingQuote
-            ? `Presupuesto ${editingQuote.quoteNumber}`
-            : admin
-              ? 'Nuevo Presupuesto'
-              : 'Nuevo Borrador de Presupuesto'
+          versionSourceQuote && pendingNextVersion
+            ? `Nueva Versión — ${pendingNextVersion.quoteNumber}`
+            : editingQuote
+              ? `Presupuesto ${editingQuote.quoteNumber}`
+              : admin
+                ? 'Nuevo Presupuesto'
+                : 'Nuevo Borrador de Presupuesto'
         }
         subtitle={
-          isFormReadOnly
-            ? 'Modo lectura según el estado actual y permisos de tu rol.'
-            : 'Precios en pesos chilenos (CLP) con cálculo automático de IVA.'
+          versionSourceQuote
+            ? `Basada en ${versionSourceQuote.quoteNumber} • Al guardar se registrará en el historial de versiones.`
+            : isFormReadOnly
+              ? 'Modo lectura según el estado actual y permisos de tu rol.'
+              : 'Precios en pesos chilenos (CLP) con cálculo automático de IVA.'
         }
         maxWidthClass="max-w-4xl"
       >
         <div className="space-y-5">
+          {activeVersionTarget && (
+            <div className="rounded-xl border border-[#5856D6]/20 bg-[#5856D6]/[0.05] p-3">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#4B49C8]">
+                  <History className="h-3.5 w-3.5" />
+                  <span>
+                    Versiones de la cotización ({familyVersions.length}
+                    {pendingNextVersion ? ' + 1 nueva' : ''})
+                  </span>
+                </div>
+                {editingQuote && !versionSourceQuote && canCreateQuote(currentUser) && (
+                  <button
+                    type="button"
+                    onClick={() => openCreateVersion(editingQuote)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#5856D6] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-[#4745B8]"
+                  >
+                    <CopyPlus className="h-3 w-3" />
+                    <span>Nueva versión</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {familyVersions.map((ver) => {
+                  const isCurrent = Boolean(editingQuote && ver.id === editingQuote.id);
+                  const verTag = formatQuoteVersionTag(ver.versionNumber);
+                  return (
+                    <button
+                      key={ver.id}
+                      type="button"
+                      onClick={() => openQuote(ver)}
+                      className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[11px] transition ${
+                        isCurrent
+                          ? 'border-[#5856D6] bg-white font-semibold text-[#1D1D1F] shadow-sm'
+                          : 'border-black/[0.08] bg-white/70 text-[#48484A] hover:bg-white'
+                      }`}
+                    >
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                          isCurrent
+                            ? 'bg-[#5856D6] text-white'
+                            : 'bg-black/[0.06] text-[#48484A]'
+                        }`}
+                      >
+                        {verTag}
+                      </span>
+                      <StatusBadge
+                        label={QUOTE_STATUS_META[ver.status].label}
+                        tone={QUOTE_STATUS_META[ver.status].tone}
+                      />
+                      <span className="font-semibold text-[#1D1D1F]">{formatCLP(ver.total)}</span>
+                      <span className="text-[10px] text-[#8E8E93]">
+                        {formatDateCL(ver.createdAt)}
+                      </span>
+                    </button>
+                  );
+                })}
+                {pendingNextVersion && (
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-[#5856D6] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#4B49C8]">
+                    <span className="rounded bg-[#5856D6]/15 px-1.5 py-0.5 text-[10px] font-bold">
+                      {formatQuoteVersionTag(pendingNextVersion.versionNumber)}
+                    </span>
+                    <span>Nueva (sin guardar)</span>
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
           {editingQuote && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F5F5F7] px-3.5 py-2.5">
               <div className="flex items-center gap-2">

@@ -70,6 +70,11 @@ interface AppContextValue {
   updateClient: (clientId: string, input: ClientInput) => Promise<void>;
   deleteClient: (clientId: string) => Promise<void>;
   createQuote: (input: QuoteInput, submitForReview?: boolean) => Promise<void>;
+  createQuoteVersion: (
+    sourceQuoteId: string,
+    input: QuoteInput,
+    submitForReview?: boolean,
+  ) => Promise<void>;
   updateQuote: (quoteId: string, input: QuoteInput) => Promise<void>;
   changeQuoteStatus: (quoteId: string, nextStatus: QuoteStatus) => Promise<void>;
   deleteQuote: (quoteId: string) => Promise<void>;
@@ -359,6 +364,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           await useCases.createQuote(requireUser(), input, submitForReview);
         },
         submitForReview ? 'Presupuesto enviado a revisión' : 'Borrador de presupuesto guardado',
+      ),
+    createQuoteVersion: (sourceQuoteId, input, submitForReview = false) =>
+      runAction(
+        async () => {
+          await useCases.createQuoteVersion(
+            requireUser(),
+            sourceQuoteId,
+            input,
+            submitForReview,
+          );
+        },
+        submitForReview
+          ? 'Nueva versión enviada a revisión'
+          : 'Nueva versión de cotización guardada',
       ),
     updateQuote: (quoteId, input) =>
       runAction(async () => {

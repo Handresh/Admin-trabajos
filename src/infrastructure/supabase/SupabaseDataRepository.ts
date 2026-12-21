@@ -1,6 +1,10 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import type { DataRepository } from '@/application/ports/DataRepository';
 import { normalizeAttachments } from '@/domain/documentHelpers';
+import {
+  normalizeQuoteNumberWithVersion,
+  parseQuoteNumber,
+} from '@/domain/quoteVersioning';
 import type {
   AppEnvironment,
   Apu,
@@ -361,7 +365,12 @@ export class SupabaseDataRepository implements DataRepository {
 
     const quotes: Quote[] = (quotesRes.data ?? []).map((row) => ({
       id: row.id,
-      quoteNumber: row.quote_number,
+      quoteNumber: normalizeQuoteNumberWithVersion(
+        row.quote_number,
+        row.version_number !== undefined && row.version_number !== null
+          ? Number(row.version_number)
+          : undefined,
+      ),
       clientId: row.client_id,
       title: row.title,
       description: row.description ?? '',
@@ -382,6 +391,12 @@ export class SupabaseDataRepository implements DataRepository {
       createdBy: row.created_by,
       approvedBy: row.approved_by,
       convertedProjectId: row.converted_project_id,
+      versionGroupId: row.version_group_id ?? row.id,
+      versionNumber:
+        row.version_number !== undefined && row.version_number !== null
+          ? Number(row.version_number)
+          : parseQuoteNumber(row.quote_number).version,
+      parentQuoteId: row.parent_quote_id ?? null,
       attachments: normalizeAttachments(row.attachments),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -656,6 +671,9 @@ export class SupabaseDataRepository implements DataRepository {
       created_by: quote.createdBy,
       approved_by: quote.approvedBy,
       converted_project_id: quote.convertedProjectId,
+      version_group_id: quote.versionGroupId,
+      version_number: quote.versionNumber,
+      parent_quote_id: quote.parentQuoteId,
       attachments: quote.attachments ?? [],
       updated_at: quote.updatedAt,
     });

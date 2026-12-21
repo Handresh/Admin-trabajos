@@ -74,6 +74,9 @@ create table if not exists public.quotes (
   created_by uuid not null references public.profiles (id),
   approved_by uuid references public.profiles (id),
   converted_project_id uuid,
+  version_group_id uuid,
+  version_number integer not null default 1 check (version_number >= 1),
+  parent_quote_id uuid references public.quotes (id) on delete set null,
   attachments jsonb not null default '[]'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -365,6 +368,8 @@ create table if not exists public.finance_recurring_expenses (
 create index if not exists idx_quotes_client on public.quotes (client_id);
 create index if not exists idx_quotes_created_by on public.quotes (created_by);
 create index if not exists idx_quotes_approved_by on public.quotes (approved_by);
+create index if not exists idx_quotes_version_group on public.quotes (version_group_id, version_number);
+create index if not exists idx_quotes_parent_quote on public.quotes (parent_quote_id);
 create index if not exists idx_quote_items_quote on public.quote_items (quote_id);
 create index if not exists idx_quote_items_apu on public.quote_items (apu_id);
 create index if not exists idx_apu_resources_apu on public.apu_resources (apu_id);

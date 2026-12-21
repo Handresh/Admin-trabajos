@@ -79,6 +79,10 @@ import {
   validateProjectExpenseInput,
 } from '@/domain/projectEconomy';
 import { calculateProjectProgress, calculateQuoteTotals } from '@/domain/quoteCalculator';
+import {
+  generateNextNewQuoteNumber,
+  generateNextQuoteVersion,
+} from '@/domain/quoteVersioning';
 import type {
   Apu,
   ApuInput,
@@ -295,12 +299,99 @@ export class AppUseCases {
 
     const timestamp = nowIso();
     const status: QuoteStatus = submitForReview ? 'en_revision' : 'borrador';
-    const quoteNumber = nextCorrelativeNumber(
-      'COT',
+    const quoteId = createId();
+    const quoteNumber = generateNextNewQuoteNumber(
       snapshot.quotes.map((q) => q.quoteNumber),
     );
 
     const quote: Quote = {
+      id: quoteId,
+      quoteNumber,
+      clientId: input.clientId,
+      title,
+      description: input.description.trim(),
+      status,
+      validUntil: input.validUntil,
+      currency: 'CLP',
+      items: totals.itemsWithSubtotal.map((item) => ({ ...item, id: createId() })),
+      subtotal: totals.subtotal,
+      profitMarginPercent: totals.profitMarginPercent,
+      profitAmount: totals.profitAmount,
+      discountPercent: totals.discountPercent,
+      discountAmount: totals.discountAmount,
+      netTotal: totals.netTotal,
+      taxPercent: totals.taxPercent,
+      taxAmount: totals.taxAmount,
+      total: totals.total,
+      notes: input.notes.trim(),
+      createdBy: user.id,
+      approvedBy: null,
+      convertedProjectId: null,
+      versionGroupId: quoteId,
+      versionNumber: 1,
+      parentQuoteId: null,
+      attachments: normalizeAttachments(input.attachments),
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+
+    const actionText = submitForReview
+      ? `Presupuesto ${quote.quoteNumber} enviado a revisión`
+      : `Nuevo borrador ${quote.quoteNumber}`;
+    return this.repo.saveQuote(quote, actionText);
+  }
+
+  async createQuoteVersion(
+    user: Profile,
+    sourceQuoteId: string,
+    input: QuoteInput,
+    submitForReview = false,
+  ): Promise<Quote> {
+    if (!canCreateQuote(user)) {
+      throw new Error('No tienes permisos para crear nuevas versiones de cotizaciones.');
+    }
+    const snapshot = await this.repo.getSnapshot();
+    const sourceQuote = snapshot.quotes.find((q) => q.id === sourceQuoteId);
+    if (!sourceQuote) {
+      throw new Error('Cotización de origen no encontrada.');
+    }
+    if (!canViewQuote(user, sourceQuote)) {
+      throw new Error('No tienes permisos para versionar esta cotización.');
+    }
+
+    const title = input.title.trim();
+    if (!title) {
+      throw new Error('El título del presupuesto es obligatorio.');
+    }
+    if (!input.clientId) {
+      throw new Error('Debes seleccionar un cliente.');
+    }
+
+    const taxPercent = isAdmin(user)
+      ? input.taxPercent ?? sourceQuote.taxPercent ?? DEFAULT_TAX_PERCENT
+      : sourceQuote.taxPercent ?? DEFAULT_TAX_PERCENT;
+    const profitMarginPercent = isAdmin(user)
+      ? input.profitMarginPercent ?? 0
+      : 0;
+
+    const totals = calculateQuoteTotals(
+      input.items,
+      input.discountPercent,
+      taxPercent,
+      profitMarginPercent,
+    );
+    if (totals.itemsWithSubtotal.length === 0) {
+      throw new Error('Agrega al menos un ítem al presupuesto.');
+    }
+
+    const { versionGroupId, versionNumber, quoteNumber } = generateNextQuoteVersion(
+      sourceQuote,
+      snapshot.quotes,
+    );
+    const timestamp = nowIso();
+    const status: QuoteStatus = submitForReview ? 'en_revision' : 'borrador';
+
+    const newVersion: Quote = {
       id: createId(),
       quoteNumber,
       clientId: input.clientId,
@@ -323,15 +414,18 @@ export class AppUseCases {
       createdBy: user.id,
       approvedBy: null,
       convertedProjectId: null,
-      attachments: normalizeAttachments(input.attachments),
+      versionGroupId,
+      versionNumber,
+      parentQuoteId: sourceQuote.id,
+      attachments: normalizeAttachments(input.attachments ?? sourceQuote.attachments),
       createdAt: timestamp,
       updatedAt: timestamp,
     };
 
     const actionText = submitForReview
-      ? `Presupuesto ${quote.quoteNumber} enviado a revisión`
-      : `Nuevo borrador ${quote.quoteNumber}`;
-    return this.repo.saveQuote(quote, actionText);
+      ? `Nueva versión ${newVersion.quoteNumber} enviada a revisión`
+      : `Nueva versión ${newVersion.quoteNumber} creada`;
+    return this.repo.saveQuote(newVersion, actionText);
   }
 
   async updateQuote(user: Profile, quoteId: string, input: QuoteInput): Promise<Quote> {

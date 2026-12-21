@@ -416,6 +416,9 @@ export interface Quote {
   createdBy: string;
   approvedBy: string | null;
   convertedProjectId: string | null;
+  versionGroupId: string;
+  versionNumber: number;
+  parentQuoteId: string | null;
   attachments: DocumentAttachment[];
   createdAt: string;
   updatedAt: string;

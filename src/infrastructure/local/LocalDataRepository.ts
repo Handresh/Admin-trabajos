@@ -2,6 +2,10 @@ import type { DataRepository } from '@/application/ports/DataRepository';
 import { migrateLegacyClient } from '@/domain/clientHelpers';
 import { normalizeAttachments } from '@/domain/documentHelpers';
 import { normalizeProjectEstimates } from '@/domain/projectEconomy';
+import {
+  normalizeQuoteNumberWithVersion,
+  parseQuoteNumber,
+} from '@/domain/quoteVersioning';
 import type {
   AppEnvironment,
   Apu,
@@ -83,13 +87,20 @@ export class LocalDataRepository implements DataRepository {
       return {
         ...parsed,
         clients: (parsed.clients ?? []).map((c) => migrateLegacyClient(c)),
-        quotes: (parsed.quotes ?? []).map((q) => ({
-          ...q,
-          quoteNumber: q.quoteNumber.replace(/^PRES-/i, 'COT-'),
-          profitMarginPercent: q.profitMarginPercent ?? 0,
-          profitAmount: q.profitAmount ?? 0,
-          attachments: normalizeAttachments(q.attachments),
-        })),
+        quotes: (parsed.quotes ?? []).map((q) => {
+          const parsedNum = parseQuoteNumber(q.quoteNumber);
+          const versionNumber = q.versionNumber >= 1 ? q.versionNumber : parsedNum.version;
+          return {
+            ...q,
+            quoteNumber: normalizeQuoteNumberWithVersion(q.quoteNumber, versionNumber),
+            profitMarginPercent: q.profitMarginPercent ?? 0,
+            profitAmount: q.profitAmount ?? 0,
+            versionGroupId: q.versionGroupId || q.id,
+            versionNumber,
+            parentQuoteId: q.parentQuoteId ?? null,
+            attachments: normalizeAttachments(q.attachments),
+          };
+        }),
         projects: (parsed.projects ?? []).map((p) => ({
           ...p,
           budgetEstimates: normalizeProjectEstimates(p.budgetEstimates),

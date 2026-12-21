@@ -47,7 +47,7 @@ function buildQuotePdfDocument(
   }
 
   // Caja de folio y estado (derecha)
-  const boxWidth = 64;
+  const boxWidth = 68;
   const boxX = pageWidth - margin - boxWidth;
   doc.setFillColor(245, 245, 247);
   doc.setDrawColor(220, 220, 226);
@@ -58,7 +58,7 @@ function buildQuotePdfDocument(
   doc.setTextColor(0, 122, 255);
   doc.text('PRESUPUESTO', boxX + 5, 18);
 
-  doc.setFontSize(12);
+  doc.setFontSize(quote.quoteNumber.length > 14 ? 10.5 : 12);
   doc.setTextColor(29, 29, 31);
   doc.text(quote.quoteNumber, boxX + 5, 24.5);
 

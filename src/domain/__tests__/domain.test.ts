@@ -24,6 +24,13 @@ import {
   canViewStockMovement,
 } from '../permissions';
 import {
+  generateNextNewQuoteNumber,
+  generateNextQuoteVersion,
+  getQuoteVersions,
+  groupQuotesByLatestVersion,
+  parseQuoteNumber,
+} from '../quoteVersioning';
+import {
   formatFileSize,
   getDocumentKind,
   mergeUniqueAttachments,
@@ -128,7 +135,7 @@ const employeeB: Profile = {
 function makeQuote(overrides: Partial<Quote> = {}): Quote {
   return {
     id: 'q-1',
-    quoteNumber: 'COT-2026-001',
+    quoteNumber: 'COT-2026-001-V01',
     clientId: 'c-1',
     title: 'Instalación eléctrica',
     description: 'Trabajo general',
@@ -149,6 +156,9 @@ function makeQuote(overrides: Partial<Quote> = {}): Quote {
     createdBy: employeeA.id,
     approvedBy: null,
     convertedProjectId: null,
+    versionGroupId: overrides.id ?? 'q-1',
+    versionNumber: 1,
+    parentQuoteId: null,
     attachments: [],
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
@@ -1837,5 +1847,129 @@ describe('Documentos adjuntos en Cotizaciones y Proyectos', () => {
     expect(employeeWorkspace.projects[0].attachments[0].storagePath).toBe(
       'u-admin/quotes/plano.dwg',
     );
+  });
+});
+
+describe('Versionado de cotizaciones', () => {
+  it('parsea folios, genera COT-YYYY-NNN-V01 y crea versiones correlativas agrupadas', () => {
+    expect(parseQuoteNumber('COT-2026-001-V02')).toEqual({
+      baseNumber: 'COT-2026-001',
+      year: 2026,
+      sequence: 1,
+      version: 2,
+      hasVersionSuffix: true,
+    });
+    expect(parseQuoteNumber('PRES-2026-003')).toEqual({
+      baseNumber: 'COT-2026-003',
+      year: 2026,
+      sequence: 3,
+      version: 1,
+      hasVersionSuffix: false,
+    });
+
+    const nextNew = generateNextNewQuoteNumber(
+      ['COT-2026-001-V01', 'COT-2026-001-V02', 'COT-2026-004'],
+      2026,
+    );
+    expect(nextNew).toBe('COT-2026-005-V01');
+
+    const v1 = makeQuote({
+      id: 'q-v1',
+      quoteNumber: 'COT-2026-002-V01',
+      versionGroupId: 'q-v1',
+      versionNumber: 1,
+      updatedAt: '2026-12-01T10:00:00Z',
+    });
+    const v2 = makeQuote({
+      id: 'q-v2',
+      quoteNumber: 'COT-2026-002-V02',
+      versionGroupId: 'q-v1',
+      versionNumber: 2,
+      parentQuoteId: 'q-v1',
+      updatedAt: '2026-12-02T10:00:00Z',
+    });
+    const other = makeQuote({
+      id: 'q-o',
+      quoteNumber: 'COT-2026-003-V01',
+      versionGroupId: 'q-o',
+      versionNumber: 1,
+      updatedAt: '2026-12-01T12:00:00Z',
+    });
+
+    expect(generateNextQuoteVersion(v1, [v1, v2, other])).toEqual({
+      versionGroupId: 'q-v1',
+      versionNumber: 3,
+      quoteNumber: 'COT-2026-002-V03',
+    });
+
+    const versions = getQuoteVersions(v2, [v2, v1, other]);
+    expect(versions.map((q) => q.quoteNumber)).toEqual([
+      'COT-2026-002-V01',
+      'COT-2026-002-V02',
+    ]);
+
+    const grouped = groupQuotesByLatestVersion([v1, v2, other]);
+    expect(grouped).toHaveLength(2);
+    expect(grouped[0].latest.quoteNumber).toBe('COT-2026-002-V02');
+    expect(grouped[0].versionCount).toBe(2);
+  });
+
+  it('crea nueva versión desde AppUseCases conservando grupo y adjuntos sin modificar V01', async () => {
+    const state = createCleanProductionSnapshot();
+    const doc = {
+      id: 'd1',
+      name: 'Especificacion.pdf',
+      storagePath: 'u-admin/quotes/spec.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 12000,
+      uploadedBy: adminUser.id,
+      uploadedAt: '2026-12-21T00:00:00Z',
+    };
+    const repo = {
+      environment: 'demo' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => structuredClone(state),
+      saveQuote: async (q: Quote) => {
+        const idx = state.quotes.findIndex((item) => item.id === q.id);
+        if (idx >= 0) state.quotes[idx] = q;
+        else state.quotes.push(q);
+        return q;
+      },
+    } as unknown as DataRepository;
+
+    const useCases = new AppUseCases(repo);
+    const v1 = await useCases.createQuote(adminUser, {
+      clientId: 'c-1',
+      title: 'Trabajo base',
+      description: 'Versión inicial',
+      validUntil: '2026-12-31',
+      items: [{ description: 'Ítem A', quantity: 1, unitPrice: 100000 }],
+      discountPercent: 0,
+      notes: '',
+      attachments: [doc],
+    });
+    expect(v1.quoteNumber.endsWith('-V01')).toBe(true);
+    expect(v1.versionGroupId).toBe(v1.id);
+    expect(v1.versionNumber).toBe(1);
+
+    const v2 = await useCases.createQuoteVersion(adminUser, v1.id, {
+      clientId: 'c-1',
+      title: 'Trabajo base',
+      description: 'Versión ajustada',
+      validUntil: '2027-01-15',
+      items: [
+        { description: 'Ítem A', quantity: 1, unitPrice: 100000 },
+        { description: 'Ítem B', quantity: 2, unitPrice: 50000 },
+      ],
+      discountPercent: 5,
+      notes: 'Incluye cambios solicitados',
+      attachments: [doc],
+    });
+    expect(v2.quoteNumber).toBe(v1.quoteNumber.replace('-V01', '-V02'));
+    expect(v2.versionGroupId).toBe(v1.id);
+    expect(v2.versionNumber).toBe(2);
+    expect(v2.parentQuoteId).toBe(v1.id);
+    expect(v2.attachments).toHaveLength(1);
+    expect(state.quotes.find((q) => q.id === v1.id)?.items).toHaveLength(1);
   });
 });
