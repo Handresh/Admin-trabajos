@@ -267,6 +267,30 @@ create table if not exists public.stock_movements (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.logistics_purchases (
+  id uuid primary key default gen_random_uuid(),
+  stock_item_id uuid references public.stock_items (id) on delete set null,
+  stock_movement_id uuid references public.stock_movements (id) on delete set null,
+  category text not null default 'materiales'
+    check (category in ('materiales', 'epp', 'herramientas')),
+  description text not null,
+  amount bigint not null default 0 check (amount >= 0),
+  purchase_date date not null default current_date,
+  document_ref text not null default '',
+  document_type text not null default 'boleta' check (document_type in ('boleta', 'factura')),
+  vendor text not null default '',
+  quantity numeric(12,3) not null default 1 check (quantity > 0),
+  unit text not null default 'Unid',
+  unit_price bigint not null default 0 check (unit_price >= 0),
+  discount_percent numeric(5,2) not null default 0,
+  net_amount bigint not null default 0,
+  tax_amount bigint not null default 0,
+  receipt_path text not null default '',
+  source_app text not null default 'workdesk_gastos',
+  created_by uuid not null references public.profiles (id),
+  created_at timestamptz not null default now()
+);
+
 -- Índices recomendados
 create index if not exists idx_quotes_client on public.quotes (client_id);
 create index if not exists idx_quotes_created_by on public.quotes (created_by);
@@ -298,6 +322,11 @@ create index if not exists idx_stock_movements_project on public.stock_movements
 create index if not exists idx_stock_movements_withdrawn_by on public.stock_movements (withdrawn_by_user_id);
 create index if not exists idx_stock_movements_created_by on public.stock_movements (created_by);
 create index if not exists idx_stock_movements_date on public.stock_movements (movement_date desc, created_at desc);
+create index if not exists idx_logistics_purchases_stock_item on public.logistics_purchases (stock_item_id);
+create index if not exists idx_logistics_purchases_movement on public.logistics_purchases (stock_movement_id);
+create index if not exists idx_logistics_purchases_category on public.logistics_purchases (category);
+create index if not exists idx_logistics_purchases_created_by on public.logistics_purchases (created_by);
+create index if not exists idx_logistics_purchases_date on public.logistics_purchases (purchase_date desc, created_at desc);
 
 -- -----------------------------------------------------------------------------
 -- 2. Funciones auxiliares y Triggers
@@ -433,6 +462,7 @@ alter table public.materials enable row level security;
 alter table public.labor_items enable row level security;
 alter table public.stock_items enable row level security;
 alter table public.stock_movements enable row level security;
+alter table public.logistics_purchases enable row level security;
 
 -- company_settings: todos leen (para PDF), solo admin edita
 create policy "company_read_all" on public.company_settings
@@ -890,6 +920,288 @@ grant execute on function public.record_stock_movement(uuid, uuid, text, numeric
 revoke all on function public.delete_stock_movement(uuid) from public, anon;
 grant execute on function public.delete_stock_movement(uuid) to authenticated;
 
+-- logistics_purchases: bodega compartida; todos ven, crean sus compras; admin o autor edita/elimina
+create policy "logistics_purchases_read_all" on public.logistics_purchases
+  for select to authenticated using (true);
+create policy "logistics_purchases_insert" on public.logistics_purchases
+  for insert to authenticated
+  with check (public.is_admin() or created_by = (select auth.uid()));
+create policy "logistics_purchases_update" on public.logistics_purchases
+  for update to authenticated
+  using (public.is_admin() or created_by = (select auth.uid()))
+  with check (public.is_admin() or created_by = (select auth.uid()));
+create policy "logistics_purchases_delete" on public.logistics_purchases
+  for delete to authenticated
+  using (public.is_admin() or created_by = (select auth.uid()));
+
+grant select, insert, update, delete on public.logistics_purchases to authenticated;
+
+create or replace function public.record_logistics_purchases(p_items jsonb)
+returns setof public.logistics_purchases
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_profile_active boolean;
+  v_el jsonb;
+  v_category text;
+  v_desc text;
+  v_qty numeric(12,3);
+  v_unit text;
+  v_amount bigint;
+  v_unit_price bigint;
+  v_discount numeric(5,2);
+  v_net bigint;
+  v_tax bigint;
+  v_doc_type text;
+  v_doc_ref text;
+  v_vendor text;
+  v_date date;
+  v_receipt_path text;
+  v_req_stock_id uuid;
+  v_item public.stock_items%rowtype;
+  v_prefix text;
+  v_max_seq integer;
+  v_new_code text;
+  v_mov_notes text;
+  v_movement public.stock_movements%rowtype;
+  v_purchase public.logistics_purchases%rowtype;
+begin
+  if v_uid is null then
+    raise exception 'Debes iniciar sesión para registrar compras de logística.';
+  end if;
+
+  select active into v_profile_active
+  from public.profiles
+  where id = v_uid;
+
+  if not found or not v_profile_active then
+    raise exception 'Tu cuenta no está activa.';
+  end if;
+
+  if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
+    raise exception 'Debes enviar al menos un ítem de compra.';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtext('stock_items_code_gen'));
+
+  for v_el in select * from jsonb_array_elements(p_items)
+  loop
+    v_category := coalesce(v_el ->> 'category', 'materiales');
+    if v_category not in ('materiales', 'epp', 'herramientas') then
+      v_category := 'materiales';
+    end if;
+
+    v_desc := trim(coalesce(v_el ->> 'description', ''));
+    if v_desc = '' then
+      raise exception 'La descripción de cada ítem es obligatoria.';
+    end if;
+
+    v_qty := greatest(0.001, round(coalesce((v_el ->> 'quantity')::numeric, 1), 3));
+    v_unit := coalesce(nullif(trim(coalesce(v_el ->> 'unit', '')), ''), 'Unid');
+    v_amount := greatest(0, round(coalesce((v_el ->> 'amount')::numeric, 0))::bigint);
+    v_unit_price := greatest(0, round(coalesce((v_el ->> 'unit_price')::numeric, 0))::bigint);
+    v_discount := least(100, greatest(0, round(coalesce((v_el ->> 'discount_percent')::numeric, 0), 2)));
+    v_net := greatest(0, round(coalesce((v_el ->> 'net_amount')::numeric, 0))::bigint);
+    v_tax := greatest(0, round(coalesce((v_el ->> 'tax_amount')::numeric, 0))::bigint);
+    v_doc_type := case when (v_el ->> 'document_type') = 'factura' then 'factura' else 'boleta' end;
+    v_doc_ref := trim(coalesce(v_el ->> 'document_ref', ''));
+    v_vendor := trim(coalesce(v_el ->> 'vendor', ''));
+    v_date := coalesce(nullif(v_el ->> 'purchase_date', '')::date, current_date);
+    v_receipt_path := coalesce(v_el ->> 'receipt_path', '');
+    v_req_stock_id := nullif(trim(coalesce(v_el ->> 'stock_item_id', '')), '')::uuid;
+
+    v_item.id := null;
+
+    if v_req_stock_id is not null then
+      select * into v_item
+      from public.stock_items
+      where id = v_req_stock_id
+      for update;
+    end if;
+
+    if v_item.id is null then
+      select * into v_item
+      from public.stock_items
+      where category = v_category
+        and lower(trim(name)) = lower(v_desc)
+      limit 1
+      for update;
+    end if;
+
+    if v_item.id is not null then
+      update public.stock_items
+      set quantity = round((quantity + v_qty)::numeric, 3),
+          updated_at = now()
+      where id = v_item.id
+      returning * into v_item;
+    else
+      v_prefix := case v_category
+        when 'epp' then 'STK-EPP'
+        when 'herramientas' then 'STK-HER'
+        else 'STK-MAT'
+      end;
+
+      select coalesce(max(substring(code from '^' || v_prefix || '-(\d+)$')::integer), 0)
+      into v_max_seq
+      from public.stock_items
+      where code ~ ('^' || v_prefix || '-[0-9]+$');
+
+      v_new_code := v_prefix || '-' || lpad((v_max_seq + 1)::text, 3, '0');
+
+      insert into public.stock_items (
+        code,
+        name,
+        category,
+        unit,
+        quantity,
+        min_stock,
+        location,
+        notes,
+        created_by
+      )
+      values (
+        v_new_code,
+        v_desc,
+        v_category,
+        v_unit,
+        v_qty,
+        0,
+        'Bodega',
+        case when v_vendor <> '' then 'Último proveedor: ' || v_vendor else '' end,
+        v_uid
+      )
+      returning * into v_item;
+    end if;
+
+    v_mov_notes := trim(
+      'Compra logística'
+      || case when v_vendor <> '' then ' · ' || v_vendor else '' end
+      || case when v_doc_ref <> '' then ' · ' || (case when v_doc_type = 'factura' then 'Fact. ' else 'Bol. ' end) || v_doc_ref else '' end
+    );
+
+    insert into public.stock_movements (
+      stock_item_id,
+      movement_type,
+      quantity,
+      project_id,
+      withdrawn_by_user_id,
+      movement_date,
+      notes,
+      created_by
+    )
+    values (
+      v_item.id,
+      'ingreso',
+      v_qty,
+      null,
+      v_uid,
+      v_date,
+      v_mov_notes,
+      v_uid
+    )
+    returning * into v_movement;
+
+    insert into public.logistics_purchases (
+      stock_item_id,
+      stock_movement_id,
+      category,
+      description,
+      amount,
+      purchase_date,
+      document_ref,
+      document_type,
+      vendor,
+      quantity,
+      unit,
+      unit_price,
+      discount_percent,
+      net_amount,
+      tax_amount,
+      receipt_path,
+      source_app,
+      created_by
+    )
+    values (
+      v_item.id,
+      v_movement.id,
+      v_category,
+      v_desc,
+      v_amount,
+      v_date,
+      v_doc_ref,
+      v_doc_type,
+      v_vendor,
+      v_qty,
+      v_unit,
+      v_unit_price,
+      v_discount,
+      v_net,
+      v_tax,
+      v_receipt_path,
+      'workdesk_gastos',
+      v_uid
+    )
+    returning * into v_purchase;
+
+    return next v_purchase;
+  end loop;
+end;
+$$;
+
+create or replace function public.delete_logistics_purchase(p_purchase_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_purchase public.logistics_purchases%rowtype;
+begin
+  if v_uid is null then
+    raise exception 'Debes iniciar sesión.';
+  end if;
+
+  select * into v_purchase
+  from public.logistics_purchases
+  where id = p_purchase_id
+  for update;
+
+  if not found then
+    raise exception 'Compra de logística no encontrada.';
+  end if;
+
+  if not (public.is_admin() or v_purchase.created_by = v_uid) then
+    raise exception 'No tienes permisos para eliminar esta compra.';
+  end if;
+
+  if v_purchase.stock_item_id is not null then
+    perform 1 from public.stock_items where id = v_purchase.stock_item_id for update;
+    update public.stock_items
+    set quantity = greatest(0, round((quantity - v_purchase.quantity)::numeric, 3)),
+        updated_at = now()
+    where id = v_purchase.stock_item_id;
+  end if;
+
+  delete from public.logistics_purchases
+  where id = p_purchase_id;
+
+  if v_purchase.stock_movement_id is not null then
+    delete from public.stock_movements
+    where id = v_purchase.stock_movement_id;
+  end if;
+end;
+$$;
+
+revoke all on function public.record_logistics_purchases(jsonb) from public, anon;
+grant execute on function public.record_logistics_purchases(jsonb) to authenticated;
+
+revoke all on function public.delete_logistics_purchase(uuid) from public, anon;
+grant execute on function public.delete_logistics_purchase(uuid) to authenticated;
+
 -- -----------------------------------------------------------------------------
 -- 4. Publicación Realtime
 -- -----------------------------------------------------------------------------
@@ -910,12 +1222,14 @@ alter publication supabase_realtime add table
   public.materials,
   public.labor_items,
   public.stock_items,
-  public.stock_movements;
+  public.stock_movements,
+  public.logistics_purchases;
 
 alter table public.project_expenses replica identity full;
 alter table public.project_advances replica identity full;
 alter table public.stock_items replica identity full;
 alter table public.stock_movements replica identity full;
+alter table public.logistics_purchases replica identity full;
 
 -- Empresa inicial por defecto (limpia para producción)
 insert into public.company_settings (company_name, default_tax_percent)
