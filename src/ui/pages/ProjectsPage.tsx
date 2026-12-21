@@ -368,6 +368,7 @@ export const ProjectsPage: React.FC = () => {
                 project={selectedProject}
                 linkedQuote={linkedQuote}
                 apus={workspace.apus}
+                financeTransactions={workspace.financeTransactions}
                 canEdit={canEditMeta}
                 onUpdateEconomy={updateProjectEconomy}
                 onAddExpense={addProjectExpense}

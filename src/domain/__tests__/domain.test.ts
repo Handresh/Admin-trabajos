@@ -29,6 +29,7 @@ import {
   calculateBreakEvenRevenue,
   calculateFinanceSummary,
   calculateMonthlyIvaReport,
+  calculateProjectsProfitability,
   calculateTaxBreakdown,
   getEffectiveObligationStatus,
 } from '../financeHelpers';
@@ -67,6 +68,7 @@ import {
 } from '../quoteCalculator';
 import {
   calculateProjectEconomySummary,
+  calculateProjectFinanceIncome,
   createEmptyProjectEstimates,
   deriveEstimatesFromQuote,
   resolveProjectEstimates,
@@ -614,6 +616,9 @@ describe('Economía del proyecto', () => {
     expect(summary.totalSpent).toBe(690000);
     expect(summary.remainingBudget).toBe(310000);
     expect(summary.budgetUsagePercent).toBe(69);
+    expect(summary.totalPaidByClient).toBe(0);
+    expect(summary.clientPaidPercent).toBe(0);
+    expect(summary.availableBalance).toBe(-690000);
 
     expect(summary.byCategory.mano_obra.spent).toBe(120000);
     expect(summary.byCategory.mano_obra.remaining).toBe(230000);
@@ -785,8 +790,193 @@ describe('Economía del proyecto', () => {
       ],
     );
     expect(summaryWithAdvances.totalAdvances).toBe(300000);
+    expect(summaryWithAdvances.projectFinanceIncome).toBe(0);
+    expect(summaryWithAdvances.totalPaidByClient).toBe(300000);
+    expect(summaryWithAdvances.clientPaidPercent).toBe(30);
+    expect(summaryWithAdvances.availableBalance).toBe(20000);
     expect(summaryWithAdvances.fieldSpent).toBe(180000);
     expect(summaryWithAdvances.advanceBalance).toBe(120000);
+
+    const financeTxs = [
+      {
+        id: 'ftx-in-p1',
+        txType: 'ingreso' as const,
+        category: 'pago_cliente',
+        description: 'Estado de pago #1',
+        amount: 250000,
+        txDate: '2026-02-05',
+        paymentMethod: 'transferencia' as const,
+        documentType: 'factura' as const,
+        documentRef: 'FE-100',
+        netAmount: 210084,
+        taxAmount: 39916,
+        counterparty: 'Cliente A',
+        projectId: 'p-1',
+        obligationId: 'obl-1',
+        recurringId: null,
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'ftx-cap-p1',
+        txType: 'ingreso' as const,
+        category: 'aporte_capital',
+        description: 'Aporte socio',
+        amount: 500000,
+        txDate: '2026-02-05',
+        paymentMethod: 'transferencia' as const,
+        documentType: 'sin_documento' as const,
+        documentRef: '',
+        netAmount: 0,
+        taxAmount: 0,
+        counterparty: 'Socio',
+        projectId: 'p-1',
+        obligationId: null,
+        recurringId: null,
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'ftx-out-p1',
+        txType: 'egreso' as const,
+        category: 'otros_gastos',
+        description: 'Gasto general',
+        amount: 90000,
+        txDate: '2026-02-05',
+        paymentMethod: 'transferencia' as const,
+        documentType: 'boleta' as const,
+        documentRef: '',
+        netAmount: 0,
+        taxAmount: 0,
+        counterparty: 'Proveedor',
+        projectId: 'p-1',
+        obligationId: null,
+        recurringId: null,
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'ftx-in-p2',
+        txType: 'ingreso' as const,
+        category: 'pago_cliente',
+        description: 'Pago otro proyecto',
+        amount: 400000,
+        txDate: '2026-02-05',
+        paymentMethod: 'transferencia' as const,
+        documentType: 'factura' as const,
+        documentRef: 'FE-101',
+        netAmount: 336134,
+        taxAmount: 63866,
+        counterparty: 'Cliente B',
+        projectId: 'p-2',
+        obligationId: null,
+        recurringId: null,
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '',
+        updatedAt: '',
+      },
+    ];
+
+    const financeIncomeP1 = calculateProjectFinanceIncome('p-1', financeTxs);
+    expect(financeIncomeP1).toBe(250000);
+
+    const summaryWithFinance = calculateProjectEconomySummary(
+      1000000,
+      {
+        mano_obra: 200000,
+        materiales: 500000,
+        maquinarias_herramientas: 100000,
+        servicios: 50000,
+      },
+      [
+        {
+          id: 'e-mat',
+          category: 'materiales',
+          description: 'Cemento',
+          amount: 180000,
+          date: '2026-02-01',
+          documentRef: '',
+          createdBy: adminUser.id,
+          createdAt: '',
+        },
+        {
+          id: 'e-mo',
+          category: 'mano_obra',
+          description: 'Maestro',
+          amount: 100000,
+          date: '2026-02-01',
+          documentRef: '',
+          createdBy: adminUser.id,
+          createdAt: '',
+        },
+      ],
+      [
+        {
+          id: 'a-1',
+          amount: 300000,
+          date: '2026-02-01',
+          description: 'Anticipo materiales',
+          method: 'transferencia',
+          bank: 'BancoEstado',
+          senderName: 'Admin',
+          operationNumber: '123',
+          receiptPath: '',
+          createdBy: adminUser.id,
+          createdAt: '',
+        },
+      ],
+      financeIncomeP1,
+    );
+    expect(summaryWithFinance.projectFinanceIncome).toBe(250000);
+    expect(summaryWithFinance.totalPaidByClient).toBe(550000);
+    expect(summaryWithFinance.clientPaidPercent).toBe(55);
+    expect(summaryWithFinance.availableBalance).toBe(270000);
+
+    const profitabilityRows = calculateProjectsProfitability(
+      [
+        makeProject({
+          id: 'p-1',
+          expenses: [
+            {
+              id: 'e-1',
+              category: 'materiales',
+              description: 'Cemento',
+              amount: 200000,
+              date: '2026-02-01',
+              documentRef: '',
+              createdBy: adminUser.id,
+              createdAt: '',
+            },
+          ],
+          advances: [
+            {
+              id: 'a-1',
+              amount: 300000,
+              date: '2026-02-01',
+              description: 'Anticipo',
+              method: 'transferencia',
+              bank: 'BancoEstado',
+              senderName: 'Cliente',
+              operationNumber: '123',
+              receiptPath: '',
+              createdBy: adminUser.id,
+              createdAt: '',
+            },
+          ],
+        }),
+      ],
+      [],
+      financeTxs,
+    );
+    expect(profitabilityRows[0].collected).toBe(550000);
+    expect(profitabilityRows[0].profit).toBe(350000);
     expect(
       validateProjectAdvanceInput({
         amount: 0,

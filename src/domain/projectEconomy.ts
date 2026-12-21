@@ -2,6 +2,7 @@ import { calculateApuTotals } from './apuCalculator';
 import { roundCLP } from './currency';
 import type {
   Apu,
+  FinanceTransaction,
   Project,
   ProjectAdvance,
   ProjectAdvanceInput,
@@ -194,6 +195,22 @@ export interface ProjectEconomyCategorySummary {
   count: number;
 }
 
+export function calculateProjectFinanceIncome(
+  projectId: string,
+  financeTransactions: FinanceTransaction[] = [],
+): number {
+  return financeTransactions.reduce((acc, tx) => {
+    if (
+      tx.projectId === projectId &&
+      tx.txType === 'ingreso' &&
+      tx.category !== 'aporte_capital'
+    ) {
+      return acc + roundCLP(Math.max(0, tx.amount));
+    }
+    return acc;
+  }, 0);
+}
+
 export interface ProjectEconomySummary {
   totalBudget: number;
   totalEstimated: number;
@@ -201,6 +218,10 @@ export interface ProjectEconomySummary {
   remainingBudget: number;
   budgetUsagePercent: number;
   totalAdvances: number;
+  projectFinanceIncome: number;
+  totalPaidByClient: number;
+  clientPaidPercent: number;
+  availableBalance: number;
   fieldSpent: number;
   advanceBalance: number;
   byCategory: Record<ProjectEconomyCategory, ProjectEconomyCategorySummary>;
@@ -211,6 +232,7 @@ export function calculateProjectEconomySummary(
   estimates: ProjectEconomyEstimates,
   expenses: ProjectExpense[],
   advances: ProjectAdvance[] = [],
+  extraClientPayments = 0,
 ): ProjectEconomySummary {
   const norm = normalizeProjectEstimates(estimates);
   const totalBudget =
@@ -263,6 +285,17 @@ export function calculateProjectEconomySummary(
     (acc, adv) => acc + roundCLP(Math.max(0, adv.amount)),
     0,
   );
+  const projectFinanceIncome = Number.isFinite(extraClientPayments)
+    ? roundCLP(Math.max(0, extraClientPayments))
+    : 0;
+  const totalPaidByClient = totalAdvances + projectFinanceIncome;
+  const clientPaidPercent =
+    totalBudget > 0
+      ? Math.round((totalPaidByClient / totalBudget) * 100)
+      : totalPaidByClient > 0
+        ? 100
+        : 0;
+  const availableBalance = totalPaidByClient - totalSpent;
   const fieldSpent =
     spentMap.materiales.spent + spentMap.maquinarias_herramientas.spent;
   const advanceBalance = totalAdvances - fieldSpent;
@@ -274,6 +307,10 @@ export function calculateProjectEconomySummary(
     remainingBudget,
     budgetUsagePercent,
     totalAdvances,
+    projectFinanceIncome,
+    totalPaidByClient,
+    clientPaidPercent,
+    availableBalance,
     fieldSpent,
     advanceBalance,
     byCategory,

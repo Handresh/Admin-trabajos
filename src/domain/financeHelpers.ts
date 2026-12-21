@@ -1,5 +1,6 @@
 import { getClientDisplayName } from './clientHelpers';
 import { DEFAULT_TAX_PERCENT, roundCLP } from './currency';
+import { calculateProjectFinanceIncome } from './projectEconomy';
 import type {
   Client,
   FinanceDocumentType,
@@ -412,15 +413,18 @@ export interface ProjectProfitabilityRow {
 export function calculateProjectsProfitability(
   projects: Project[],
   clients: Client[],
+  financeTransactions: FinanceTransaction[] = [],
 ): ProjectProfitabilityRow[] {
   const clientById = new Map(clients.map((c) => [c.id, c]));
 
   return projects
     .map((project) => {
-      const collected = (project.advances ?? []).reduce(
+      const advancesTotal = (project.advances ?? []).reduce(
         (acc, adv) => acc + roundCLP(Math.max(0, adv.amount)),
         0,
       );
+      const financeIncome = calculateProjectFinanceIncome(project.id, financeTransactions);
+      const collected = advancesTotal + financeIncome;
       const spent = (project.expenses ?? []).reduce(
         (acc, exp) => acc + roundCLP(Math.max(0, exp.amount)),
         0,

@@ -143,8 +143,13 @@ export const FinancePage: React.FC = () => {
   );
 
   const profitability = useMemo(
-    () => calculateProjectsProfitability(workspace?.projects ?? [], workspace?.clients ?? []),
-    [workspace?.clients, workspace?.projects],
+    () =>
+      calculateProjectsProfitability(
+        workspace?.projects ?? [],
+        workspace?.clients ?? [],
+        workspace?.financeTransactions ?? [],
+      ),
+    [workspace?.clients, workspace?.financeTransactions, workspace?.projects],
   );
 
   const ivaReport = useMemo(

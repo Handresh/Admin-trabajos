@@ -3,12 +3,14 @@ import { Banknote, Image, Layers, Pencil, Plus, Receipt, Trash2, Wallet } from '
 import { formatCLP, formatDateCL } from '@/domain/currency';
 import {
   calculateProjectEconomySummary,
+  calculateProjectFinanceIncome,
   PROJECT_ECONOMY_CATEGORY_META,
   PROJECT_ECONOMY_CATEGORY_ORDER,
   resolveProjectEstimates,
 } from '@/domain/projectEconomy';
 import type {
   Apu,
+  FinanceTransaction,
   Project,
   ProjectAdvanceInput,
   ProjectAdvanceMethod,
@@ -23,6 +25,7 @@ interface ProjectEconomyPanelProps {
   project: Project;
   linkedQuote: Quote | null;
   apus: Apu[];
+  financeTransactions?: FinanceTransaction[];
   canEdit: boolean;
   onUpdateEconomy: (
     projectId: string,
@@ -41,6 +44,7 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
   project,
   linkedQuote,
   apus,
+  financeTransactions = [],
   canEdit,
   onUpdateEconomy,
   onAddExpense,
@@ -109,11 +113,16 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
     resolved.estimates.servicios,
   ]);
 
+  const projectFinanceIncome = calculateProjectFinanceIncome(
+    project.id,
+    financeTransactions,
+  );
   const summary = calculateProjectEconomySummary(
     project.budgetAmount,
     resolved.estimates,
     project.expenses,
     project.advances ?? [],
+    projectFinanceIncome,
   );
 
   const handleSaveEstimates = async (e: React.FormEvent) => {
@@ -179,17 +188,21 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
   const categoriesToShow =
     categoryFilter === 'all' ? PROJECT_ECONOMY_CATEGORY_ORDER : [categoryFilter];
 
-  const isOverBudget = summary.remainingBudget < 0;
+  const isNegativeBalance = summary.availableBalance < 0;
+  const paidBreakdownTitle =
+    summary.projectFinanceIncome > 0
+      ? `Abonos: ${formatCLP(summary.totalAdvances)} · Finanzas: ${formatCLP(summary.projectFinanceIncome)}`
+      : `Abonos: ${formatCLP(summary.totalAdvances)}`;
 
   return (
     <div className="space-y-5">
       {/* KPIs de Economía */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-black/[0.07] bg-white p-3.5 shadow-sm">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="rounded-xl border border-black/[0.07] bg-white p-3 shadow-sm">
           <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#6E6E73]">
             Presupuesto total
           </span>
-          <span className="mt-1 block text-lg font-bold text-[#007AFF]">
+          <span className="mt-1 block text-base font-bold tabular-nums text-[#007AFF]">
             {formatCLP(summary.totalBudget)}
           </span>
           <span className="mt-0.5 block text-[11px] text-[#6E6E73]">
@@ -197,11 +210,11 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
           </span>
         </div>
 
-        <div className="rounded-xl border border-black/[0.07] bg-white p-3.5 shadow-sm">
+        <div className="rounded-xl border border-black/[0.07] bg-white p-3 shadow-sm">
           <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#6E6E73]">
             Total estimado
           </span>
-          <span className="mt-1 block text-lg font-bold text-[#1D1D1F]">
+          <span className="mt-1 block text-base font-bold tabular-nums text-[#1D1D1F]">
             {formatCLP(summary.totalEstimated)}
           </span>
           <span className="mt-0.5 block text-[11px] text-[#6E6E73]">
@@ -209,11 +222,34 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
           </span>
         </div>
 
-        <div className="rounded-xl border border-black/[0.07] bg-white p-3.5 shadow-sm">
+        <div
+          className="rounded-xl border border-black/[0.07] bg-white p-3 shadow-sm"
+          title={paidBreakdownTitle}
+        >
+          <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#6E6E73]">
+            Pagado por cliente
+          </span>
+          <span className="mt-1 block text-base font-bold tabular-nums text-[#1E7E34]">
+            {formatCLP(summary.totalPaidByClient)}
+          </span>
+          <div className="mt-1.5 flex items-center gap-2">
+            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-black/[0.07]">
+              <div
+                className="h-full rounded-full bg-[#34C759] transition-all"
+                style={{ width: `${Math.min(100, summary.clientPaidPercent)}%` }}
+              />
+            </div>
+            <span className="text-[11px] font-semibold text-[#48484A]">
+              {summary.clientPaidPercent}%
+            </span>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-black/[0.07] bg-white p-3 shadow-sm">
           <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#6E6E73]">
             Total gastado
           </span>
-          <span className="mt-1 block text-lg font-bold text-[#1D1D1F]">
+          <span className="mt-1 block text-base font-bold tabular-nums text-[#1D1D1F]">
             {formatCLP(summary.totalSpent)}
           </span>
           <div className="mt-1.5 flex items-center gap-2">
@@ -231,19 +267,19 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
           </div>
         </div>
 
-        <div className="rounded-xl border border-black/[0.07] bg-white p-3.5 shadow-sm">
+        <div className="rounded-xl border border-black/[0.07] bg-white p-3 shadow-sm">
           <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#6E6E73]">
-            {isOverBudget ? 'Sobregiro' : 'Saldo disponible'}
+            Saldo disponible
           </span>
           <span
-            className={`mt-1 block text-lg font-bold ${
-              isOverBudget ? 'text-[#FF3B30]' : 'text-[#34C759]'
+            className={`mt-1 block text-base font-bold tabular-nums ${
+              isNegativeBalance ? 'text-[#FF3B30]' : 'text-[#34C759]'
             }`}
           >
-            {formatCLP(summary.remainingBudget)}
+            {formatCLP(summary.availableBalance)}
           </span>
           <span className="mt-0.5 block text-[11px] text-[#6E6E73]">
-            Presupuesto menos gastos
+            Pagado menos gastado
           </span>
         </div>
       </div>
