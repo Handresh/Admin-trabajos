@@ -1611,6 +1611,7 @@ export class AppUseCases {
       projectId: input.projectId || null,
       obligationId: null,
       recurringId: null,
+      receiptPath: input.receiptPath ?? '',
       notes: input.notes.trim(),
       createdBy: user.id,
       createdAt: timestamp,
@@ -1650,6 +1651,7 @@ export class AppUseCases {
       taxAmount: tax.taxAmount,
       counterparty: input.counterparty.trim(),
       projectId: input.projectId || null,
+      receiptPath: input.receiptPath ?? existing.receiptPath ?? '',
       notes: input.notes.trim(),
       updatedAt: nowIso(),
     };
@@ -1815,6 +1817,7 @@ export class AppUseCases {
       projectId: existing.projectId,
       obligationId: existing.id,
       recurringId: null,
+      receiptPath: '',
       notes: input.notes.trim(),
       createdBy: user.id,
       createdAt: timestamp,
@@ -1941,16 +1944,116 @@ export class AppUseCases {
         projectId: null,
         obligationId: null,
         recurringId: item.id,
+        receiptPath: '',
         notes: item.notes,
         createdBy: user.id,
         createdAt: timestamp,
         updatedAt: timestamp,
       };
 
-      await this.repo.saveFinanceTransaction(tx, `Gasto fijo cargado: ${item.name}`);
+      await this.repo.saveFinanceTransaction(tx, `Gasto fijo pagado: ${item.name}`);
       createdCount += 1;
     }
 
     return createdCount;
+  }
+
+  async paySingleRecurringExpense(
+    user: Profile,
+    recurringId: string,
+    monthKey: string,
+    receiptPath = '',
+  ): Promise<FinanceTransaction> {
+    if (!canManageFinance(user)) {
+      throw new Error('Solo el Administrador puede pagar gastos fijos.');
+    }
+    if (!/^\d{4}-\d{2}$/.test(monthKey)) {
+      throw new Error('Selecciona un mes válido.');
+    }
+
+    const snapshot = await this.repo.getSnapshot();
+    const item = snapshot.financeRecurringExpenses.find((r) => r.id === recurringId);
+    if (!item) {
+      throw new Error('Gasto fijo no encontrado.');
+    }
+
+    const cleanReceipt = receiptPath.trim();
+    const existingTx = snapshot.financeTransactions.find(
+      (tx) => tx.recurringId === recurringId && tx.txDate.startsWith(monthKey),
+    );
+
+    if (existingTx) {
+      if (cleanReceipt) {
+        const updated: FinanceTransaction = {
+          ...existingTx,
+          receiptPath: cleanReceipt,
+          updatedAt: nowIso(),
+        };
+        return this.repo.saveFinanceTransaction(
+          updated,
+          `Comprobante adjuntado: ${item.name}`,
+        );
+      }
+      throw new Error('Este gasto fijo ya fue pagado en este mes.');
+    }
+
+    const day = String(Math.min(28, Math.max(1, item.dayOfMonth))).padStart(2, '0');
+    const tax = calculateTaxBreakdown(item.amount, item.documentType, DEFAULT_TAX_PERCENT, false);
+    const timestamp = nowIso();
+    const tx: FinanceTransaction = {
+      id: createId(),
+      txType: 'egreso',
+      category: item.category,
+      description: `${item.name} (${monthKey})`,
+      amount: tax.totalAmount,
+      txDate: `${monthKey}-${day}`,
+      paymentMethod: item.paymentMethod,
+      documentType: item.documentType,
+      documentRef: '',
+      netAmount: tax.netAmount,
+      taxAmount: tax.taxAmount,
+      counterparty: item.counterparty,
+      projectId: null,
+      obligationId: null,
+      recurringId: item.id,
+      receiptPath: cleanReceipt,
+      notes: item.notes,
+      createdBy: user.id,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+
+    return this.repo.saveFinanceTransaction(tx, `Gasto fijo pagado: ${item.name}`);
+  }
+
+  async attachFinanceTransactionReceipt(
+    user: Profile,
+    txId: string,
+    receiptPath: string,
+  ): Promise<FinanceTransaction> {
+    if (!canManageFinance(user)) {
+      throw new Error('Solo el Administrador puede adjuntar comprobantes.');
+    }
+    const cleanReceipt = receiptPath.trim();
+    if (!cleanReceipt) {
+      throw new Error('No se recibió una ruta de comprobante válida.');
+    }
+
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.financeTransactions.find((tx) => tx.id === txId);
+    if (!existing) {
+      throw new Error('Movimiento financiero no encontrado.');
+    }
+
+    const updated: FinanceTransaction = {
+      ...existing,
+      receiptPath: cleanReceipt,
+      updatedAt: nowIso(),
+    };
+
+    return this.repo.saveFinanceTransaction(
+      updated,
+      `Comprobante adjuntado: ${existing.description}`,
+    );
   }
 }

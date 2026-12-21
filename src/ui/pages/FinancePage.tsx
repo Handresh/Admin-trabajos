@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -7,6 +7,7 @@ import {
   CalendarClock,
   CheckCircle2,
   Download,
+  Image,
   Landmark,
   Pencil,
   Percent,
@@ -17,6 +18,7 @@ import {
   Trash2,
   TrendingDown,
   TrendingUp,
+  Upload,
   Wallet,
 } from 'lucide-react';
 import { formatCLP, formatDateCL } from '@/domain/currency';
@@ -46,6 +48,7 @@ import type {
   FinanceTransactionInput,
   FinanceTransactionType,
 } from '@/domain/types';
+import { uploadReceiptFile } from '@/infrastructure/supabase/receiptStorage';
 import { useApp } from '@/state/AppContext';
 import { EmptyState } from '@/ui/components/EmptyState';
 import {
@@ -54,6 +57,7 @@ import {
 } from '@/ui/components/FinanceObligationModal';
 import { FinanceRecurringModal } from '@/ui/components/FinanceRecurringModal';
 import { FinanceTransactionModal } from '@/ui/components/FinanceTransactionModal';
+import { ReceiptViewerModal } from '@/ui/components/ReceiptViewerModal';
 
 type FinanceTab = 'summary' | 'movements' | 'obligations' | 'iva' | 'fixed';
 
@@ -86,6 +90,9 @@ export const FinancePage: React.FC = () => {
     updateFinanceRecurringExpense,
     deleteFinanceRecurringExpense,
     applyMonthlyRecurringExpenses,
+    paySingleRecurringExpense,
+    attachFinanceTransactionReceipt,
+    notify,
   } = useApp();
 
   const [tab, setTab] = useState<FinanceTab>('summary');
@@ -101,6 +108,19 @@ export const FinancePage: React.FC = () => {
 
   const [targetMarginPercent, setTargetMarginPercent] = useState('30');
   const [loadingRecurring, setLoadingRecurring] = useState(false);
+  const [payingRecurringId, setPayingRecurringId] = useState<string | null>(null);
+  const [uploadingReceiptTarget, setUploadingReceiptTarget] = useState<{
+    recurringId: string;
+    txId: string | null;
+    label: string;
+  } | null>(null);
+  const [uploadingReceipt, setUploadingReceipt] = useState(false);
+  const [viewerReceipt, setViewerReceipt] = useState<{
+    title: string;
+    subtitle?: string;
+    path: string;
+  } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [txDefaultType, setTxDefaultType] = useState<FinanceTransactionType>('egreso');
@@ -245,6 +265,51 @@ export const FinancePage: React.FC = () => {
       await applyMonthlyRecurringExpenses(selectedMonth);
     } finally {
       setLoadingRecurring(false);
+    }
+  };
+
+  const handlePaySingleRecurring = async (recurringId: string) => {
+    setPayingRecurringId(recurringId);
+    try {
+      await paySingleRecurringExpense(recurringId, selectedMonth);
+    } finally {
+      setPayingRecurringId(null);
+    }
+  };
+
+  const openReceiptUploadPicker = (target: {
+    recurringId: string;
+    txId: string | null;
+    label: string;
+  }) => {
+    setUploadingReceiptTarget(target);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+      fileInputRef.current.click();
+    }
+  };
+
+  const handleReceiptFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const target = uploadingReceiptTarget;
+    if (!file || !target) return;
+
+    setUploadingReceipt(true);
+    try {
+      const path = await uploadReceiptFile(file, 'fin-fijo');
+      if (target.txId) {
+        await attachFinanceTransactionReceipt(target.txId, path);
+      } else {
+        await paySingleRecurringExpense(target.recurringId, selectedMonth, path);
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'No se pudo subir el comprobante.', 'error');
+    } finally {
+      setUploadingReceipt(false);
+      setUploadingReceiptTarget(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
     }
   };
 
@@ -673,6 +738,22 @@ export const FinancePage: React.FC = () => {
                         <td className="px-4 py-3 text-right">
                           {row.editableTransaction ? (
                             <div className="inline-flex items-center gap-1">
+                              {row.receiptPath && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setViewerReceipt({
+                                      title: row.description,
+                                      subtitle: `${formatDateCL(row.date)} · ${row.counterparty || 'Empresa'}`,
+                                      path: row.receiptPath!,
+                                    })
+                                  }
+                                  className="rounded-lg p-1.5 text-[#007AFF] hover:bg-[#007AFF]/10"
+                                  title="Ver comprobante"
+                                >
+                                  <Image className="h-3.5 w-3.5" />
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => {
@@ -697,6 +778,21 @@ export const FinancePage: React.FC = () => {
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
                             </div>
+                          ) : row.receiptPath ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setViewerReceipt({
+                                  title: row.description,
+                                  subtitle: `${formatDateCL(row.date)} · ${row.counterparty || row.projectLabel}`,
+                                  path: row.receiptPath!,
+                                })
+                              }
+                              className="rounded-lg p-1.5 text-[#007AFF] hover:bg-[#007AFF]/10"
+                              title="Ver comprobante"
+                            >
+                              <Image className="h-3.5 w-3.5" />
+                            </button>
                           ) : (
                             <span className="text-[10px] text-[#AEAEB2]">Automático</span>
                           )}
@@ -1102,7 +1198,7 @@ export const FinancePage: React.FC = () => {
                   className="mac-btn-secondary"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${loadingRecurring ? 'animate-spin' : ''}`} />
-                  <span>Cargar fijos de {selectedMonth}</span>
+                  <span>Pagar fijos de {selectedMonth}</span>
                 </button>
                 <button
                   type="button"
@@ -1122,11 +1218,11 @@ export const FinancePage: React.FC = () => {
               <EmptyState
                 icon={<Wallet className="h-6 w-6" />}
                 title="Sin gastos fijos configurados"
-                description="Agrega arriendo, contador, internet o sueldos administrativos para cargarlos con un clic cada mes."
+                description="Agrega arriendo, contador, internet o sueldos administrativos para pagarlos con un clic cada mes."
               />
             ) : (
               <div className="mac-surface overflow-x-auto">
-                <table className="w-full min-w-[680px] text-left text-xs">
+                <table className="w-full min-w-[760px] text-left text-xs">
                   <thead className="border-b border-black/[0.06] bg-black/[0.02] text-[11px] font-semibold uppercase tracking-wider text-[#8E8E93]">
                     <tr>
                       <th className="px-4 py-3">Gasto fijo</th>
@@ -1138,9 +1234,14 @@ export const FinancePage: React.FC = () => {
                   </thead>
                   <tbody className="divide-y divide-black/[0.05]">
                     {workspace.financeRecurringExpenses.map((item) => {
-                      const loaded = workspace.financeTransactions.some(
-                        (tx) => tx.recurringId === item.id && tx.txDate.startsWith(selectedMonth),
-                      );
+                      const paidTx =
+                        workspace.financeTransactions.find(
+                          (tx) =>
+                            tx.recurringId === item.id && tx.txDate.startsWith(selectedMonth),
+                        ) ?? null;
+                      const isPayingThis = payingRecurringId === item.id;
+                      const isUploadingThis =
+                        uploadingReceipt && uploadingReceiptTarget?.recurringId === item.id;
                       return (
                         <tr key={item.id} className={item.active ? '' : 'opacity-55'}>
                           <td className="px-4 py-3">
@@ -1156,10 +1257,10 @@ export const FinancePage: React.FC = () => {
                               <span className="rounded-full bg-black/[0.06] px-2 py-0.5 text-[10px] font-semibold text-[#6E6E73]">
                                 Inactivo
                               </span>
-                            ) : loaded ? (
+                            ) : paidTx ? (
                               <span className="inline-flex items-center gap-1 rounded-full bg-[#34C759]/12 px-2 py-0.5 text-[10px] font-semibold text-[#1E7E34]">
                                 <CheckCircle2 className="h-3 w-3" />
-                                Cargado
+                                Pagado
                               </span>
                             ) : (
                               <span className="rounded-full bg-[#FF9500]/12 px-2 py-0.5 text-[10px] font-semibold text-[#B25E00]">
@@ -1172,6 +1273,57 @@ export const FinancePage: React.FC = () => {
                           </td>
                           <td className="px-4 py-3 text-right">
                             <div className="inline-flex items-center gap-1">
+                              {item.active && !paidTx && (
+                                <button
+                                  type="button"
+                                  disabled={isPayingThis || isUploadingThis}
+                                  onClick={() => void handlePaySingleRecurring(item.id)}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-[#34C759]/12 px-2 py-1 text-[11px] font-semibold text-[#1E7E34] transition hover:bg-[#34C759]/20 disabled:opacity-50"
+                                  title={`Pagar ${item.name} (${selectedMonth})`}
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  <span>{isPayingThis ? 'Pagando…' : 'Pagar'}</span>
+                                </button>
+                              )}
+                              {paidTx?.receiptPath && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setViewerReceipt({
+                                      title: item.name,
+                                      subtitle: `Pagado ${formatDateCL(paidTx.txDate)} · ${selectedMonth}`,
+                                      path: paidTx.receiptPath!,
+                                    })
+                                  }
+                                  className="rounded-lg p-1.5 text-[#007AFF] hover:bg-[#007AFF]/10"
+                                  title="Ver comprobante de pago"
+                                >
+                                  <Image className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                              {(item.active || paidTx) && (
+                                <button
+                                  type="button"
+                                  disabled={isUploadingThis || isPayingThis}
+                                  onClick={() =>
+                                    openReceiptUploadPicker({
+                                      recurringId: item.id,
+                                      txId: paidTx?.id ?? null,
+                                      label: item.name,
+                                    })
+                                  }
+                                  className="rounded-lg p-1.5 text-[#0D9488] hover:bg-[#0D9488]/10 disabled:opacity-50"
+                                  title={
+                                    paidTx?.receiptPath
+                                      ? 'Reemplazar comprobante de pago'
+                                      : paidTx
+                                        ? 'Subir comprobante de pago'
+                                        : 'Subir comprobante y marcar como pagado'
+                                  }
+                                >
+                                  <Upload className={`h-3.5 w-3.5 ${isUploadingThis ? 'animate-pulse' : ''}`} />
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1179,6 +1331,7 @@ export const FinancePage: React.FC = () => {
                                   setRecModalOpen(true);
                                 }}
                                 className="rounded-lg p-1.5 text-[#6E6E73] hover:bg-black/[0.06] hover:text-[#1D1D1F]"
+                                title="Editar"
                               >
                                 <Pencil className="h-3.5 w-3.5" />
                               </button>
@@ -1190,6 +1343,7 @@ export const FinancePage: React.FC = () => {
                                   }
                                 }}
                                 className="rounded-lg p-1.5 text-[#6E6E73] hover:bg-[#FF3B30]/10 hover:text-[#C1121F]"
+                                title="Eliminar"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -1322,6 +1476,22 @@ export const FinancePage: React.FC = () => {
         onClose={() => setRecModalOpen(false)}
         editingItem={editingRec}
         onSave={handleSaveRec}
+      />
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,application/pdf"
+        className="hidden"
+        onChange={(e) => void handleReceiptFileSelected(e)}
+      />
+
+      <ReceiptViewerModal
+        open={Boolean(viewerReceipt)}
+        title={viewerReceipt?.title ?? 'Comprobante de pago'}
+        subtitle={viewerReceipt?.subtitle}
+        receiptPath={viewerReceipt?.path ?? ''}
+        onClose={() => setViewerReceipt(null)}
       />
     </div>
   );

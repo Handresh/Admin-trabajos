@@ -188,6 +188,7 @@ export interface FinanceTransaction {
   projectId: string | null;
   obligationId: string | null;
   recurringId: string | null;
+  receiptPath?: string;
   notes: string;
   createdBy: string;
   createdAt: string;
@@ -207,6 +208,7 @@ export interface FinanceTransactionInput {
   taxAmount?: number;
   counterparty: string;
   projectId: string | null;
+  receiptPath?: string;
   notes: string;
 }
 

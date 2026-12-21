@@ -309,6 +309,7 @@ create table if not exists public.finance_transactions (
   project_id uuid references public.projects (id) on delete set null,
   obligation_id uuid,
   recurring_id uuid,
+  receipt_path text not null default '',
   notes text not null default '',
   created_by uuid not null references public.profiles (id),
   created_at timestamptz not null default now(),

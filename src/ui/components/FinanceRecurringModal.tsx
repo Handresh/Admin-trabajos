@@ -90,7 +90,7 @@ export const FinanceRecurringModal: React.FC<FinanceRecurringModalProps> = ({
       open={open}
       onClose={onClose}
       title={editingItem ? 'Editar gasto fijo mensual' : 'Nuevo gasto fijo mensual'}
-      subtitle="Plantilla recurrente para cargar costos fijos con un clic cada mes"
+      subtitle="Plantilla recurrente para pagar y controlar costos fijos cada mes"
       maxWidthClass="max-w-lg"
     >
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">

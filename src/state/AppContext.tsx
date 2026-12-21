@@ -126,6 +126,12 @@ interface AppContextValue {
   ) => Promise<void>;
   deleteFinanceRecurringExpense: (itemId: string) => Promise<void>;
   applyMonthlyRecurringExpenses: (monthKey: string) => Promise<number>;
+  paySingleRecurringExpense: (
+    recurringId: string,
+    monthKey: string,
+    receiptPath?: string,
+  ) => Promise<void>;
+  attachFinanceTransactionReceipt: (txId: string, receiptPath: string) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -540,14 +546,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await runAction(async () => {
         count = await useCases.applyMonthlyRecurringExpenses(requireUser(), monthKey);
         if (count === 0) {
-          notify('Todos los gastos fijos activos ya estaban cargados en este mes.', 'info');
+          notify('Todos los gastos fijos activos ya estaban pagados en este mes.', 'info');
         }
       });
       if (count > 0) {
-        notify(`${count} gasto(s) fijo(s) cargado(s) en ${monthKey}`, 'success');
+        notify(`${count} gasto(s) fijo(s) pagado(s) en ${monthKey}`, 'success');
       }
       return count;
     },
+    paySingleRecurringExpense: (recurringId, monthKey, receiptPath = '') =>
+      runAction(async () => {
+        await useCases.paySingleRecurringExpense(
+          requireUser(),
+          recurringId,
+          monthKey,
+          receiptPath,
+        );
+      }, 'Gasto fijo marcado como pagado'),
+    attachFinanceTransactionReceipt: (txId, receiptPath) =>
+      runAction(async () => {
+        await useCases.attachFinanceTransactionReceipt(requireUser(), txId, receiptPath);
+      }, 'Comprobante de pago guardado'),
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

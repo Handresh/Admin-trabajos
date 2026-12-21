@@ -202,6 +202,7 @@ export interface UnifiedCashMovement {
   documentRef: string;
   counterparty: string;
   projectLabel: string;
+  receiptPath?: string;
   createdAt: string;
   editableTransaction?: FinanceTransaction;
 }
@@ -235,6 +236,7 @@ export function buildUnifiedLedger(
         documentRef: adv.operationNumber || '',
         counterparty: adv.senderName || clientName,
         projectLabel,
+        receiptPath: adv.receiptPath || '',
         createdAt: adv.createdAt,
       });
     }
@@ -254,6 +256,7 @@ export function buildUnifiedLedger(
         documentRef: exp.documentRef || '',
         counterparty: exp.vendor || '',
         projectLabel,
+        receiptPath: exp.receiptPath || '',
         createdAt: exp.createdAt,
       });
     }
@@ -274,6 +277,7 @@ export function buildUnifiedLedger(
       documentRef: lp.documentRef || '',
       counterparty: lp.vendor || '',
       projectLabel: 'Bodega / Logística',
+      receiptPath: lp.receiptPath || '',
       createdAt: lp.createdAt,
     });
   }
@@ -296,6 +300,7 @@ export function buildUnifiedLedger(
       projectLabel: linkedProject
         ? `${linkedProject.projectNumber} — ${linkedProject.title}`
         : 'Empresa',
+      receiptPath: tx.receiptPath || '',
       createdAt: tx.createdAt,
       editableTransaction: tx,
     });

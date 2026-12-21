@@ -78,6 +78,8 @@ import {
 } from '../projectEconomy';
 import type { Apu, Profile, Project, Quote } from '../types';
 import { canTransitionQuoteStatus, getAllowedQuoteTransitions } from '../workflows';
+import { AppUseCases } from '../../application/services/AppUseCases';
+import type { DataRepository } from '../../application/ports/DataRepository';
 import { createCleanProductionSnapshot } from '../../infrastructure/local/cleanData';
 import {
   formatChileanRut,
@@ -1674,5 +1676,65 @@ describe('Módulo de Finanzas (Caja, Rentabilidad, Cobros/Pagos, IVA 19% y Fijos
     expect(projRow.netAmount).toBe(5945);
     expect(projRow.taxAmount).toBe(1129);
     expect(projRow.itemCount).toBe(2);
+  });
+
+  it('paga un gasto fijo individual y permite adjuntar comprobante sin duplicar el mes', async () => {
+    const state = createCleanProductionSnapshot();
+    const repo = {
+      environment: 'demo' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => structuredClone(state),
+      saveFinanceRecurringExpense: async (item: (typeof state.financeRecurringExpenses)[number]) => {
+        state.financeRecurringExpenses.push(item);
+        return item;
+      },
+      saveFinanceTransaction: async (tx: (typeof state.financeTransactions)[number]) => {
+        const idx = state.financeTransactions.findIndex((t) => t.id === tx.id);
+        if (idx >= 0) {
+          state.financeTransactions[idx] = tx;
+        } else {
+          state.financeTransactions.push(tx);
+        }
+        return tx;
+      },
+    } as unknown as DataRepository;
+
+    const useCases = new AppUseCases(repo);
+    const rec = await useCases.createFinanceRecurringExpense(adminUser, {
+      name: 'Arriendo bodega',
+      category: 'arriendo',
+      amount: 500000,
+      dayOfMonth: 5,
+      paymentMethod: 'transferencia',
+      documentType: 'factura',
+      counterparty: 'Inmobiliaria Sur',
+      active: true,
+      notes: '',
+    });
+
+    const paid = await useCases.paySingleRecurringExpense(adminUser, rec.id, '2026-12');
+    expect(paid.recurringId).toBe(rec.id);
+    expect(paid.txDate).toBe('2026-12-05');
+    expect(paid.receiptPath).toBe('');
+
+    await expect(
+      useCases.paySingleRecurringExpense(adminUser, rec.id, '2026-12'),
+    ).rejects.toThrow('Este gasto fijo ya fue pagado en este mes.');
+
+    const attached = await useCases.attachFinanceTransactionReceipt(
+      adminUser,
+      paid.id,
+      'u-admin/fin-fijo-123.pdf',
+    );
+    expect(attached.receiptPath).toBe('u-admin/fin-fijo-123.pdf');
+
+    const paidOtherMonth = await useCases.paySingleRecurringExpense(
+      adminUser,
+      rec.id,
+      '2027-01',
+      'u-admin/fin-fijo-enero.jpg',
+    );
+    expect(paidOtherMonth.txDate).toBe('2027-01-05');
+    expect(paidOtherMonth.receiptPath).toBe('u-admin/fin-fijo-enero.jpg');
   });
 });
