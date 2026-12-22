@@ -577,7 +577,7 @@ export const LogisticsPage: React.FC = () => {
                     <th className="px-4 py-3">Tipo</th>
                     <th className="px-4 py-3">Insumo</th>
                     <th className="px-4 py-3 text-right">Cantidad</th>
-                    <th className="px-4 py-3">Usuario que retiró</th>
+                    <th className="px-4 py-3">Ingresado / Retirado por</th>
                     <th className="px-4 py-3">Proyecto destino</th>
                     <th className="px-4 py-3">Notas</th>
                     {canDeleteMov && <th className="px-4 py-3 text-right">Acciones</th>}
