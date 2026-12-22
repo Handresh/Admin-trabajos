@@ -46,6 +46,7 @@ import {
   canCreateClient,
   canCreateDirectProject,
   canCreateQuote,
+  canCreateQuoteVersion,
   canDeleteClient,
   canDeleteProject,
   canDeleteQuote,
@@ -357,6 +358,11 @@ export class AppUseCases {
     }
     if (!canViewQuote(user, sourceQuote)) {
       throw new Error('No tienes permisos para versionar esta cotización.');
+    }
+    if (!canCreateQuoteVersion(user, sourceQuote)) {
+      throw new Error(
+        'Solo se puede crear una nueva versión a partir de una cotización rechazada.',
+      );
     }
 
     const title = input.title.trim();

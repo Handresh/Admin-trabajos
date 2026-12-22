@@ -28,6 +28,7 @@ import {
   canApproveOrRejectQuote,
   canConvertQuoteToProject,
   canCreateQuote,
+  canCreateQuoteVersion,
   canDeleteQuote,
   canEditQuote,
   canManageApus,
@@ -274,6 +275,7 @@ export const QuotesPage: React.FC = () => {
   };
 
   const openCreateVersion = (sourceQuote: Quote) => {
+    if (!canCreateQuoteVersion(currentUser, sourceQuote)) return;
     setEditingQuote(null);
     setVersionSourceQuote(sourceQuote);
     setForm({
@@ -1132,6 +1134,10 @@ export const QuotesPage: React.FC = () => {
                   const creator = profileById.get(quote.createdBy);
                   const meta = QUOTE_STATUS_META[quote.status];
                   const convertible = canConvertQuoteToProject(currentUser, quote);
+                  const canVersion = canCreateQuoteVersion(currentUser, quote);
+                  const versionTitle = canVersion
+                    ? 'Crear nueva versión a partir de esta cotización'
+                    : 'Solo las cotizaciones rechazadas permiten crear una nueva versión';
                   const convertTitle = quote.convertedProjectId
                     ? 'Presupuesto ya convertido en proyecto'
                     : !admin
@@ -1208,10 +1214,15 @@ export const QuotesPage: React.FC = () => {
                           {canCreateQuote(currentUser) && (
                             <button
                               type="button"
+                              disabled={!canVersion}
                               onClick={() => openCreateVersion(quote)}
-                              className="mac-btn-secondary !p-2 text-[#5856D6] hover:bg-[#5856D6]/10"
-                              title="Crear nueva versión a partir de esta cotización"
-                              aria-label="Crear nueva versión"
+                              className={
+                                canVersion
+                                  ? 'mac-btn-secondary !p-2 text-[#5856D6] hover:bg-[#5856D6]/10'
+                                  : 'mac-btn-secondary !p-2'
+                              }
+                              title={versionTitle}
+                              aria-label={versionTitle}
                             >
                               <CopyPlus className="h-3.5 w-3.5" />
                             </button>
@@ -1275,7 +1286,7 @@ export const QuotesPage: React.FC = () => {
                     {pendingNextVersion ? ' + 1 nueva' : ''})
                   </span>
                 </div>
-                {editingQuote && !versionSourceQuote && canCreateQuote(currentUser) && (
+                {editingQuote && !versionSourceQuote && canCreateQuoteVersion(currentUser, editingQuote) && (
                   <button
                     type="button"
                     onClick={() => openCreateVersion(editingQuote)}

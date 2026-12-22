@@ -3,6 +3,7 @@ import { DEFAULT_TAX_PERCENT, formatCLP, roundCLP } from '../currency';
 import {
   canApproveOrRejectQuote,
   canConvertQuoteToProject,
+  canCreateQuoteVersion,
   canDeleteStockMovement,
   canEditClient,
   canEditQuote,
@@ -1914,6 +1915,23 @@ describe('Versionado de cotizaciones', () => {
     expect(grouped[0].versionCount).toBe(2);
   });
 
+  it('solo permite crear nuevas versiones a partir de cotizaciones rechazadas', () => {
+    const statuses: Quote['status'][] = [
+      'borrador',
+      'en_revision',
+      'enviado',
+      'aprobado',
+      'rechazado',
+    ];
+    for (const status of statuses) {
+      const q = makeQuote({ status, createdBy: employeeA.id });
+      const expected = status === 'rechazado';
+      expect(canCreateQuoteVersion(adminUser, q)).toBe(expected);
+      expect(canCreateQuoteVersion(employeeA, q)).toBe(expected);
+      expect(canCreateQuoteVersion(employeeB, q)).toBe(false);
+    }
+  });
+
   it('crea nueva versión desde AppUseCases conservando grupo y adjuntos sin modificar V01', async () => {
     const state = createCleanProductionSnapshot();
     const doc = {
@@ -1951,6 +1969,21 @@ describe('Versionado de cotizaciones', () => {
     expect(v1.quoteNumber.endsWith('-V01')).toBe(true);
     expect(v1.versionGroupId).toBe(v1.id);
     expect(v1.versionNumber).toBe(1);
+
+    await expect(
+      useCases.createQuoteVersion(adminUser, v1.id, {
+        clientId: 'c-1',
+        title: 'Trabajo base',
+        description: 'Intento inválido desde borrador',
+        validUntil: '2027-01-15',
+        items: [{ description: 'Ítem A', quantity: 1, unitPrice: 100000 }],
+        discountPercent: 0,
+        notes: '',
+        attachments: [doc],
+      }),
+    ).rejects.toThrow(/rechazada/i);
+
+    await useCases.changeQuoteStatus(adminUser, v1.id, 'rechazado');
 
     const v2 = await useCases.createQuoteVersion(adminUser, v1.id, {
       clientId: 'c-1',

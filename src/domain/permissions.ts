@@ -29,6 +29,10 @@ export function canCreateQuote(_user: Profile): boolean {
   return true;
 }
 
+export function canCreateQuoteVersion(user: Profile, quote: Quote): boolean {
+  return canCreateQuote(user) && canViewQuote(user, quote) && quote.status === 'rechazado';
+}
+
 /**
  * Reglas de edición de presupuestos:
  * - Admin: puede editar cualquier presupuesto salvo que ya esté aprobado y convertido a proyecto.
