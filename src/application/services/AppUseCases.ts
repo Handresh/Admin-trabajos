@@ -41,6 +41,7 @@ import {
   normalizeMaterialFields,
   validateMaterialInput,
 } from '@/domain/materialHelpers';
+import { compareDescDate, sortMostRecentFirst } from '@/domain/sorting';
 import {
   canConvertQuoteToProject,
   canCreateClient,
@@ -165,43 +166,66 @@ export class AppUseCases {
     const snapshot = await this.repo.getSnapshot();
     const canSeeBudgets = canViewProjectBudget(user);
 
-    const visibleQuotes = snapshot.quotes.filter((quote) => canViewQuote(user, quote));
-    const visibleProjects = snapshot.projects
-      .filter((project) => canViewProject(user, project))
-      .map((project) =>
-        canSeeBudgets
-          ? project
-          : {
-              ...project,
-              budgetAmount: null,
-              budgetEstimates: createEmptyProjectEstimates(),
-              expenses: [],
-              advances: [],
-            },
-      );
+    const visibleQuotes = sortMostRecentFirst(
+      snapshot.quotes.filter((quote) => canViewQuote(user, quote)),
+    );
+    const visibleProjects = sortMostRecentFirst(
+      snapshot.projects.filter((project) => canViewProject(user, project)),
+    ).map((project) => {
+      const orderedBase: Project = {
+        ...project,
+        tasks: sortMostRecentFirst(project.tasks),
+        notes: sortMostRecentFirst(project.notes),
+        expenses: sortMostRecentFirst(project.expenses, (e) => e.date),
+        advances: sortMostRecentFirst(project.advances, (a) => a.date),
+        attachments: [...(project.attachments ?? [])].sort((a, b) =>
+          compareDescDate(a.uploadedAt, b.uploadedAt),
+        ),
+      };
+      return canSeeBudgets
+        ? orderedBase
+        : {
+            ...orderedBase,
+            budgetAmount: null,
+            budgetEstimates: createEmptyProjectEstimates(),
+            expenses: [],
+            advances: [],
+          };
+    });
 
     const visibleProjectIds = new Set(visibleProjects.map((project) => project.id));
-    const visibleStockMovements = snapshot.stockMovements.filter((movement) =>
-      canViewStockMovement(user, movement, visibleProjectIds),
+    const visibleStockMovements = sortMostRecentFirst(
+      snapshot.stockMovements.filter((movement) =>
+        canViewStockMovement(user, movement, visibleProjectIds),
+      ),
+      (m) => m.movementDate,
     );
 
     const canSeeFinance = canViewFinance(user);
 
     return {
       company: snapshot.company,
-      profiles: snapshot.profiles,
-      clients: snapshot.clients,
+      profiles: sortMostRecentFirst(snapshot.profiles),
+      clients: sortMostRecentFirst(snapshot.clients),
       quotes: visibleQuotes,
       projects: visibleProjects,
-      apus: snapshot.apus,
-      materials: snapshot.materials,
-      laborItems: snapshot.laborItems,
-      stockItems: snapshot.stockItems,
+      apus: sortMostRecentFirst(snapshot.apus),
+      materials: sortMostRecentFirst(snapshot.materials),
+      laborItems: sortMostRecentFirst(snapshot.laborItems),
+      stockItems: sortMostRecentFirst(snapshot.stockItems),
       stockMovements: visibleStockMovements,
-      logisticsPurchases: canSeeFinance ? snapshot.logisticsPurchases : [],
-      financeTransactions: canSeeFinance ? snapshot.financeTransactions : [],
-      financeObligations: canSeeFinance ? snapshot.financeObligations : [],
-      financeRecurringExpenses: canSeeFinance ? snapshot.financeRecurringExpenses : [],
+      logisticsPurchases: canSeeFinance
+        ? sortMostRecentFirst(snapshot.logisticsPurchases, (lp) => lp.date)
+        : [],
+      financeTransactions: canSeeFinance
+        ? sortMostRecentFirst(snapshot.financeTransactions, (tx) => tx.txDate)
+        : [],
+      financeObligations: canSeeFinance
+        ? sortMostRecentFirst(snapshot.financeObligations, (o) => o.issueDate)
+        : [],
+      financeRecurringExpenses: canSeeFinance
+        ? sortMostRecentFirst(snapshot.financeRecurringExpenses)
+        : [],
     };
   }
 

@@ -156,21 +156,29 @@ export class SupabaseDataRepository implements DataRepository {
       financeRecRes,
     ] = await Promise.all([
       this.client.from('company_settings').select('*').limit(1).maybeSingle(),
-      this.client.from('profiles').select('*').order('full_name'),
-      this.client.from('clients').select('*').order('updated_at', { ascending: false }),
-      this.client.from('quotes').select('*').order('updated_at', { ascending: false }),
+      this.client.from('profiles').select('*').order('created_at', { ascending: false }),
+      this.client.from('clients').select('*').order('created_at', { ascending: false }),
+      this.client.from('quotes').select('*').order('created_at', { ascending: false }),
       this.client.from('quote_items').select('*').order('position'),
-      this.client.from('projects').select('*').order('updated_at', { ascending: false }),
+      this.client.from('projects').select('*').order('created_at', { ascending: false }),
       this.client.from('project_assignments').select('*'),
-      this.client.from('project_tasks').select('*').order('created_at'),
+      this.client.from('project_tasks').select('*').order('created_at', { ascending: false }),
       this.client.from('project_notes').select('*').order('created_at', { ascending: false }),
-      this.client.from('project_expenses').select('*').order('expense_date', { ascending: false }),
-      this.client.from('project_advances').select('*').order('advance_date', { ascending: false }),
-      this.client.from('apus').select('*').order('updated_at', { ascending: false }),
+      this.client
+        .from('project_expenses')
+        .select('*')
+        .order('expense_date', { ascending: false })
+        .order('created_at', { ascending: false }),
+      this.client
+        .from('project_advances')
+        .select('*')
+        .order('advance_date', { ascending: false })
+        .order('created_at', { ascending: false }),
+      this.client.from('apus').select('*').order('created_at', { ascending: false }),
       this.client.from('apu_resources').select('*').order('position'),
-      this.client.from('materials').select('*').order('name'),
-      this.client.from('labor_items').select('*').order('code'),
-      this.client.from('stock_items').select('*').order('category').order('name'),
+      this.client.from('materials').select('*').order('created_at', { ascending: false }),
+      this.client.from('labor_items').select('*').order('created_at', { ascending: false }),
+      this.client.from('stock_items').select('*').order('created_at', { ascending: false }),
       this.client
         .from('stock_movements')
         .select('*')
@@ -189,9 +197,12 @@ export class SupabaseDataRepository implements DataRepository {
       this.client
         .from('finance_obligations')
         .select('*')
-        .order('due_date', { ascending: true })
+        .order('issue_date', { ascending: false })
         .order('created_at', { ascending: false }),
-      this.client.from('finance_recurring_expenses').select('*').order('day_of_month'),
+      this.client
+        .from('finance_recurring_expenses')
+        .select('*')
+        .order('created_at', { ascending: false }),
     ]);
 
     if (companyRes.error) throw new Error(companyRes.error.message);

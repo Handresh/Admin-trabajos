@@ -1,3 +1,4 @@
+import { compareDescDate, sortMostRecentFirst } from './sorting';
 import type {
   StockCategory,
   StockItem,
@@ -176,7 +177,7 @@ export function searchStockItems(
 
   const term = normalizeSearchText(query);
   if (!term) {
-    return [...byCategory].sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    return sortMostRecentFirst(byCategory);
   }
 
   const scored: { item: StockItem; rank: number }[] = [];
@@ -202,6 +203,8 @@ export function searchStockItems(
 
   scored.sort((a, b) => {
     if (a.rank !== b.rank) return a.rank - b.rank;
+    const dateCmp = compareDescDate(a.item.createdAt, b.item.createdAt);
+    if (dateCmp !== 0) return dateCmp;
     return a.item.name.localeCompare(b.item.name, 'es');
   });
 

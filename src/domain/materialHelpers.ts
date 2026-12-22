@@ -1,5 +1,6 @@
 import { normalizeApuCategoryPrefix } from './apuCalculator';
 import { roundCLP } from './currency';
+import { compareDescDate, sortMostRecentFirst } from './sorting';
 import type { Material, MaterialInput } from './types';
 
 function normalizeSearchText(value: string): string {
@@ -61,7 +62,7 @@ export function normalizeMaterialFields(input: MaterialInput): MaterialInput {
 export function searchMaterials(materials: Material[], query: string): Material[] {
   const term = normalizeSearchText(query);
   if (!term) {
-    return [...materials].sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    return sortMostRecentFirst(materials);
   }
 
   const scored: { material: Material; rank: number }[] = [];
@@ -87,6 +88,8 @@ export function searchMaterials(materials: Material[], query: string): Material[
 
   scored.sort((a, b) => {
     if (a.rank !== b.rank) return a.rank - b.rank;
+    const dateCmp = compareDescDate(a.material.createdAt, b.material.createdAt);
+    if (dateCmp !== 0) return dateCmp;
     return a.material.name.localeCompare(b.material.name, 'es');
   });
 

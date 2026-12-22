@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Banknote, Image, Layers, Pencil, Plus, Receipt, Trash2, Wallet } from 'lucide-react';
 import { formatCLP, formatDateCL } from '@/domain/currency';
 import { FINANCE_PAYMENT_METHOD_LABELS } from '@/domain/financeHelpers';
+import { sortMostRecentFirst } from '@/domain/sorting';
 import {
   calculateProjectEconomySummary,
   calculateProjectFinanceIncome,
@@ -167,30 +168,35 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
       tx.txType === 'ingreso' &&
       tx.category !== 'aporte_capital',
   );
-  const combinedAdvances = [
-    ...projectFinanceAdvances.map((tx) => ({
-      id: `fin-${tx.id}`,
-      source: 'finanzas' as const,
-      description: tx.description,
-      amount: tx.amount,
-      date: tx.txDate,
-      methodLabel: FINANCE_PAYMENT_METHOD_LABELS[tx.paymentMethod] ?? tx.paymentMethod,
-      meta: [tx.counterparty, tx.documentRef].filter(Boolean).join(' • '),
-      receiptPath: '',
-      legacyAdvanceId: null as string | null,
-    })),
-    ...(project.advances ?? []).map((adv) => ({
-      id: `leg-${adv.id}`,
-      source: 'legacy' as const,
-      description: adv.description,
-      amount: adv.amount,
-      date: adv.date,
-      methodLabel: adv.method === 'transferencia' ? 'Transferencia' : 'Efectivo',
-      meta: [adv.bank, adv.operationNumber].filter(Boolean).join(' • '),
-      receiptPath: adv.receiptPath,
-      legacyAdvanceId: adv.id,
-    })),
-  ].sort((a, b) => b.date.localeCompare(a.date));
+  const combinedAdvances = sortMostRecentFirst(
+    [
+      ...projectFinanceAdvances.map((tx) => ({
+        id: `fin-${tx.id}`,
+        source: 'finanzas' as const,
+        description: tx.description,
+        amount: tx.amount,
+        date: tx.txDate,
+        createdAt: tx.createdAt,
+        methodLabel: FINANCE_PAYMENT_METHOD_LABELS[tx.paymentMethod] ?? tx.paymentMethod,
+        meta: [tx.counterparty, tx.documentRef].filter(Boolean).join(' • '),
+        receiptPath: '',
+        legacyAdvanceId: null as string | null,
+      })),
+      ...(project.advances ?? []).map((adv) => ({
+        id: `leg-${adv.id}`,
+        source: 'legacy' as const,
+        description: adv.description,
+        amount: adv.amount,
+        date: adv.date,
+        createdAt: adv.createdAt,
+        methodLabel: adv.method === 'transferencia' ? 'Transferencia' : 'Efectivo',
+        meta: [adv.bank, adv.operationNumber].filter(Boolean).join(' • '),
+        receiptPath: adv.receiptPath,
+        legacyAdvanceId: adv.id,
+      })),
+    ],
+    (item) => item.date,
+  );
 
   const isNegativeBalance = summary.availableBalance < 0;
   const paidBreakdownTitle =

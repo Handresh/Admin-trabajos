@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { compareDescDate, sortMostRecentFirst } from '../sorting';
 import {
   DEFAULT_TAX_PERCENT,
   formatCLP,
@@ -2103,5 +2104,246 @@ describe('Versionado de cotizaciones', () => {
     expect(v2.parentQuoteId).toBe(v1.id);
     expect(v2.attachments).toHaveLength(1);
     expect(state.quotes.find((q) => q.id === v1.id)?.items).toHaveLength(1);
+  });
+});
+
+describe('Ordenamiento del más reciente al más antiguo', () => {
+  it('compara fechas descendentes y ordena por fecha principal, createdAt y updatedAt', () => {
+    expect(compareDescDate('2026-12-20', '2026-12-22')).toBeGreaterThan(0);
+    expect(compareDescDate('2026-12-22', '2026-12-20')).toBeLessThan(0);
+    expect(compareDescDate('', '2026-12-20')).toBeGreaterThan(0);
+    expect(compareDescDate('2026-12-20', '')).toBeLessThan(0);
+
+    const rows = [
+      { id: 'old', date: '2026-01-10', createdAt: '2026-01-10T09:00:00Z', updatedAt: '' },
+      { id: 'mid', date: '2026-06-15', createdAt: '2026-06-15T09:00:00Z', updatedAt: '' },
+      { id: 'mid-new', date: '2026-06-15', createdAt: '2026-06-15T12:00:00Z', updatedAt: '' },
+      { id: 'newest', date: '2026-12-20', createdAt: '2026-12-20T09:00:00Z', updatedAt: '' },
+    ];
+    expect(sortMostRecentFirst(rows, (r) => r.date).map((r) => r.id)).toEqual([
+      'newest',
+      'mid-new',
+      'mid',
+      'old',
+    ]);
+    // No muta el arreglo original
+    expect(rows.map((r) => r.id)).toEqual(['old', 'mid', 'mid-new', 'newest']);
+  });
+
+  it('ordena materiales, mano de obra y stock del más reciente al más antiguo sin búsqueda', () => {
+    const mats = [
+      {
+        id: 'm-old',
+        code: 'MAT-GEN-001',
+        name: 'Alambre',
+        unit: 'ml',
+        defaultYield: 1,
+        unitPrice: 100,
+        category: 'General',
+        supplier: '',
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-01-01T10:00:00Z',
+        updatedAt: '2026-01-01T10:00:00Z',
+      },
+      {
+        id: 'm-new',
+        code: 'MAT-GEN-002',
+        name: 'Zinc',
+        unit: 'Unid',
+        defaultYield: 1,
+        unitPrice: 500,
+        category: 'General',
+        supplier: '',
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-01T10:00:00Z',
+        updatedAt: '2026-12-01T10:00:00Z',
+      },
+    ];
+    expect(searchMaterials(mats, '').map((m) => m.id)).toEqual(['m-new', 'm-old']);
+
+    const labor = [
+      {
+        id: 'l-old',
+        code: 'MO-001',
+        name: 'Ayudante',
+        unit: 'hr',
+        category: 'mano_obra' as const,
+        defaultYield: 1,
+        unitPrice: 10000,
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-01-01T10:00:00Z',
+        updatedAt: '2026-01-01T10:00:00Z',
+      },
+      {
+        id: 'l-new',
+        code: 'MO-002',
+        name: 'Soldador',
+        unit: 'hr',
+        category: 'mano_obra' as const,
+        defaultYield: 1,
+        unitPrice: 20000,
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-01T10:00:00Z',
+        updatedAt: '2026-12-01T10:00:00Z',
+      },
+    ];
+    expect(searchLaborItems(labor, '').map((l) => l.id)).toEqual(['l-new', 'l-old']);
+
+    const stock = [
+      {
+        id: 's-old',
+        code: 'STK-MAT-001',
+        name: 'Abrazadera',
+        category: 'materiales' as const,
+        unit: 'Unid',
+        quantity: 5,
+        minStock: 1,
+        location: '',
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-01-01T10:00:00Z',
+        updatedAt: '2026-01-01T10:00:00Z',
+      },
+      {
+        id: 's-new',
+        code: 'STK-MAT-002',
+        name: 'Válvula',
+        category: 'materiales' as const,
+        unit: 'Unid',
+        quantity: 2,
+        minStock: 1,
+        location: '',
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-01T10:00:00Z',
+        updatedAt: '2026-12-01T10:00:00Z',
+      },
+    ];
+    expect(searchStockItems(stock, '').map((s) => s.id)).toEqual(['s-new', 's-old']);
+  });
+
+  it('AppUseCases.getVisibleWorkspace retorna listados del más reciente al más antiguo', async () => {
+    const state = createCleanProductionSnapshot();
+    state.clients = [
+      {
+        id: 'c-old',
+        clientType: 'persona_natural',
+        name: 'Antiguo',
+        company: '',
+        rut: '',
+        email: '',
+        phone: '',
+        address: '',
+        branchAddress: '',
+        contactName: '',
+        contactRut: '',
+        contactEmail: '',
+        contactPhone: '',
+        notes: '',
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z',
+      },
+      {
+        id: 'c-new',
+        clientType: 'persona_natural',
+        name: 'Reciente',
+        company: '',
+        rut: '',
+        email: '',
+        phone: '',
+        address: '',
+        branchAddress: '',
+        contactName: '',
+        contactRut: '',
+        contactEmail: '',
+        contactPhone: '',
+        notes: '',
+        createdAt: '2026-12-01T00:00:00Z',
+        updatedAt: '2026-12-01T00:00:00Z',
+      },
+    ];
+    state.quotes = [
+      makeQuote({ id: 'q-old', createdAt: '2026-01-01T00:00:00Z' }),
+      makeQuote({ id: 'q-new', createdAt: '2026-12-01T00:00:00Z' }),
+    ];
+    state.projects = [
+      makeProject({
+        id: 'p-old',
+        createdAt: '2026-01-01T00:00:00Z',
+        tasks: [
+          {
+            id: 't-old',
+            title: 'T1',
+            completed: false,
+            createdAt: '2026-01-01T00:00:00Z',
+          },
+          {
+            id: 't-new',
+            title: 'T2',
+            completed: false,
+            createdAt: '2026-12-01T00:00:00Z',
+          },
+        ],
+        notes: [
+          {
+            id: 'n-old',
+            authorId: adminUser.id,
+            authorName: adminUser.fullName,
+            content: 'N1',
+            createdAt: '2026-01-01T00:00:00Z',
+          },
+          {
+            id: 'n-new',
+            authorId: adminUser.id,
+            authorName: adminUser.fullName,
+            content: 'N2',
+            createdAt: '2026-12-01T00:00:00Z',
+          },
+        ],
+        expenses: [
+          {
+            id: 'e-old',
+            category: 'materiales',
+            description: 'G1',
+            amount: 1000,
+            date: '2026-01-05',
+            documentRef: '',
+            createdBy: adminUser.id,
+            createdAt: '2026-01-05T00:00:00Z',
+          },
+          {
+            id: 'e-new',
+            category: 'materiales',
+            description: 'G2',
+            amount: 2000,
+            date: '2026-12-05',
+            documentRef: '',
+            createdBy: adminUser.id,
+            createdAt: '2026-12-05T00:00:00Z',
+          },
+        ],
+      }),
+      makeProject({ id: 'p-new', createdAt: '2026-12-01T00:00:00Z' }),
+    ];
+
+    const repo = {
+      environment: 'demo' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => structuredClone(state),
+    } as unknown as DataRepository;
+
+    const useCases = new AppUseCases(repo);
+    const visible = await useCases.getVisibleWorkspace(adminUser);
+    expect(visible.clients.map((c) => c.id)).toEqual(['c-new', 'c-old']);
+    expect(visible.quotes.map((q) => q.id)).toEqual(['q-new', 'q-old']);
+    expect(visible.projects.map((p) => p.id)).toEqual(['p-new', 'p-old']);
+    const pOld = visible.projects.find((p) => p.id === 'p-old')!;
+    expect(pOld.tasks.map((t) => t.id)).toEqual(['t-new', 't-old']);
+    expect(pOld.notes.map((n) => n.id)).toEqual(['n-new', 'n-old']);
+    expect(pOld.expenses.map((e) => e.id)).toEqual(['e-new', 'e-old']);
   });
 });

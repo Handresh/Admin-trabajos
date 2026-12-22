@@ -38,6 +38,7 @@ import {
   isAdmin,
 } from '@/domain/permissions';
 import { calculateQuoteTotals } from '@/domain/quoteCalculator';
+import { sortMostRecentFirst } from '@/domain/sorting';
 import {
   formatQuoteVersionTag,
   generateNextQuoteVersion,
@@ -173,7 +174,7 @@ export const QuotesPage: React.FC = () => {
   const filteredQuotes = useMemo(() => {
     if (!workspace) return [];
     if (filter === 'all') return quoteFamilies.map((g) => g.latest);
-    return workspace.quotes.filter((q) => q.status === filter);
+    return sortMostRecentFirst(workspace.quotes.filter((q) => q.status === filter));
   }, [filter, quoteFamilies, workspace]);
 
   const filteredApus = useMemo(() => {

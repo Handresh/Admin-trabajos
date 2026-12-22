@@ -1,4 +1,5 @@
 import { roundCLP } from './currency';
+import { compareDescDate, sortMostRecentFirst } from './sorting';
 import type { LaborCategory, LaborItem, LaborItemInput } from './types';
 
 export const LABOR_CATEGORY_LABELS: Record<LaborCategory, string> = {
@@ -80,7 +81,7 @@ export function searchLaborItems(
   const term = normalizeSearchText(query);
 
   if (!term) {
-    return [...pool].sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    return sortMostRecentFirst(pool);
   }
 
   const scored: { item: LaborItem; rank: number }[] = [];
@@ -106,6 +107,8 @@ export function searchLaborItems(
 
   scored.sort((a, b) => {
     if (a.rank !== b.rank) return a.rank - b.rank;
+    const dateCmp = compareDescDate(a.item.createdAt, b.item.createdAt);
+    if (dateCmp !== 0) return dateCmp;
     return a.item.name.localeCompare(b.item.name, 'es');
   });
 

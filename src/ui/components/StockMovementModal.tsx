@@ -6,6 +6,7 @@ import {
   STOCK_MOVEMENT_TYPE_LABELS,
 } from '@/domain/logisticsHelpers';
 import { canRecordStockEntry, isAdmin } from '@/domain/permissions';
+import { sortMostRecentFirst } from '@/domain/sorting';
 import type {
   Profile,
   Project,
@@ -57,7 +58,7 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({
   );
 
   const sortedStockItems = useMemo(
-    () => [...stockItems].sort((a, b) => a.name.localeCompare(b.name, 'es')),
+    () => sortMostRecentFirst(stockItems),
     [stockItems],
   );
 

@@ -1,3 +1,4 @@
+import { compareDescDate } from './sorting';
 import type { Quote } from './types';
 
 export interface ParsedQuoteNumber {
@@ -152,5 +153,9 @@ export function groupQuotesByLatestVersion(quotes: Quote[]): QuoteFamilyGroup[] 
     });
   }
 
-  return groups.sort((a, b) => b.latest.updatedAt.localeCompare(a.latest.updatedAt));
+  return groups.sort((a, b) => {
+    const createdCmp = compareDescDate(a.latest.createdAt, b.latest.createdAt);
+    if (createdCmp !== 0) return createdCmp;
+    return compareDescDate(a.latest.updatedAt, b.latest.updatedAt);
+  });
 }

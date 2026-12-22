@@ -1,6 +1,7 @@
 import { getClientDisplayName } from './clientHelpers';
 import { DEFAULT_TAX_PERCENT, roundCLP } from './currency';
 import { calculateProjectFinanceIncome } from './projectEconomy';
+import { sortMostRecentFirst } from './sorting';
 import type {
   Client,
   FinanceDocumentType,
@@ -428,35 +429,33 @@ export function calculateProjectsProfitability(
 ): ProjectProfitabilityRow[] {
   const clientById = new Map(clients.map((c) => [c.id, c]));
 
-  return projects
-    .map((project) => {
-      const advancesTotal = (project.advances ?? []).reduce(
-        (acc, adv) => acc + roundCLP(Math.max(0, adv.amount)),
-        0,
-      );
-      const financeIncome = calculateProjectFinanceIncome(project.id, financeTransactions);
-      const collected = advancesTotal + financeIncome;
-      const spent = (project.expenses ?? []).reduce(
-        (acc, exp) => acc + roundCLP(Math.max(0, exp.amount)),
-        0,
-      );
-      const profit = collected - spent;
-      const marginPercent = collected > 0 ? Math.round((profit / collected) * 100) : 0;
+  return sortMostRecentFirst(projects).map((project) => {
+    const advancesTotal = (project.advances ?? []).reduce(
+      (acc, adv) => acc + roundCLP(Math.max(0, adv.amount)),
+      0,
+    );
+    const financeIncome = calculateProjectFinanceIncome(project.id, financeTransactions);
+    const collected = advancesTotal + financeIncome;
+    const spent = (project.expenses ?? []).reduce(
+      (acc, exp) => acc + roundCLP(Math.max(0, exp.amount)),
+      0,
+    );
+    const profit = collected - spent;
+    const marginPercent = collected > 0 ? Math.round((profit / collected) * 100) : 0;
 
-      return {
-        projectId: project.id,
-        projectNumber: project.projectNumber,
-        title: project.title,
-        clientName: getClientDisplayName(clientById.get(project.clientId)),
-        status: project.status,
-        budgetAmount: project.budgetAmount ?? 0,
-        collected,
-        spent,
-        profit,
-        marginPercent,
-      };
-    })
-    .sort((a, b) => b.profit - a.profit);
+    return {
+      projectId: project.id,
+      projectNumber: project.projectNumber,
+      title: project.title,
+      clientName: getClientDisplayName(clientById.get(project.clientId)),
+      status: project.status,
+      budgetAmount: project.budgetAmount ?? 0,
+      collected,
+      spent,
+      profit,
+      marginPercent,
+    };
+  });
 }
 
 export interface IvaReportRow {
