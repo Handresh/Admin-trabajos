@@ -1,4 +1,4 @@
-import type { Profile, Project, Quote, StockMovement } from './types';
+import type { AppEnvironment, Profile, Project, Quote, StockMovement } from './types';
 
 export function isAdmin(user: Profile): boolean {
   return user.role === 'admin' && user.active;
@@ -62,8 +62,14 @@ export function canApproveOrRejectQuote(user: Profile, quote: Quote): boolean {
   return quote.status === 'borrador' || quote.status === 'en_revision' || quote.status === 'enviado';
 }
 
-export function canDeleteQuote(user: Profile, quote: Quote): boolean {
-  return isAdmin(user) && !quote.convertedProjectId;
+export function canDeleteQuote(
+  user: Profile,
+  quote: Quote,
+  environment: AppEnvironment = 'production',
+): boolean {
+  if (!isAdmin(user)) return false;
+  if (environment === 'demo') return true;
+  return !quote.convertedProjectId;
 }
 
 export function canConvertQuoteToProject(user: Profile, quote: Quote): boolean {

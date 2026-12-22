@@ -93,6 +93,7 @@ interface QuoteFormState {
 
 export const QuotesPage: React.FC = () => {
   const {
+    environment,
     currentUser,
     workspace,
     createQuote,
@@ -455,6 +456,40 @@ export const QuotesPage: React.FC = () => {
       setEditorOpen(false);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteQuote = (quote: Quote, closeEditorAfter = false) => {
+    const linkedProject = workspace.projects.find(
+      (p) => p.id === quote.convertedProjectId || p.quoteId === quote.id,
+    );
+    let confirmMsg = `¿Eliminar la cotización ${quote.quoteNumber}?`;
+    if (environment === 'demo' && linkedProject) {
+      const projectObligations = workspace.financeObligations.filter(
+        (o) => o.projectId === linkedProject.id,
+      );
+      const obligationIds = new Set(projectObligations.map((o) => o.id));
+      const projectTransactions = workspace.financeTransactions.filter(
+        (tx) =>
+          tx.projectId === linkedProject.id ||
+          (tx.obligationId !== null && obligationIds.has(tx.obligationId)),
+      );
+      const detailParts: string[] = [
+        `el proyecto vinculado ${linkedProject.projectNumber} (${linkedProject.title})`,
+        'sus gastos y abonos',
+      ];
+      if (projectTransactions.length > 0) {
+        detailParts.push(`${projectTransactions.length} movimiento(s) de Finanzas`);
+      }
+      if (projectObligations.length > 0) {
+        detailParts.push(`${projectObligations.length} cobro(s)/pago(s) de Finanzas`);
+      }
+      confirmMsg = `MODO PRUEBA: ¿Eliminar la cotización ${quote.quoteNumber}?\n\nTambién se eliminarán: ${detailParts.join(', ')}.`;
+    }
+    if (window.confirm(confirmMsg)) {
+      void deleteQuote(quote.id).then(() => {
+        if (closeEditorAfter) setEditorOpen(false);
+      });
     }
   };
 
@@ -1240,6 +1275,21 @@ export const QuotesPage: React.FC = () => {
                           >
                             <FolderPlus className="h-3.5 w-3.5" />
                           </button>
+                          {environment === 'demo' && canDeleteQuote(currentUser, quote, environment) && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteQuote(quote, false)}
+                              className="mac-btn-secondary !p-2 text-[#FF3B30] hover:bg-[#FF3B30]/10"
+                              title={
+                                quote.convertedProjectId
+                                  ? 'Eliminar cotización, proyecto y datos de Finanzas asociados (solo Prueba)'
+                                  : 'Eliminar cotización (solo Prueba)'
+                              }
+                              aria-label="Eliminar cotización"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1412,14 +1462,10 @@ export const QuotesPage: React.FC = () => {
                   </button>
                 )}
 
-                {canDeleteQuote(currentUser, editingQuote) && (
+                {canDeleteQuote(currentUser, editingQuote, environment) && (
                   <button
                     type="button"
-                    onClick={() => {
-                      if (window.confirm(`¿Eliminar el presupuesto ${editingQuote.quoteNumber}?`)) {
-                        void deleteQuote(editingQuote.id).then(() => setEditorOpen(false));
-                      }
-                    }}
+                    onClick={() => handleDeleteQuote(editingQuote, true)}
                     className="mac-btn-secondary !px-2.5 !py-1.5 text-xs text-[#FF3B30]"
                     title="Eliminar presupuesto"
                   >

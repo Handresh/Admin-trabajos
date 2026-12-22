@@ -587,10 +587,78 @@ export class AppUseCases {
     if (!existing) {
       throw new Error('Presupuesto no encontrado.');
     }
-    if (!canDeleteQuote(user, existing)) {
-      throw new Error('No puedes eliminar este presupuesto (solo Admin y sin proyecto asociado).');
+    const isDemo = this.repo.environment === 'demo';
+    if (!canDeleteQuote(user, existing, this.repo.environment)) {
+      throw new Error(
+        isDemo
+          ? 'Solo el Administrador puede eliminar presupuestos.'
+          : 'No puedes eliminar este presupuesto (solo Admin y sin proyecto asociado).',
+      );
     }
-    await this.repo.deleteQuote(quoteId, `Presupuesto ${existing.quoteNumber} eliminado`);
+
+    const linkedProjects = snapshot.projects.filter(
+      (p) => p.id === existing.convertedProjectId || p.quoteId === existing.id,
+    );
+
+    if (!isDemo) {
+      if (linkedProjects.length > 0) {
+        throw new Error('No puedes eliminar un presupuesto con proyecto asociado.');
+      }
+      await this.repo.deleteQuote(quoteId, `Presupuesto ${existing.quoteNumber} eliminado`);
+      return;
+    }
+
+    let deletedTxCount = 0;
+    let deletedOblCount = 0;
+    for (const project of linkedProjects) {
+      const projectObligations = (snapshot.financeObligations ?? []).filter(
+        (o) => o.projectId === project.id,
+      );
+      const obligationIds = new Set(projectObligations.map((o) => o.id));
+      const projectTransactions = (snapshot.financeTransactions ?? []).filter(
+        (tx) =>
+          tx.projectId === project.id ||
+          (tx.obligationId !== null && obligationIds.has(tx.obligationId)),
+      );
+
+      for (const tx of projectTransactions) {
+        await this.repo.deleteFinanceTransaction(
+          tx.id,
+          `Movimiento financiero eliminado junto a ${project.projectNumber}`,
+        );
+        deletedTxCount += 1;
+      }
+
+      for (const obl of projectObligations) {
+        await this.repo.deleteFinanceObligation(
+          obl.id,
+          `Obligación financiera eliminada junto a ${project.projectNumber}`,
+        );
+        deletedOblCount += 1;
+      }
+
+      await this.repo.deleteProject(
+        project.id,
+        `Proyecto ${project.projectNumber} eliminado junto a ${existing.quoteNumber}`,
+      );
+    }
+
+    const summaryParts: string[] = [];
+    if (linkedProjects.length > 0) {
+      summaryParts.push(`${linkedProjects.length} proyecto(s)`);
+    }
+    if (deletedTxCount > 0) {
+      summaryParts.push(`${deletedTxCount} movimiento(s) de Finanzas`);
+    }
+    if (deletedOblCount > 0) {
+      summaryParts.push(`${deletedOblCount} cobro(s)/pago(s) de Finanzas`);
+    }
+    const summary =
+      summaryParts.length > 0
+        ? `Presupuesto ${existing.quoteNumber} eliminado junto con ${summaryParts.join(', ')}`
+        : `Presupuesto ${existing.quoteNumber} eliminado`;
+
+    await this.repo.deleteQuote(quoteId, summary);
   }
 
   async convertQuoteToProject(

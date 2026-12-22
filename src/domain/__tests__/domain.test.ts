@@ -12,6 +12,7 @@ import {
   canApproveOrRejectQuote,
   canConvertQuoteToProject,
   canCreateQuoteVersion,
+  canDeleteQuote,
   canDeleteStockMovement,
   canEditClient,
   canEditQuote,
@@ -2345,5 +2346,196 @@ describe('Ordenamiento del más reciente al más antiguo', () => {
     expect(pOld.tasks.map((t) => t.id)).toEqual(['t-new', 't-old']);
     expect(pOld.notes.map((n) => n.id)).toEqual(['n-new', 'n-old']);
     expect(pOld.expenses.map((e) => e.id)).toEqual(['e-new', 'e-old']);
+  });
+});
+
+describe('Eliminación de cotizaciones en modo Prueba vs Producción', () => {
+  it('canDeleteQuote solo permite eliminar cotizaciones convertidas al Admin en demo', () => {
+    const converted = makeQuote({ status: 'aprobado', convertedProjectId: 'p-1' });
+    const draft = makeQuote({ status: 'borrador', convertedProjectId: null });
+
+    expect(canDeleteQuote(adminUser, draft)).toBe(true);
+    expect(canDeleteQuote(adminUser, draft, 'production')).toBe(true);
+    expect(canDeleteQuote(adminUser, converted)).toBe(false);
+    expect(canDeleteQuote(adminUser, converted, 'production')).toBe(false);
+    expect(canDeleteQuote(adminUser, converted, 'demo')).toBe(true);
+    expect(canDeleteQuote(employeeA, converted, 'demo')).toBe(false);
+    expect(canDeleteQuote(employeeA, draft, 'demo')).toBe(false);
+  });
+
+  it('AppUseCases.deleteQuote bloquea en producción y elimina en cascada en demo', async () => {
+    const buildState = () => {
+      const state = createCleanProductionSnapshot();
+      state.quotes = [
+        makeQuote({ id: 'q-target', convertedProjectId: 'p-target', status: 'aprobado' }),
+        makeQuote({ id: 'q-other', convertedProjectId: 'p-other', status: 'aprobado' }),
+      ];
+      state.projects = [
+        makeProject({ id: 'p-target', quoteId: 'q-target' }),
+        makeProject({ id: 'p-other', quoteId: 'q-other' }),
+      ];
+      state.financeObligations = [
+        {
+          id: 'obl-target',
+          direction: 'por_cobrar',
+          title: 'Cobro target',
+          counterparty: 'Cliente A',
+          clientId: null,
+          projectId: 'p-target',
+          category: 'pago_cliente',
+          documentType: 'factura',
+          documentRef: 'FE-1',
+          totalAmount: 100000,
+          paidAmount: 50000,
+          netAmount: 0,
+          taxAmount: 0,
+          issueDate: '2026-12-01',
+          dueDate: '2026-12-30',
+          status: 'parcial',
+          notes: '',
+          createdBy: adminUser.id,
+          createdAt: '2026-12-01T00:00:00Z',
+          updatedAt: '2026-12-01T00:00:00Z',
+        },
+        {
+          id: 'obl-other',
+          direction: 'por_cobrar',
+          title: 'Cobro otro',
+          counterparty: 'Cliente B',
+          clientId: null,
+          projectId: 'p-other',
+          category: 'pago_cliente',
+          documentType: 'factura',
+          documentRef: 'FE-2',
+          totalAmount: 200000,
+          paidAmount: 0,
+          netAmount: 0,
+          taxAmount: 0,
+          issueDate: '2026-12-01',
+          dueDate: '2026-12-30',
+          status: 'pendiente',
+          notes: '',
+          createdBy: adminUser.id,
+          createdAt: '2026-12-01T00:00:00Z',
+          updatedAt: '2026-12-01T00:00:00Z',
+        },
+      ];
+      state.financeTransactions = [
+        {
+          id: 'tx-direct',
+          txType: 'ingreso',
+          category: 'abono_proyecto',
+          description: 'Abono directo',
+          amount: 80000,
+          txDate: '2026-12-05',
+          paymentMethod: 'transferencia',
+          documentType: 'sin_documento',
+          documentRef: '',
+          netAmount: 0,
+          taxAmount: 0,
+          counterparty: 'Cliente A',
+          projectId: 'p-target',
+          obligationId: null,
+          recurringId: null,
+          notes: '',
+          createdBy: adminUser.id,
+          createdAt: '2026-12-05T00:00:00Z',
+          updatedAt: '2026-12-05T00:00:00Z',
+        },
+        {
+          id: 'tx-via-obl',
+          txType: 'ingreso',
+          category: 'pago_cliente',
+          description: 'Pago obligación target',
+          amount: 50000,
+          txDate: '2026-12-06',
+          paymentMethod: 'transferencia',
+          documentType: 'factura',
+          documentRef: 'FE-1',
+          netAmount: 0,
+          taxAmount: 0,
+          counterparty: 'Cliente A',
+          projectId: null,
+          obligationId: 'obl-target',
+          recurringId: null,
+          notes: '',
+          createdBy: adminUser.id,
+          createdAt: '2026-12-06T00:00:00Z',
+          updatedAt: '2026-12-06T00:00:00Z',
+        },
+        {
+          id: 'tx-other',
+          txType: 'ingreso',
+          category: 'abono_proyecto',
+          description: 'Abono otro proyecto',
+          amount: 120000,
+          txDate: '2026-12-07',
+          paymentMethod: 'transferencia',
+          documentType: 'sin_documento',
+          documentRef: '',
+          netAmount: 0,
+          taxAmount: 0,
+          counterparty: 'Cliente B',
+          projectId: 'p-other',
+          obligationId: null,
+          recurringId: null,
+          notes: '',
+          createdBy: adminUser.id,
+          createdAt: '2026-12-07T00:00:00Z',
+          updatedAt: '2026-12-07T00:00:00Z',
+        },
+      ];
+      return state;
+    };
+
+    const prodState = buildState();
+    const prodRepo = {
+      environment: 'production' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => structuredClone(prodState),
+      deleteQuote: async (id: string) => {
+        prodState.quotes = prodState.quotes.filter((q) => q.id !== id);
+      },
+      deleteProject: async (id: string) => {
+        prodState.projects = prodState.projects.filter((p) => p.id !== id);
+      },
+      deleteFinanceTransaction: async (id: string) => {
+        prodState.financeTransactions = prodState.financeTransactions.filter((t) => t.id !== id);
+      },
+      deleteFinanceObligation: async (id: string) => {
+        prodState.financeObligations = prodState.financeObligations.filter((o) => o.id !== id);
+      },
+    } as unknown as DataRepository;
+
+    await expect(new AppUseCases(prodRepo).deleteQuote(adminUser, 'q-target')).rejects.toThrow();
+    expect(prodState.quotes).toHaveLength(2);
+    expect(prodState.projects).toHaveLength(2);
+    expect(prodState.financeTransactions).toHaveLength(3);
+    expect(prodState.financeObligations).toHaveLength(2);
+
+    const demoState = buildState();
+    const demoRepo = {
+      environment: 'demo' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => structuredClone(demoState),
+      deleteQuote: async (id: string) => {
+        demoState.quotes = demoState.quotes.filter((q) => q.id !== id);
+      },
+      deleteProject: async (id: string) => {
+        demoState.projects = demoState.projects.filter((p) => p.id !== id);
+      },
+      deleteFinanceTransaction: async (id: string) => {
+        demoState.financeTransactions = demoState.financeTransactions.filter((t) => t.id !== id);
+      },
+      deleteFinanceObligation: async (id: string) => {
+        demoState.financeObligations = demoState.financeObligations.filter((o) => o.id !== id);
+      },
+    } as unknown as DataRepository;
+
+    await new AppUseCases(demoRepo).deleteQuote(adminUser, 'q-target');
+    expect(demoState.quotes.map((q) => q.id)).toEqual(['q-other']);
+    expect(demoState.projects.map((p) => p.id)).toEqual(['p-other']);
+    expect(demoState.financeObligations.map((o) => o.id)).toEqual(['obl-other']);
+    expect(demoState.financeTransactions.map((t) => t.id)).toEqual(['tx-other']);
   });
 });
