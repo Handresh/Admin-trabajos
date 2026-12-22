@@ -1,6 +1,7 @@
 import React from 'react';
 import { ExternalLink, LogOut, RefreshCw, ShieldCheck, UserCheck } from 'lucide-react';
 import { useApp, type NavTab } from '@/state/AppContext';
+import { MacSelect } from './MacSelect';
 
 const TAB_TITLES: Record<NavTab, { title: string; subtitle: string }> = {
   dashboard: {
@@ -93,20 +94,19 @@ export const TopBar: React.FC = () => {
                 ) : (
                   <UserCheck className="h-3.5 w-3.5 text-[#34C759]" />
                 )}
-                <select
+                <MacSelect
+                  size="ghost"
                   aria-label="Cambiar cuenta activa"
                   value={currentUser.id}
-                  onChange={(e) => void switchDemoUser(e.target.value)}
-                  className="bg-transparent text-xs font-medium text-[#1D1D1F] focus:outline-none"
-                >
-                  {workspace.profiles
+                  onChange={(val) => void switchDemoUser(val)}
+                  menuClassName="min-w-[220px]"
+                  options={workspace.profiles
                     .filter((p) => p.active)
-                    .map((profile) => (
-                      <option key={profile.id} value={profile.id}>
-                        {profile.fullName} ({profile.role === 'admin' ? 'Admin' : 'Empleado'})
-                      </option>
-                    ))}
-                </select>
+                    .map((profile) => ({
+                      value: profile.id,
+                      label: `${profile.fullName} (${profile.role === 'admin' ? 'Admin' : 'Empleado'})`,
+                    }))}
+                />
               </div>
             ) : (
               <div className="flex items-center gap-1.5 rounded-[10px] border border-black/10 bg-white px-3 py-1.5 text-xs shadow-sm">

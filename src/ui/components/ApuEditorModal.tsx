@@ -19,6 +19,7 @@ import type {
   Material,
 } from '@/domain/types';
 import { LaborAutocompleteInput } from './LaborAutocompleteInput';
+import { MacSelect } from './MacSelect';
 import { MaterialAutocompleteInput } from './MaterialAutocompleteInput';
 import { Modal } from './Modal';
 
@@ -228,19 +229,13 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
           </div>
           <div className="sm:col-span-2">
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Unidad *</label>
-            <select
+            <MacSelect
               required
               disabled={readOnly}
-              className="mac-input"
               value={unit}
-              onChange={(e) => setUnit(e.target.value)}
-            >
-              {unitOptions.map((u) => (
-                <option key={u} value={u}>
-                  {u}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setUnit(val)}
+              options={unitOptions.map((u) => ({ value: u, label: u }))}
+            />
           </div>
           <div className="sm:col-span-3">
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Categoría</label>
@@ -313,12 +308,12 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                   className="grid grid-cols-12 items-center gap-2 rounded-xl border border-black/[0.07] bg-[#FAFAFC] p-2"
                 >
                   <div className="col-span-12 sm:col-span-2">
-                    <select
+                    <MacSelect
+                      size="sm"
                       disabled={readOnly}
-                      className="mac-input !py-1.5 text-xs"
                       value={res.category}
-                      onChange={(e) => {
-                        const nextCategory = e.target.value as ApuResourceCategory;
+                      onChange={(val) => {
+                        const nextCategory = val as ApuResourceCategory;
                         updateResource(idx, {
                           category: nextCategory,
                           materialId: nextCategory === 'materiales' ? res.materialId : null,
@@ -328,13 +323,11 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                               : null,
                         });
                       }}
-                    >
-                      {APU_RESOURCE_CATEGORY_ORDER.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {APU_RESOURCE_CATEGORY_LABELS[cat]}
-                        </option>
-                      ))}
-                    </select>
+                      options={APU_RESOURCE_CATEGORY_ORDER.map((cat) => ({
+                        value: cat,
+                        label: APU_RESOURCE_CATEGORY_LABELS[cat],
+                      }))}
+                    />
                   </div>
                   <div className="col-span-12 sm:col-span-3">
                     {res.category === 'materiales' && !readOnly ? (
@@ -396,18 +389,13 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                     )}
                   </div>
                   <div className="col-span-3 sm:col-span-2">
-                    <select
+                    <MacSelect
+                      size="sm"
                       disabled={readOnly}
-                      className="mac-input !py-1.5 text-xs"
                       value={res.unit}
-                      onChange={(e) => updateResource(idx, { unit: e.target.value })}
-                    >
-                      {resourceUnitOptions.map((u) => (
-                        <option key={u} value={u}>
-                          {u}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => updateResource(idx, { unit: val })}
+                      options={resourceUnitOptions.map((u) => ({ value: u, label: u }))}
+                    />
                   </div>
                   <div className="col-span-3 sm:col-span-1">
                     <input

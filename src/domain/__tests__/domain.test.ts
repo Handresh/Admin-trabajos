@@ -45,7 +45,9 @@ import {
   calculateMonthlyIvaReport,
   calculateProjectsProfitability,
   calculateTaxBreakdown,
+  FINANCE_INCOME_CATEGORIES,
   getEffectiveObligationStatus,
+  getFinanceCategoryLabel,
   validateFinanceTransactionInput,
 } from '../financeHelpers';
 import {
@@ -1030,6 +1032,69 @@ describe('Economía del proyecto', () => {
         notes: '',
       }),
     ).toBeNull();
+
+    expect(
+      FINANCE_INCOME_CATEGORIES.some(
+        (cat) => cat.value === 'anticipo' && cat.label === 'Anticipo',
+      ),
+    ).toBe(true);
+    expect(getFinanceCategoryLabel('anticipo')).toBe('Anticipo');
+    expect(
+      validateFinanceTransactionInput({
+        txType: 'ingreso',
+        category: 'anticipo',
+        description: 'Anticipo obra',
+        amount: 150000,
+        txDate: '2026-02-01',
+        paymentMethod: 'transferencia',
+        documentType: 'sin_documento',
+        documentRef: '',
+        counterparty: 'Cliente A',
+        projectId: null,
+        notes: '',
+      }),
+    ).toBeNull();
+    expect(
+      validateFinanceTransactionInput({
+        txType: 'ingreso',
+        category: 'anticipo',
+        description: 'Anticipo obra',
+        amount: 150000,
+        txDate: '2026-02-01',
+        paymentMethod: 'transferencia',
+        documentType: 'sin_documento',
+        documentRef: '',
+        counterparty: 'Cliente A',
+        projectId: 'p-1',
+        notes: '',
+      }),
+    ).toBeNull();
+    expect(
+      calculateProjectFinanceIncome('p-1', [
+        ...financeTxs,
+        {
+          id: 'ft-anticipo',
+          txType: 'ingreso',
+          category: 'anticipo',
+          description: 'Anticipo inicial',
+          amount: 150000,
+          txDate: '2026-02-01',
+          paymentMethod: 'transferencia',
+          documentType: 'sin_documento',
+          documentRef: '',
+          netAmount: 0,
+          taxAmount: 0,
+          counterparty: 'Cliente A',
+          projectId: 'p-1',
+          obligationId: null,
+          recurringId: null,
+          notes: '',
+          createdBy: adminUser.id,
+          createdAt: '',
+          updatedAt: '',
+        },
+      ]),
+    ).toBe(financeIncomeP1 + 150000);
 
     expect(
       validateProjectAdvanceInput({

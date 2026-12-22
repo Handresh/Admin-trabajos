@@ -36,6 +36,7 @@ import type {
 } from '@/domain/types';
 import { useApp } from '@/state/AppContext';
 import { EmptyState } from '@/ui/components/EmptyState';
+import { MacSelect } from '@/ui/components/MacSelect';
 import { StockItemEditorModal } from '@/ui/components/StockItemEditorModal';
 import { StockMovementModal } from '@/ui/components/StockMovementModal';
 
@@ -505,45 +506,43 @@ export const LogisticsPage: React.FC = () => {
               />
             </div>
 
-            <select
+            <MacSelect
               aria-label="Filtrar por tipo de movimiento"
               value={movTypeFilter}
-              onChange={(e) => setMovTypeFilter(e.target.value as 'all' | StockMovementType)}
-              className="mac-input"
-            >
-              <option value="all">Todos los tipos</option>
-              <option value="retiro">Retiros a proyecto</option>
-              <option value="devolucion">Devoluciones a bodega</option>
-              <option value="ingreso">Ingresos a bodega</option>
-            </select>
+              onChange={(val) => setMovTypeFilter(val as 'all' | StockMovementType)}
+              options={[
+                { value: 'all', label: 'Todos los tipos' },
+                { value: 'retiro', label: 'Retiros a proyecto' },
+                { value: 'devolucion', label: 'Devoluciones a bodega' },
+                { value: 'ingreso', label: 'Ingresos a bodega' },
+              ]}
+            />
 
-            <select
+            <MacSelect
               aria-label="Filtrar por proyecto"
               value={movProjectFilter}
-              onChange={(e) => setMovProjectFilter(e.target.value)}
-              className="mac-input"
-            >
-              <option value="all">Todos los proyectos</option>
-              {workspace.projects.map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.projectNumber} — {project.title}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setMovProjectFilter(val)}
+              options={[
+                { value: 'all', label: 'Todos los proyectos' },
+                ...workspace.projects.map((project) => ({
+                  value: project.id,
+                  label: `${project.projectNumber} — ${project.title}`,
+                })),
+              ]}
+            />
 
-            <select
+            <MacSelect
               aria-label="Filtrar por usuario"
               value={movUserFilter}
-              onChange={(e) => setMovUserFilter(e.target.value)}
-              className="mac-input"
-            >
-              <option value="all">Todos los usuarios</option>
-              {workspace.profiles.map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {profile.fullName}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setMovUserFilter(val)}
+              options={[
+                { value: 'all', label: 'Todos los usuarios' },
+                ...workspace.profiles.map((profile) => ({
+                  value: profile.id,
+                  label: profile.fullName,
+                })),
+              ]}
+            />
           </div>
 
           {/* Tabla de Movimientos */}

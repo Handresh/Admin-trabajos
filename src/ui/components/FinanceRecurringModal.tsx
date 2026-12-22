@@ -10,6 +10,7 @@ import type {
   FinanceRecurringExpense,
   FinanceRecurringExpenseInput,
 } from '@/domain/types';
+import { MacSelect } from './MacSelect';
 import { Modal } from './Modal';
 
 interface FinanceRecurringModalProps {
@@ -109,17 +110,14 @@ export const FinanceRecurringModal: React.FC<FinanceRecurringModalProps> = ({
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Categoría</label>
-            <select
+            <MacSelect
               value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="mac-input"
-            >
-              {FINANCE_EXPENSE_CATEGORIES.map((cat) => (
-                <option key={cat.value} value={cat.value}>
-                  {cat.label}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setCategory(val)}
+              options={FINANCE_EXPENSE_CATEGORIES.map((cat) => ({
+                value: cat.value,
+                label: cat.label,
+              }))}
+            />
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-[#48484A]">
@@ -152,31 +150,29 @@ export const FinanceRecurringModal: React.FC<FinanceRecurringModalProps> = ({
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Medio de pago</label>
-            <select
+            <MacSelect
               value={paymentMethod}
-              onChange={(e) => setPaymentMethod(e.target.value as FinancePaymentMethod)}
-              className="mac-input"
-            >
-              {(Object.keys(FINANCE_PAYMENT_METHOD_LABELS) as FinancePaymentMethod[]).map((pm) => (
-                <option key={pm} value={pm}>
-                  {FINANCE_PAYMENT_METHOD_LABELS[pm]}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setPaymentMethod(val as FinancePaymentMethod)}
+              options={(Object.keys(FINANCE_PAYMENT_METHOD_LABELS) as FinancePaymentMethod[]).map(
+                (pm) => ({
+                  value: pm,
+                  label: FINANCE_PAYMENT_METHOD_LABELS[pm],
+                }),
+              )}
+            />
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Documento</label>
-            <select
+            <MacSelect
               value={documentType}
-              onChange={(e) => setDocumentType(e.target.value as FinanceDocumentType)}
-              className="mac-input"
-            >
-              {(Object.keys(FINANCE_DOCUMENT_TYPE_LABELS) as FinanceDocumentType[]).map((dt) => (
-                <option key={dt} value={dt}>
-                  {FINANCE_DOCUMENT_TYPE_LABELS[dt]}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setDocumentType(val as FinanceDocumentType)}
+              options={(Object.keys(FINANCE_DOCUMENT_TYPE_LABELS) as FinanceDocumentType[]).map(
+                (dt) => ({
+                  value: dt,
+                  label: FINANCE_DOCUMENT_TYPE_LABELS[dt],
+                }),
+              )}
+            />
           </div>
         </div>
 

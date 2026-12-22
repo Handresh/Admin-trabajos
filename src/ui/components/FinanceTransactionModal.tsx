@@ -17,6 +17,7 @@ import type {
   FinanceTransactionType,
   Project,
 } from '@/domain/types';
+import { MacSelect } from './MacSelect';
 import { Modal } from './Modal';
 
 interface FinanceTransactionModalProps {
@@ -161,23 +162,16 @@ export const FinanceTransactionModal: React.FC<FinanceTransactionModalProps> = (
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Categoría *</label>
-            <select
+            <MacSelect
               value={category}
-              onChange={(e) => {
-                const nextCategory = e.target.value;
+              onChange={(nextCategory) => {
                 setCategory(nextCategory);
                 if (!editingTx && nextCategory === 'abono_proyecto') {
                   setDocumentType('sin_documento');
                 }
               }}
-              className="mac-input"
-            >
-              {categories.map((cat) => (
-                <option key={cat.value} value={cat.value}>
-                  {cat.label}
-                </option>
-              ))}
-            </select>
+              options={categories.map((cat) => ({ value: cat.value, label: cat.label }))}
+            />
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Fecha *</label>
@@ -221,34 +215,32 @@ export const FinanceTransactionModal: React.FC<FinanceTransactionModalProps> = (
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Medio de pago</label>
-            <select
+            <MacSelect
               value={paymentMethod}
-              onChange={(e) => setPaymentMethod(e.target.value as FinancePaymentMethod)}
-              className="mac-input"
-            >
-              {(Object.keys(FINANCE_PAYMENT_METHOD_LABELS) as FinancePaymentMethod[]).map((pm) => (
-                <option key={pm} value={pm}>
-                  {FINANCE_PAYMENT_METHOD_LABELS[pm]}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setPaymentMethod(val as FinancePaymentMethod)}
+              options={(Object.keys(FINANCE_PAYMENT_METHOD_LABELS) as FinancePaymentMethod[]).map(
+                (pm) => ({
+                  value: pm,
+                  label: FINANCE_PAYMENT_METHOD_LABELS[pm],
+                }),
+              )}
+            />
           </div>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Documento</label>
-            <select
+            <MacSelect
               value={documentType}
-              onChange={(e) => setDocumentType(e.target.value as FinanceDocumentType)}
-              className="mac-input"
-            >
-              {(Object.keys(FINANCE_DOCUMENT_TYPE_LABELS) as FinanceDocumentType[]).map((dt) => (
-                <option key={dt} value={dt}>
-                  {FINANCE_DOCUMENT_TYPE_LABELS[dt]}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setDocumentType(val as FinanceDocumentType)}
+              options={(Object.keys(FINANCE_DOCUMENT_TYPE_LABELS) as FinanceDocumentType[]).map(
+                (dt) => ({
+                  value: dt,
+                  label: FINANCE_DOCUMENT_TYPE_LABELS[dt],
+                }),
+              )}
+            />
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-[#48484A]">
@@ -289,21 +281,21 @@ export const FinanceTransactionModal: React.FC<FinanceTransactionModalProps> = (
             <label className="mb-1 block text-xs font-medium text-[#48484A]">
               {isProjectAdvance ? 'Proyecto *' : 'Proyecto (opcional)'}
             </label>
-            <select
+            <MacSelect
               required={isProjectAdvance}
               value={projectId}
-              onChange={(e) => setProjectId(e.target.value)}
-              className="mac-input"
-            >
-              <option value="">
-                {isProjectAdvance ? 'Seleccionar proyecto…' : 'General de empresa'}
-              </option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.projectNumber} — {p.title}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setProjectId(val)}
+              options={[
+                {
+                  value: '',
+                  label: isProjectAdvance ? 'Seleccionar proyecto…' : 'General de empresa',
+                },
+                ...projects.map((p) => ({
+                  value: p.id,
+                  label: `${p.projectNumber} — ${p.title}`,
+                })),
+              ]}
+            />
             {isProjectAdvance && (
               <p className="mt-1 text-[11px] text-[#0F766E]">
                 Este abono aparecerá automáticamente en WorkDesk Gastos y en Economía del proyecto.

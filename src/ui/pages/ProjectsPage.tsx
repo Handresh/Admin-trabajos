@@ -32,6 +32,7 @@ import {
 import { useApp } from '@/state/AppContext';
 import { DocumentAttachmentsSection } from '@/ui/components/DocumentAttachmentsSection';
 import { EmptyState } from '@/ui/components/EmptyState';
+import { MacSelect } from '@/ui/components/MacSelect';
 import { Modal } from '@/ui/components/Modal';
 import { ProjectEconomyPanel } from '@/ui/components/ProjectEconomyPanel';
 import { QuotePreviewModal } from '@/ui/components/QuotePreviewModal';
@@ -392,23 +393,22 @@ export const ProjectsPage: React.FC = () => {
                   <span className="block text-[10px] font-semibold uppercase text-[#6E6E73]">
                     Estado de avance
                   </span>
-                  <select
+                  <MacSelect
+                    size="sm"
                     disabled={!canUpdateProjectWork(currentUser, selectedProject)}
                     value={selectedProject.status}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       void updateProjectStatus(
                         selectedProject.id,
-                        e.target.value as ProjectStatus,
+                        val as ProjectStatus,
                       )
                     }
-                    className="mac-input mt-1 !w-auto !py-1.5 text-xs font-medium"
-                  >
-                    {PROJECT_STATUS_ORDER.map((statusKey) => (
-                      <option key={statusKey} value={statusKey}>
-                        {PROJECT_STATUS_META[statusKey].label}
-                      </option>
-                    ))}
-                  </select>
+                    className="mt-1 !w-auto min-w-[160px] font-medium"
+                    options={PROJECT_STATUS_ORDER.map((statusKey) => ({
+                      value: statusKey,
+                      label: PROJECT_STATUS_META[statusKey].label,
+                    }))}
+                  />
                 </div>
 
                 {canSeeBudget && selectedProject.budgetAmount !== null && (
@@ -721,19 +721,18 @@ export const ProjectsPage: React.FC = () => {
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-[#48484A]">Cliente *</label>
-              <select
+              <MacSelect
                 required
-                className="mac-input"
                 value={createForm.clientId}
-                onChange={(e) => setCreateForm({ ...createForm, clientId: e.target.value })}
-              >
-                <option value="">Seleccionar cliente…</option>
-                {workspace.clients.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {getClientDisplayName(c)}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setCreateForm({ ...createForm, clientId: val })}
+                options={[
+                  { value: '', label: 'Seleccionar cliente…' },
+                  ...workspace.clients.map((c) => ({
+                    value: c.id,
+                    label: getClientDisplayName(c),
+                  })),
+                ]}
+              />
             </div>
           </div>
 
@@ -750,21 +749,21 @@ export const ProjectsPage: React.FC = () => {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label className="mb-1 block text-xs font-medium text-[#48484A]">Prioridad</label>
-              <select
-                className="mac-input"
+              <MacSelect
                 value={createForm.priority}
-                onChange={(e) =>
+                onChange={(val) =>
                   setCreateForm({
                     ...createForm,
-                    priority: e.target.value as ProjectPriority,
+                    priority: val as ProjectPriority,
                   })
                 }
-              >
-                <option value="baja">Baja</option>
-                <option value="media">Media</option>
-                <option value="alta">Alta</option>
-                <option value="urgente">Urgente</option>
-              </select>
+                options={[
+                  { value: 'baja', label: 'Baja' },
+                  { value: 'media', label: 'Media' },
+                  { value: 'alta', label: 'Alta' },
+                  { value: 'urgente', label: 'Urgente' },
+                ]}
+              />
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-[#48484A]">

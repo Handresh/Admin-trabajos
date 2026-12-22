@@ -67,6 +67,7 @@ import { ApuPickerModal } from '@/ui/components/ApuPickerModal';
 import { DocumentAttachmentsSection } from '@/ui/components/DocumentAttachmentsSection';
 import { EmptyState } from '@/ui/components/EmptyState';
 import { LaborEditorModal } from '@/ui/components/LaborEditorModal';
+import { MacSelect } from '@/ui/components/MacSelect';
 import { MaterialEditorModal } from '@/ui/components/MaterialEditorModal';
 import { Modal } from '@/ui/components/Modal';
 import { QuotePreviewModal } from '@/ui/components/QuotePreviewModal';
@@ -1443,19 +1444,18 @@ export const QuotesPage: React.FC = () => {
 
             <div>
               <label className="mb-1 block text-xs font-medium text-[#48484A]">Cliente *</label>
-              <select
+              <MacSelect
                 disabled={isFormReadOnly}
-                className="mac-input"
                 value={form.clientId}
-                onChange={(e) => setForm({ ...form, clientId: e.target.value })}
-              >
-                <option value="">Seleccionar cliente…</option>
-                {workspace.clients.map((client) => (
-                  <option key={client.id} value={client.id}>
-                    {getClientDisplayName(client)}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setForm({ ...form, clientId: val })}
+                options={[
+                  { value: '', label: 'Seleccionar cliente…' },
+                  ...workspace.clients.map((client) => ({
+                    value: client.id,
+                    label: getClientDisplayName(client),
+                  })),
+                ]}
+              />
             </div>
           </div>
 
@@ -1814,21 +1814,21 @@ export const QuotesPage: React.FC = () => {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label className="mb-1 block text-xs font-medium text-[#48484A]">Prioridad</label>
-              <select
-                className="mac-input"
+              <MacSelect
                 value={convertForm.priority}
-                onChange={(e) =>
+                onChange={(val) =>
                   setConvertForm({
                     ...convertForm,
-                    priority: e.target.value as ProjectPriority,
+                    priority: val as ProjectPriority,
                   })
                 }
-              >
-                <option value="baja">Baja</option>
-                <option value="media">Media</option>
-                <option value="alta">Alta</option>
-                <option value="urgente">Urgente</option>
-              </select>
+                options={[
+                  { value: 'baja', label: 'Baja' },
+                  { value: 'media', label: 'Media' },
+                  { value: 'alta', label: 'Alta' },
+                  { value: 'urgente', label: 'Urgente' },
+                ]}
+              />
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-[#48484A]">Inicio</label>

@@ -13,6 +13,7 @@ import type {
   StockMovementInput,
   StockMovementType,
 } from '@/domain/types';
+import { MacSelect } from './MacSelect';
 import { Modal } from './Modal';
 
 interface StockMovementModalProps {
@@ -152,20 +153,18 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({
           <label className="mb-1 block text-xs font-medium text-[#48484A]">
             Insumo del stock *
           </label>
-          <select
+          <MacSelect
             required
             value={stockItemId}
-            onChange={(e) => setStockItemId(e.target.value)}
-            className="mac-input"
-          >
-            <option value="">Selecciona un insumo…</option>
-            {sortedStockItems.map((item) => (
-              <option key={item.id} value={item.id}>
-                [{STOCK_CATEGORY_LABELS[item.category]}] {item.code} — {item.name} (Disp:{' '}
-                {item.quantity} {item.unit})
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setStockItemId(val)}
+            options={[
+              { value: '', label: 'Selecciona un insumo…' },
+              ...sortedStockItems.map((item) => ({
+                value: item.id,
+                label: `[${STOCK_CATEGORY_LABELS[item.category]}] ${item.code} — ${item.name} (Disp: ${item.quantity} ${item.unit})`,
+              })),
+            ]}
+          />
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
@@ -220,19 +219,18 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({
             <label className="mb-1 block text-xs font-medium text-[#48484A]">
               {movementType === 'retiro' ? 'Proyecto de destino *' : 'Proyecto de origen *'}
             </label>
-            <select
+            <MacSelect
               required
               value={projectId}
-              onChange={(e) => setProjectId(e.target.value)}
-              className="mac-input"
-            >
-              <option value="">Selecciona un proyecto…</option>
-              {projects.map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.projectNumber} — {project.title}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setProjectId(val)}
+              options={[
+                { value: '', label: 'Selecciona un proyecto…' },
+                ...projects.map((project) => ({
+                  value: project.id,
+                  label: `${project.projectNumber} — ${project.title}`,
+                })),
+              ]}
+            />
             {projects.length === 0 && (
               <p className="mt-1 text-[11px] text-[#B25E00]">
                 No tienes proyectos disponibles para vincular este movimiento.
@@ -250,19 +248,18 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({
                 : 'Usuario responsable *'}
           </label>
           {admin ? (
-            <select
+            <MacSelect
               required
               value={withdrawnByUserId}
-              onChange={(e) => setWithdrawnByUserId(e.target.value)}
-              className="mac-input"
-            >
-              <option value="">Selecciona un usuario…</option>
-              {activeProfiles.map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {profile.fullName} — {profile.jobTitle}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setWithdrawnByUserId(val)}
+              options={[
+                { value: '', label: 'Selecciona un usuario…' },
+                ...activeProfiles.map((profile) => ({
+                  value: profile.id,
+                  label: `${profile.fullName} — ${profile.jobTitle}`,
+                })),
+              ]}
+            />
           ) : (
             <div className="mac-input bg-black/[0.03] text-[#48484A]">
               {currentUser.fullName} — {currentUser.jobTitle}

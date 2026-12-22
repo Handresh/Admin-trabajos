@@ -8,6 +8,7 @@ import {
   LABOR_CATEGORY_ORDER,
 } from '@/domain/laborHelpers';
 import type { LaborCategory, LaborItem, LaborItemInput } from '@/domain/types';
+import { MacSelect } from './MacSelect';
 import { Modal } from './Modal';
 
 interface LaborEditorModalProps {
@@ -203,19 +204,13 @@ export const LaborEditorModal: React.FC<LaborEditorModalProps> = ({
             <label className="mb-1 block text-xs font-medium text-[#48484A]">
               Unidad de medida *
             </label>
-            <select
+            <MacSelect
               required
               disabled={readOnly}
-              className="mac-input"
               value={unit}
-              onChange={(e) => setUnit(e.target.value)}
-            >
-              {unitOptions.map((u) => (
-                <option key={u} value={u}>
-                  {u}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setUnit(val)}
+              options={unitOptions.map((u) => ({ value: u, label: u }))}
+            />
           </div>
         </div>
 

@@ -7,6 +7,7 @@ import {
   STOCK_COMMON_UNITS,
 } from '@/domain/logisticsHelpers';
 import type { StockCategory, StockItem, StockItemInput } from '@/domain/types';
+import { MacSelect } from './MacSelect';
 import { Modal } from './Modal';
 
 interface StockItemEditorModalProps {
@@ -142,20 +143,16 @@ export const StockItemEditorModal: React.FC<StockItemEditorModalProps> = ({
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Unidad *</label>
-            <select
+            <MacSelect
               value={unit}
-              onChange={(e) => setUnit(e.target.value)}
-              className="mac-input"
-            >
-              {STOCK_COMMON_UNITS.map((u) => (
-                <option key={u} value={u}>
-                  {u}
-                </option>
-              ))}
-              {!STOCK_COMMON_UNITS.includes(unit as (typeof STOCK_COMMON_UNITS)[number]) && (
-                <option value={unit}>{unit}</option>
-              )}
-            </select>
+              onChange={(val) => setUnit(val)}
+              options={[
+                ...STOCK_COMMON_UNITS.map((u) => ({ value: u, label: u })),
+                ...(!STOCK_COMMON_UNITS.includes(unit as (typeof STOCK_COMMON_UNITS)[number])
+                  ? [{ value: unit, label: unit }]
+                  : []),
+              ]}
+            />
           </div>
         </div>
 

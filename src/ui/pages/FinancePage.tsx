@@ -57,6 +57,7 @@ import {
 } from '@/ui/components/FinanceObligationModal';
 import { FinanceRecurringModal } from '@/ui/components/FinanceRecurringModal';
 import { FinanceTransactionModal } from '@/ui/components/FinanceTransactionModal';
+import { MacSelect } from '@/ui/components/MacSelect';
 import { ReceiptViewerModal } from '@/ui/components/ReceiptViewerModal';
 
 type FinanceTab = 'summary' | 'movements' | 'obligations' | 'iva' | 'fixed';
@@ -646,29 +647,29 @@ export const FinancePage: React.FC = () => {
               />
             </div>
 
-            <select
+            <MacSelect
               aria-label="Filtrar por origen"
               value={movSourceFilter}
-              onChange={(e) => setMovSourceFilter(e.target.value as 'all' | CashMovementSource)}
-              className="mac-input"
-            >
-              <option value="all">Todos los orígenes</option>
-              <option value="proyecto">Proyectos</option>
-              <option value="logistica">Logística</option>
-              <option value="empresa">Empresa (manual/fijos)</option>
-            </select>
+              onChange={(val) => setMovSourceFilter(val as 'all' | CashMovementSource)}
+              options={[
+                { value: 'all', label: 'Todos los orígenes' },
+                { value: 'proyecto', label: 'Proyectos' },
+                { value: 'logistica', label: 'Logística' },
+                { value: 'empresa', label: 'Empresa (manual/fijos)' },
+              ]}
+            />
 
-            <select
+            <MacSelect
               aria-label="Filtrar por tipo"
               value={movTypeFilter}
-              onChange={(e) => setMovTypeFilter(e.target.value as 'all' | FinanceTransactionType)}
-              className="mac-input"
-            >
-              <option value="all">Todos los tipos</option>
-              <option value="ingreso">Ingresos</option>
-              <option value="egreso">Egresos</option>
-              <option value="retiro_socio">Retiros de socio</option>
-            </select>
+              onChange={(val) => setMovTypeFilter(val as 'all' | FinanceTransactionType)}
+              options={[
+                { value: 'all', label: 'Todos los tipos' },
+                { value: 'ingreso', label: 'Ingresos' },
+                { value: 'egreso', label: 'Egresos' },
+                { value: 'retiro_socio', label: 'Retiros de socio' },
+              ]}
+            />
           </div>
 
           {filteredMovements.length === 0 ? (
@@ -849,31 +850,35 @@ export const FinancePage: React.FC = () => {
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <select
+              <MacSelect
+                size="sm"
+                className="!w-auto min-w-[180px]"
                 value={oblDirectionFilter}
-                onChange={(e) =>
-                  setOblDirectionFilter(e.target.value as 'all' | FinanceObligationDirection)
+                onChange={(val) =>
+                  setOblDirectionFilter(val as 'all' | FinanceObligationDirection)
                 }
-                className="mac-input !w-auto text-xs"
-              >
-                <option value="all">Por cobrar y por pagar</option>
-                <option value="por_cobrar">Solo Por cobrar</option>
-                <option value="por_pagar">Solo Por pagar</option>
-              </select>
-              <select
+                options={[
+                  { value: 'all', label: 'Por cobrar y por pagar' },
+                  { value: 'por_cobrar', label: 'Solo Por cobrar' },
+                  { value: 'por_pagar', label: 'Solo Por pagar' },
+                ]}
+              />
+              <MacSelect
+                size="sm"
+                className="!w-auto min-w-[180px]"
                 value={oblStatusFilter}
-                onChange={(e) =>
+                onChange={(val) =>
                   setOblStatusFilter(
-                    e.target.value as 'all' | 'abiertas' | 'vencida' | 'pagada',
+                    val as 'all' | 'abiertas' | 'vencida' | 'pagada',
                   )
                 }
-                className="mac-input !w-auto text-xs"
-              >
-                <option value="abiertas">Pendientes / Vencidas</option>
-                <option value="vencida">Solo Vencidas</option>
-                <option value="pagada">Solo Pagadas</option>
-                <option value="all">Todos los estados</option>
-              </select>
+                options={[
+                  { value: 'abiertas', label: 'Pendientes / Vencidas' },
+                  { value: 'vencida', label: 'Solo Vencidas' },
+                  { value: 'pagada', label: 'Solo Pagadas' },
+                  { value: 'all', label: 'Todos los estados' },
+                ]}
+              />
             </div>
             <button
               type="button"

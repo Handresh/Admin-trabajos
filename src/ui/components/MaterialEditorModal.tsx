@@ -7,6 +7,7 @@ import {
 } from '@/domain/apuCalculator';
 import { generateNextMaterialCode } from '@/domain/materialHelpers';
 import type { Material, MaterialInput } from '@/domain/types';
+import { MacSelect } from './MacSelect';
 import { Modal } from './Modal';
 
 interface MaterialEditorModalProps {
@@ -185,19 +186,13 @@ export const MaterialEditorModal: React.FC<MaterialEditorModalProps> = ({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
           <div className="sm:col-span-3">
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Unidad *</label>
-            <select
+            <MacSelect
               required
               disabled={readOnly}
-              className="mac-input"
               value={unit}
-              onChange={(e) => setUnit(e.target.value)}
-            >
-              {unitOptions.map((u) => (
-                <option key={u} value={u}>
-                  {u}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setUnit(val)}
+              options={unitOptions.map((u) => ({ value: u, label: u }))}
+            />
           </div>
           <div className="sm:col-span-3">
             <label className="mb-1 block text-xs font-medium text-[#48484A]">

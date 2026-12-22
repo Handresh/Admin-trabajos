@@ -18,6 +18,7 @@ import type {
   ProjectExpenseInput,
   Quote,
 } from '@/domain/types';
+import { MacSelect } from './MacSelect';
 import { ReceiptViewerModal } from './ReceiptViewerModal';
 
 interface ProjectEconomyPanelProps {
@@ -511,19 +512,15 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
               <label className="mb-1 block text-[10px] font-semibold uppercase text-[#6E6E73]">
                 Categoría
               </label>
-              <select
-                className="mac-input !py-1.5 text-xs"
+              <MacSelect
+                size="sm"
                 value={expenseCategory}
-                onChange={(e) =>
-                  setExpenseCategory(e.target.value as ProjectEconomyCategory)
-                }
-              >
-                {PROJECT_ECONOMY_CATEGORY_ORDER.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {PROJECT_ECONOMY_CATEGORY_META[cat].label}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setExpenseCategory(val as ProjectEconomyCategory)}
+                options={PROJECT_ECONOMY_CATEGORY_ORDER.map((cat) => ({
+                  value: cat,
+                  label: PROJECT_ECONOMY_CATEGORY_META[cat].label,
+                }))}
+              />
             </div>
             <div className="sm:col-span-3">
               <label className="mb-1 block text-[10px] font-semibold uppercase text-[#6E6E73]">

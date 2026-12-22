@@ -61,6 +61,7 @@ export const FINANCE_EXPENSE_CATEGORIES = [
 
 export const FINANCE_INCOME_CATEGORIES = [
   { value: 'abono_proyecto', label: 'Abono de proyecto' },
+  { value: 'anticipo', label: 'Anticipo' },
   { value: 'pago_cliente', label: 'Pago de cliente' },
   { value: 'aporte_capital', label: 'Aporte de capital' },
   { value: 'otros_ingresos', label: 'Otros ingresos' },
@@ -88,6 +89,7 @@ export const FINANCE_CATEGORY_LABELS: Record<string, string> = {
   retiro_utilidades: 'Retiro de utilidades',
   sueldo_socio: 'Remuneración de socio',
   abono_proyecto: 'Abono de proyecto',
+  anticipo: 'Anticipo',
   gasto_proyecto: 'Gasto de proyecto',
   compra_logistica: 'Compra Logística',
 };

@@ -3,6 +3,7 @@ import { Building, Plus, RotateCcw, ShieldCheck, UserCheck } from 'lucide-react'
 import { canManageTeam } from '@/domain/permissions';
 import type { CreateProfileInput } from '@/domain/types';
 import { useApp } from '@/state/AppContext';
+import { MacSelect } from '@/ui/components/MacSelect';
 
 export const TeamPage: React.FC = () => {
   const {
@@ -128,21 +129,23 @@ export const TeamPage: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <select
+                  <MacSelect
+                    size="sm"
                     aria-label={`Rol de ${member.fullName}`}
                     disabled={isSelf}
                     value={member.role}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       void updateTeamMemberRole(
                         member.id,
-                        e.target.value as 'admin' | 'employee',
+                        val as 'admin' | 'employee',
                       )
                     }
-                    className="mac-input !w-auto !py-1.5 text-xs"
-                  >
-                    <option value="admin">Administrador</option>
-                    <option value="employee">Empleado</option>
-                  </select>
+                    className="!w-auto min-w-[130px]"
+                    options={[
+                      { value: 'admin', label: 'Administrador' },
+                      { value: 'employee', label: 'Empleado' },
+                    ]}
+                  />
 
                   <button
                     type="button"
@@ -190,19 +193,20 @@ export const TeamPage: React.FC = () => {
                 value={newMember.jobTitle}
                 onChange={(e) => setNewMember({ ...newMember, jobTitle: e.target.value })}
               />
-              <select
-                className="mac-input !py-1.5 text-xs"
+              <MacSelect
+                size="sm"
                 value={newMember.role}
-                onChange={(e) =>
+                onChange={(val) =>
                   setNewMember({
                     ...newMember,
-                    role: e.target.value as 'admin' | 'employee',
+                    role: val as 'admin' | 'employee',
                   })
                 }
-              >
-                <option value="employee">Empleado / Técnico</option>
-                <option value="admin">Administrador</option>
-              </select>
+                options={[
+                  { value: 'employee', label: 'Empleado / Técnico' },
+                  { value: 'admin', label: 'Administrador' },
+                ]}
+              />
             </div>
             <div className="flex justify-end">
               <button
