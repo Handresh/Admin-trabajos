@@ -30,6 +30,7 @@ import {
   QUOTE_STATUS_META,
 } from '@/domain/workflows';
 import { useApp } from '@/state/AppContext';
+import { CurrencyInput } from '@/ui/components/CurrencyInput';
 import { DocumentAttachmentsSection } from '@/ui/components/DocumentAttachmentsSection';
 import { EmptyState } from '@/ui/components/EmptyState';
 import { MacSelect } from '@/ui/components/MacSelect';
@@ -782,16 +783,15 @@ export const ProjectsPage: React.FC = () => {
               <label className="mb-1 block text-xs font-medium text-[#48484A]">
                 Presupuesto CLP
               </label>
-              <input
-                type="number"
+              <CurrencyInput
                 min={0}
-                className="mac-input"
+                className="mac-input text-right"
                 placeholder="Opcional"
-                value={createForm.budgetAmount ?? ''}
-                onChange={(e) =>
+                value={createForm.budgetAmount}
+                onValueChange={(num) =>
                   setCreateForm({
                     ...createForm,
-                    budgetAmount: e.target.value ? Number(e.target.value) : null,
+                    budgetAmount: num,
                   })
                 }
               />

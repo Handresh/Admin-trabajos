@@ -38,6 +38,45 @@ export function formatCLP(amount: number | null | undefined): string {
   return clpFormatter.format(roundCLP(amount));
 }
 
+/** Extrae únicamente dígitos de un texto, removiendo ceros a la izquierda redundantes. */
+export function stripCLPDigits(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return '';
+  return digits.replace(/^0+(?=\d)/, '');
+}
+
+/** Formatea un monto numérico o texto para inputs con separador de miles (ej: 1.250.000). */
+export function formatCLPInput(value: number | string | null | undefined): string {
+  if (value === null || value === undefined || value === '') {
+    return '';
+  }
+  let digits = '';
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return '';
+    digits = String(Math.max(0, roundCLP(value)));
+  } else {
+    digits = stripCLPDigits(value);
+  }
+  if (!digits) return '';
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+/** Convierte un texto formateado (ej: "$ 1.250.000") a número entero CLP o null si está vacío. */
+export function parseCLPInput(value: string | number | null | undefined): number | null {
+  if (value === null || value === undefined || value === '') {
+    return null;
+  }
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return null;
+    return Math.max(0, roundCLP(value));
+  }
+  const digits = stripCLPDigits(value);
+  if (!digits) return null;
+  const parsed = Number.parseInt(digits, 10);
+  if (!Number.isFinite(parsed)) return null;
+  return Math.min(Number.MAX_SAFE_INTEGER, parsed);
+}
+
 export function formatDateCL(isoDate?: string | null): string {
   if (!isoDate) return 'Sin fecha';
   // Evita desplazamiento de zona horaria cuando la fecha viene en formato YYYY-MM-DD

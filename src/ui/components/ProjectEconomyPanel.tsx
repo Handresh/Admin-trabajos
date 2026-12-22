@@ -18,6 +18,7 @@ import type {
   ProjectExpenseInput,
   Quote,
 } from '@/domain/types';
+import { CurrencyInput } from './CurrencyInput';
 import { MacSelect } from './MacSelect';
 import { ReceiptViewerModal } from './ReceiptViewerModal';
 
@@ -331,14 +332,12 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
                 <label className="mb-1 block text-[11px] font-semibold text-[#007AFF]">
                   Presupuesto total CLP
                 </label>
-                <input
-                  type="number"
+                <CurrencyInput
                   min={0}
-                  step="1"
                   placeholder="0"
                   className="mac-input text-right text-xs font-semibold"
                   value={budgetText}
-                  onChange={(e) => setBudgetText(e.target.value)}
+                  onValueChange={(_, raw) => setBudgetText(raw)}
                 />
               </div>
 
@@ -349,10 +348,8 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
                     <label className="mb-1 block text-[11px] font-medium text-[#48484A]">
                       Est. {meta.shortLabel}
                     </label>
-                    <input
-                      type="number"
+                    <CurrencyInput
                       min={0}
-                      step="1"
                       placeholder="0"
                       disabled={fromQuoteApus}
                       title={
@@ -362,8 +359,8 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
                       }
                       className="mac-input text-right text-xs"
                       value={estimateTexts[cat]}
-                      onChange={(e) =>
-                        setEstimateTexts((prev) => ({ ...prev, [cat]: e.target.value }))
+                      onValueChange={(_, raw) =>
+                        setEstimateTexts((prev) => ({ ...prev, [cat]: raw }))
                       }
                     />
                   </div>
@@ -538,15 +535,13 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
               <label className="mb-1 block text-[10px] font-semibold uppercase text-[#6E6E73]">
                 Monto CLP *
               </label>
-              <input
+              <CurrencyInput
                 required
-                type="number"
                 min={1}
-                step="1"
                 className="mac-input !py-1.5 text-right text-xs"
                 placeholder="0"
                 value={expenseAmountText}
-                onChange={(e) => setExpenseAmountText(e.target.value)}
+                onValueChange={(_, raw) => setExpenseAmountText(raw)}
               />
             </div>
             <div className="sm:col-span-2">

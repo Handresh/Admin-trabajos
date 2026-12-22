@@ -18,6 +18,7 @@ import type {
   LaborItem,
   Material,
 } from '@/domain/types';
+import { CurrencyInput } from './CurrencyInput';
 import { LaborAutocompleteInput } from './LaborAutocompleteInput';
 import { MacSelect } from './MacSelect';
 import { MaterialAutocompleteInput } from './MaterialAutocompleteInput';
@@ -411,16 +412,14 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                     />
                   </div>
                   <div className="col-span-3 sm:col-span-2">
-                    <input
-                      type="number"
+                    <CurrencyInput
+                      emptyWhenZero
                       min={0}
-                      step="1"
+                      placeholder="0"
                       disabled={readOnly}
                       className="mac-input !py-1.5 text-right text-xs"
                       value={res.unitPrice}
-                      onChange={(e) =>
-                        updateResource(idx, { unitPrice: Number(e.target.value) || 0 })
-                      }
+                      onValueChange={(num) => updateResource(idx, { unitPrice: num ?? 0 })}
                     />
                   </div>
                   <div className="col-span-3 flex items-center justify-end gap-1 sm:col-span-2">

@@ -17,6 +17,7 @@ import type {
   FinanceTransactionType,
   Project,
 } from '@/domain/types';
+import { CurrencyInput } from './CurrencyInput';
 import { MacSelect } from './MacSelect';
 import { Modal } from './Modal';
 
@@ -202,15 +203,13 @@ export const FinanceTransactionModal: React.FC<FinanceTransactionModalProps> = (
             <label className="mb-1 block text-xs font-medium text-[#48484A]">
               Monto total (CLP) *
             </label>
-            <input
-              type="number"
-              min="1"
-              step="1"
+            <CurrencyInput
+              min={1}
               required
               value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              placeholder="Ej: 250000"
-              className="mac-input"
+              onValueChange={(_, raw) => setAmount(raw)}
+              placeholder="Ej: 250.000"
+              className="mac-input text-right"
             />
           </div>
           <div>

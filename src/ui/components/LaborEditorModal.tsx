@@ -8,6 +8,7 @@ import {
   LABOR_CATEGORY_ORDER,
 } from '@/domain/laborHelpers';
 import type { LaborCategory, LaborItem, LaborItemInput } from '@/domain/types';
+import { CurrencyInput } from './CurrencyInput';
 import { MacSelect } from './MacSelect';
 import { Modal } from './Modal';
 
@@ -223,15 +224,13 @@ export const LaborEditorModal: React.FC<LaborEditorModalProps> = ({
               <label className="mb-1 block text-xs font-medium text-[#48484A]">
                 Precio Unitario CLP
               </label>
-              <input
-                type="number"
+              <CurrencyInput
                 min={0}
-                step="1"
                 disabled={readOnly}
                 className="mac-input text-right"
                 placeholder="Opcional"
                 value={unitPriceText}
-                onChange={(e) => setUnitPriceText(e.target.value)}
+                onValueChange={(_, raw) => setUnitPriceText(raw)}
               />
             </div>
             <div className="sm:col-span-7">

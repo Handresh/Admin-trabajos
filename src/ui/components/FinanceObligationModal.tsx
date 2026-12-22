@@ -16,6 +16,7 @@ import type {
   FinancePaymentMethod,
   Project,
 } from '@/domain/types';
+import { CurrencyInput } from './CurrencyInput';
 import { MacSelect } from './MacSelect';
 import { Modal } from './Modal';
 
@@ -228,14 +229,12 @@ export const FinanceObligationModal: React.FC<FinanceObligationModalProps> = ({
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Monto CLP *</label>
-            <input
-              type="number"
-              min="1"
-              step="1"
+            <CurrencyInput
+              min={1}
               required
               value={totalAmount}
-              onChange={(e) => setTotalAmount(e.target.value)}
-              className="mac-input"
+              onValueChange={(_, raw) => setTotalAmount(raw)}
+              className="mac-input text-right"
             />
           </div>
         </div>
@@ -367,15 +366,13 @@ export const FinanceObligationPaymentModal: React.FC<FinanceObligationPaymentMod
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Monto CLP *</label>
-            <input
-              type="number"
-              min="1"
+            <CurrencyInput
+              min={1}
               max={pending}
-              step="1"
               required
               value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              className="mac-input"
+              onValueChange={(_, raw) => setAmount(raw)}
+              className="mac-input text-right"
             />
           </div>
           <div>

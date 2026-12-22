@@ -7,6 +7,7 @@ import {
 } from '@/domain/apuCalculator';
 import { generateNextMaterialCode } from '@/domain/materialHelpers';
 import type { Material, MaterialInput } from '@/domain/types';
+import { CurrencyInput } from './CurrencyInput';
 import { MacSelect } from './MacSelect';
 import { Modal } from './Modal';
 
@@ -213,16 +214,14 @@ export const MaterialEditorModal: React.FC<MaterialEditorModalProps> = ({
             <label className="mb-1 block text-xs font-medium text-[#48484A]">
               Precio Unitario (CLP) *
             </label>
-            <input
+            <CurrencyInput
               required
-              type="number"
               min={0}
-              step="1"
               disabled={readOnly}
               className="mac-input text-right"
               placeholder="0"
               value={unitPriceText}
-              onChange={(e) => setUnitPriceText(e.target.value)}
+              onValueChange={(_, raw) => setUnitPriceText(raw)}
             />
           </div>
           <div className="sm:col-span-3">

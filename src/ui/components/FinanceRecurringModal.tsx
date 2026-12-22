@@ -10,6 +10,7 @@ import type {
   FinanceRecurringExpense,
   FinanceRecurringExpenseInput,
 } from '@/domain/types';
+import { CurrencyInput } from './CurrencyInput';
 import { MacSelect } from './MacSelect';
 import { Modal } from './Modal';
 
@@ -123,14 +124,12 @@ export const FinanceRecurringModal: React.FC<FinanceRecurringModalProps> = ({
             <label className="mb-1 block text-xs font-medium text-[#48484A]">
               Monto mensual CLP *
             </label>
-            <input
-              type="number"
-              min="1"
-              step="1"
+            <CurrencyInput
+              min={1}
               required
               value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              className="mac-input"
+              onValueChange={(_, raw) => setAmount(raw)}
+              className="mac-input text-right"
             />
           </div>
         </div>

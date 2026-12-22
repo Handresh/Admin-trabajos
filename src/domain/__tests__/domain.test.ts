@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_TAX_PERCENT, formatCLP, roundCLP } from '../currency';
+import {
+  DEFAULT_TAX_PERCENT,
+  formatCLP,
+  formatCLPInput,
+  parseCLPInput,
+  roundCLP,
+  stripCLPDigits,
+} from '../currency';
 import {
   canApproveOrRejectQuote,
   canConvertQuoteToProject,
@@ -197,6 +204,33 @@ function makeProject(overrides: Partial<Project> = {}): Project {
     ...overrides,
   };
 }
+
+describe('Formateo CLP en campos numéricos', () => {
+  it('limpia dígitos, formatea separadores de miles y parsea montos CLP', () => {
+    expect(stripCLPDigits('')).toBe('');
+    expect(stripCLPDigits('000')).toBe('0');
+    expect(stripCLPDigits('00250')).toBe('250');
+    expect(stripCLPDigits('$ 1.250.000')).toBe('1250000');
+
+    expect(formatCLPInput('')).toBe('');
+    expect(formatCLPInput(null)).toBe('');
+    expect(formatCLPInput(undefined)).toBe('');
+    expect(formatCLPInput(0)).toBe('0');
+    expect(formatCLPInput(950)).toBe('950');
+    expect(formatCLPInput(1250)).toBe('1.250');
+    expect(formatCLPInput(1250000)).toBe('1.250.000');
+    expect(formatCLPInput('001250000')).toBe('1.250.000');
+    expect(formatCLPInput('$ 45.990')).toBe('45.990');
+
+    expect(parseCLPInput('')).toBeNull();
+    expect(parseCLPInput(null)).toBeNull();
+    expect(parseCLPInput(undefined)).toBeNull();
+    expect(parseCLPInput('0')).toBe(0);
+    expect(parseCLPInput('1.250.000')).toBe(1250000);
+    expect(parseCLPInput('$ 45.990')).toBe(45990);
+    expect(parseCLPInput(1500.4)).toBe(1500);
+  });
+});
 
 describe('Moneda CLP y cálculos de presupuesto', () => {
   it('usa IVA 19% por defecto y redondea a enteros CLP', () => {

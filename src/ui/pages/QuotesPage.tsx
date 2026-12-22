@@ -64,6 +64,7 @@ import { QUOTE_STATUS_META } from '@/domain/workflows';
 import { useApp } from '@/state/AppContext';
 import { ApuEditorModal } from '@/ui/components/ApuEditorModal';
 import { ApuPickerModal } from '@/ui/components/ApuPickerModal';
+import { CurrencyInput } from '@/ui/components/CurrencyInput';
 import { DocumentAttachmentsSection } from '@/ui/components/DocumentAttachmentsSection';
 import { EmptyState } from '@/ui/components/EmptyState';
 import { LaborEditorModal } from '@/ui/components/LaborEditorModal';
@@ -1575,17 +1576,14 @@ export const QuotesPage: React.FC = () => {
                       <label className="mb-1 block text-[10px] font-semibold text-[#6E6E73] sm:hidden">
                         Precio unitario
                       </label>
-                      <input
-                        type="number"
+                      <CurrencyInput
+                        emptyWhenZero
                         min={0}
-                        step="1"
                         disabled={isFormReadOnly}
                         className="mac-input !py-1.5 text-right text-xs"
                         placeholder="Precio CLP"
                         value={item.unitPrice}
-                        onChange={(e) =>
-                          updateItem(idx, { unitPrice: Number(e.target.value) || 0 })
-                        }
+                        onValueChange={(num) => updateItem(idx, { unitPrice: num ?? 0 })}
                       />
                     </div>
                     <div className="col-span-3 flex flex-col items-end justify-end sm:col-span-2">
