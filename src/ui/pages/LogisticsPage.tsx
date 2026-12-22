@@ -393,7 +393,7 @@ export const LogisticsPage: React.FC = () => {
                       <tr key={item.id} className="transition hover:bg-black/[0.015]">
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2">
-                            <span className="rounded bg-black/[0.055] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#48484A]">
+                            <span className="shrink-0 whitespace-nowrap rounded bg-black/[0.055] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#48484A]">
                               {item.code}
                             </span>
                             <span className="font-semibold text-[#1D1D1F]">{item.name}</span>
@@ -613,7 +613,7 @@ export const LogisticsPage: React.FC = () => {
                           {item ? (
                             <div>
                               <div className="flex items-center gap-1.5">
-                                <span className="rounded bg-black/[0.055] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#48484A]">
+                                <span className="shrink-0 whitespace-nowrap rounded bg-black/[0.055] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#48484A]">
                                   {item.code}
                                 </span>
                                 <span className="font-semibold text-[#1D1D1F]">{item.name}</span>
