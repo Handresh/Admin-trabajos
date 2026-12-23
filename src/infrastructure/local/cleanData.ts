@@ -39,5 +39,6 @@ export function createCleanProductionSnapshot(): WorkspaceSnapshot {
     financeTransactions: [],
     financeObligations: [],
     financeRecurringExpenses: [],
+    activeSessions: [],
   };
 }

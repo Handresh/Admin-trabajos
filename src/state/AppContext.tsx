@@ -22,6 +22,7 @@ import type {
   QuoteInput,
   QuoteStatus,
   RealtimeStatus,
+  SessionAppName,
   StockItemInput,
   StockMovementInput,
   UserRole,
@@ -64,6 +65,9 @@ interface AppContextValue {
     password: string,
   ) => Promise<{ needsEmailConfirmation: boolean }>;
   signOut: () => Promise<void>;
+  authNotice: string | null;
+  clearAuthNotice: () => void;
+  forceReleaseUserSession: (targetUserId: string, appName?: SessionAppName) => Promise<void>;
   switchDemoUser: (userId: string) => Promise<void>;
   resetDemoData: () => Promise<void>;
   createClient: (input: ClientInput) => Promise<void>;
@@ -151,6 +155,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+
+  const clearAuthNotice = useCallback(() => {
+    setAuthNotice(null);
+  }, []);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -185,6 +194,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!silent) setRealtimeStatus('syncing');
         const user = await repo.getCurrentUser();
         setCurrentUser(user);
+        if (!user) {
+          const notice = repo.consumeAuthNotice?.();
+          if (notice) {
+            setAuthNotice(notice);
+            notify(notice, 'info');
+          }
+        }
         await loadForUser(user);
         setRealtimeStatus('live');
       } catch (err) {
@@ -204,6 +220,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const user = await repo.getCurrentUser();
         if (!active) return;
         setCurrentUser(user);
+        if (!user) {
+          const notice = repo.consumeAuthNotice?.();
+          if (notice) {
+            setAuthNotice(notice);
+          }
+        }
         await loadForUser(user);
       } catch (err) {
         if (active) {
@@ -273,6 +295,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const signIn = async (email: string, password: string) => {
+    setAuthNotice(null);
     await runAction(async () => {
       const user = await repo.signIn(email, password);
       setCurrentUser(user);
@@ -344,6 +367,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     signIn,
     signUp,
     signOut,
+    authNotice,
+    clearAuthNotice,
+    forceReleaseUserSession: (targetUserId, appName) =>
+      runAction(async () => {
+        await useCases.forceReleaseUserSession(requireUser(), targetUserId, appName);
+      }, 'Sesión remota cerrada correctamente'),
     switchDemoUser,
     resetDemoData,
     createClient: (input) =>

@@ -176,6 +176,7 @@ export class LocalDataRepository implements DataRepository {
           : this.environment === 'demo'
             ? createSeedSnapshot().financeRecurringExpenses
             : [],
+        activeSessions: Array.isArray(parsed.activeSessions) ? parsed.activeSessions : [],
       };
     } catch {
       const initial = this.createInitialSnapshot();

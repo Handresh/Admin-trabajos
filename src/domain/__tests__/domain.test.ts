@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { compareDescDate, sortMostRecentFirst } from '../sorting';
 import {
+  formatActiveSessionConflictMessage,
+  isSessionConflictMessage,
+  parseDeviceLabel,
+  SESSION_REVOKED_MESSAGE,
+} from '../sessionHelpers';
+import {
   DEFAULT_TAX_PERCENT,
   formatCLP,
   formatCLPInput,
@@ -354,6 +360,7 @@ describe('Entorno de Producción limpia', () => {
     expect(clean.financeTransactions).toHaveLength(0);
     expect(clean.financeObligations).toHaveLength(0);
     expect(clean.financeRecurringExpenses).toHaveLength(0);
+    expect(clean.activeSessions).toHaveLength(0);
   });
 });
 
@@ -2537,5 +2544,86 @@ describe('Eliminación de cotizaciones en modo Prueba vs Producción', () => {
     expect(demoState.projects.map((p) => p.id)).toEqual(['p-other']);
     expect(demoState.financeObligations.map((o) => o.id)).toEqual(['obl-other']);
     expect(demoState.financeTransactions.map((t) => t.id)).toEqual(['tx-other']);
+  });
+});
+
+describe('Control de sesión única por aplicación', () => {
+  it('identifica navegador y sistema operativo con parseDeviceLabel', () => {
+    expect(
+      parseDeviceLabel(
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+      ),
+    ).toBe('Chrome en Windows');
+    expect(
+      parseDeviceLabel(
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0',
+      ),
+    ).toBe('Edge en Windows');
+    expect(
+      parseDeviceLabel(
+        'Mozilla/5.0 (iPad; CPU OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Version/18.1 Safari/604.1',
+      ),
+    ).toBe('Safari en iPad');
+    expect(
+      parseDeviceLabel(
+        'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
+      ),
+    ).toBe('Chrome en Android');
+    expect(
+      parseDeviceLabel(
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15',
+      ),
+    ).toBe('Safari en Mac');
+    expect(parseDeviceLabel('')).toBe('Navegador web');
+  });
+
+  it('construye y detecta mensajes de conflicto de sesión activa y cierre remoto', () => {
+    const withDevice = formatActiveSessionConflictMessage('workdesk', 'Chrome en Windows');
+    expect(withDevice).toContain('WorkDesk');
+    expect(withDevice).toContain('Chrome en Windows');
+    expect(isSessionConflictMessage(withDevice)).toBe(true);
+
+    const withoutDevice = formatActiveSessionConflictMessage('workdesk_gastos');
+    expect(withoutDevice).toContain('WorkDesk Gastos');
+    expect(isSessionConflictMessage(withoutDevice)).toBe(true);
+
+    expect(isSessionConflictMessage(SESSION_REVOKED_MESSAGE)).toBe(true);
+    expect(isSessionConflictMessage('Invalid login credentials')).toBe(false);
+  });
+
+  it('permite solo al Administrador cerrar sesiones remotas y libera sesiones al desactivar usuario', async () => {
+    const state = createCleanProductionSnapshot();
+    state.profiles = [adminUser, employeeA];
+    const releasedCalls: Array<{ targetUserId: string; appName?: string }> = [];
+
+    const repo = {
+      environment: 'production' as const,
+      mode: 'supabase' as const,
+      getSnapshot: async () => structuredClone(state),
+      updateProfile: async (profile: typeof adminUser) => {
+        const idx = state.profiles.findIndex((p) => p.id === profile.id);
+        if (idx >= 0) state.profiles[idx] = profile;
+        return profile;
+      },
+      forceReleaseUserSession: async (targetUserId: string, appName?: string) => {
+        releasedCalls.push({ targetUserId, appName });
+      },
+    } as unknown as DataRepository;
+
+    const useCases = new AppUseCases(repo);
+
+    await expect(
+      useCases.forceReleaseUserSession(employeeA, adminUser.id, 'workdesk'),
+    ).rejects.toThrow();
+    expect(releasedCalls).toHaveLength(0);
+
+    await useCases.forceReleaseUserSession(adminUser, employeeA.id, 'workdesk_gastos');
+    expect(releasedCalls).toEqual([
+      { targetUserId: employeeA.id, appName: 'workdesk_gastos' },
+    ]);
+
+    await useCases.toggleTeamMemberActive(adminUser, employeeA.id);
+    expect(releasedCalls).toHaveLength(2);
+    expect(releasedCalls[1]).toEqual({ targetUserId: employeeA.id, appName: undefined });
   });
 });

@@ -1363,3 +1363,211 @@ alter table public.finance_recurring_expenses replica identity full;
 insert into public.company_settings (company_name, default_tax_percent)
 select 'Mi Empresa', 19
 where not exists (select 1 from public.company_settings);
+
+-- -----------------------------------------------------------------------------
+-- 5. Control de sesión única por aplicación (WorkDesk / WorkDesk Gastos)
+-- -----------------------------------------------------------------------------
+create table if not exists public.user_active_sessions (
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  app_name text not null check (app_name in ('workdesk', 'workdesk_gastos')),
+  device_id text not null,
+  session_token text not null,
+  device_label text not null default '',
+  started_at timestamptz not null default now(),
+  last_seen_at timestamptz not null default now(),
+  primary key (user_id, app_name)
+);
+
+alter table public.user_active_sessions enable row level security;
+
+drop policy if exists "user_active_sessions_select" on public.user_active_sessions;
+create policy "user_active_sessions_select" on public.user_active_sessions
+  for select to authenticated
+  using (user_id = (select auth.uid()) or public.is_admin());
+
+revoke all on table public.user_active_sessions from public, anon;
+grant select on table public.user_active_sessions to authenticated;
+
+create or replace function public.claim_active_session(
+  p_app_name text,
+  p_device_id text,
+  p_session_token text,
+  p_device_label text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_existing public.user_active_sessions%rowtype;
+  v_clean_label text := left(coalesce(nullif(trim(p_device_label), ''), 'Otro dispositivo'), 120);
+begin
+  if v_uid is null then
+    raise exception 'Debes iniciar sesión.';
+  end if;
+  if p_app_name not in ('workdesk', 'workdesk_gastos') then
+    raise exception 'Aplicación inválida.';
+  end if;
+  if nullif(trim(coalesce(p_device_id, '')), '') is null or nullif(trim(coalesce(p_session_token, '')), '') is null then
+    raise exception 'Identificador de dispositivo o sesión inválido.';
+  end if;
+
+  perform 1 from public.profiles where id = v_uid for update;
+
+  select * into v_existing
+  from public.user_active_sessions
+  where user_id = v_uid and app_name = p_app_name
+  for update;
+
+  if not found then
+    insert into public.user_active_sessions (
+      user_id, app_name, device_id, session_token, device_label, started_at, last_seen_at
+    )
+    values (
+      v_uid, p_app_name, p_device_id, p_session_token, v_clean_label, now(), now()
+    );
+    return jsonb_build_object('allowed', true);
+  end if;
+
+  if v_existing.device_id = p_device_id then
+    update public.user_active_sessions
+    set session_token = p_session_token,
+        device_label = v_clean_label,
+        last_seen_at = now()
+    where user_id = v_uid and app_name = p_app_name;
+    return jsonb_build_object('allowed', true);
+  end if;
+
+  return jsonb_build_object(
+    'allowed', false,
+    'device_label', v_existing.device_label,
+    'started_at', v_existing.started_at
+  );
+end;
+$$;
+
+create or replace function public.verify_active_session(
+  p_app_name text,
+  p_device_id text,
+  p_session_token text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_existing public.user_active_sessions%rowtype;
+begin
+  if v_uid is null then
+    return jsonb_build_object('valid', false, 'reason', 'unauthenticated');
+  end if;
+
+  select * into v_existing
+  from public.user_active_sessions
+  where user_id = v_uid and app_name = p_app_name;
+
+  if not found then
+    return jsonb_build_object('valid', false, 'reason', 'revoked');
+  end if;
+
+  if v_existing.device_id <> p_device_id or v_existing.session_token <> p_session_token then
+    return jsonb_build_object(
+      'valid', false,
+      'reason', 'replaced',
+      'device_label', v_existing.device_label
+    );
+  end if;
+
+  if v_existing.last_seen_at < now() - interval '5 minutes' then
+    update public.user_active_sessions
+    set last_seen_at = now()
+    where user_id = v_uid and app_name = p_app_name;
+  end if;
+
+  return jsonb_build_object('valid', true);
+end;
+$$;
+
+create or replace function public.release_active_session(
+  p_app_name text,
+  p_device_id text
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+begin
+  if v_uid is null then
+    return;
+  end if;
+
+  delete from public.user_active_sessions
+  where user_id = v_uid
+    and app_name = p_app_name
+    and device_id = p_device_id;
+end;
+$$;
+
+create or replace function public.admin_release_user_session(
+  p_target_user_id uuid,
+  p_app_name text default null
+)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_deleted integer := 0;
+begin
+  if not public.is_admin() then
+    raise exception 'Solo el Administrador puede cerrar sesiones remotas.';
+  end if;
+
+  if p_app_name is not null and p_app_name not in ('workdesk', 'workdesk_gastos') then
+    raise exception 'Aplicación inválida.';
+  end if;
+
+  delete from public.user_active_sessions
+  where user_id = p_target_user_id
+    and (p_app_name is null or app_name = p_app_name);
+
+  get diagnostics v_deleted = row_count;
+  return v_deleted;
+end;
+$$;
+
+revoke all on function public.claim_active_session(text, text, text, text) from public, anon;
+grant execute on function public.claim_active_session(text, text, text, text) to authenticated;
+
+revoke all on function public.verify_active_session(text, text, text) from public, anon;
+grant execute on function public.verify_active_session(text, text, text) to authenticated;
+
+revoke all on function public.release_active_session(text, text) from public, anon;
+grant execute on function public.release_active_session(text, text) to authenticated;
+
+revoke all on function public.admin_release_user_session(uuid, text) from public, anon;
+grant execute on function public.admin_release_user_session(uuid, text) to authenticated;
+
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'user_active_sessions'
+  ) then
+    alter publication supabase_realtime add table public.user_active_sessions;
+  end if;
+end;
+$$;
+
+alter table public.user_active_sessions replica identity full;

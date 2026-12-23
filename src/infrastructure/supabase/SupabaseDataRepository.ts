@@ -5,6 +5,11 @@ import {
   normalizeQuoteNumberWithVersion,
   parseQuoteNumber,
 } from '@/domain/quoteVersioning';
+import {
+  formatActiveSessionConflictMessage,
+  getCurrentDeviceLabel,
+  SESSION_REVOKED_MESSAGE,
+} from '@/domain/sessionHelpers';
 import type {
   AppEnvironment,
   Apu,
@@ -34,24 +39,97 @@ import type {
   Quote,
   QuoteItem,
   RealtimeNotification,
+  SessionAppName,
   StockCategory,
   StockItem,
   StockMovement,
   StockMovementType,
+  UserActiveSession,
   WorkspaceSnapshot,
 } from '@/domain/types';
 import { getSupabaseClient } from './client';
 
+function createSessionToken(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `ses-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
 export class SupabaseDataRepository implements DataRepository {
   readonly environment: AppEnvironment;
   readonly mode = 'supabase' as const;
+  private readonly appName: SessionAppName = 'workdesk';
+  private readonly deviceIdKey: string;
+  private readonly sessionTokenKey: string;
+  private readonly authNoticeKey: string;
+  private pendingAuthNotice: string | null = null;
 
   constructor(environment: AppEnvironment = 'production') {
     this.environment = environment;
+    this.deviceIdKey = `workdesk_${environment}_device_id_v1`;
+    this.sessionTokenKey = `workdesk_${environment}_session_token_v1`;
+    this.authNoticeKey = `workdesk_${environment}_auth_notice_v1`;
   }
 
   private get client() {
     return getSupabaseClient();
+  }
+
+  private getOrCreateDeviceId(): string {
+    if (typeof localStorage === 'undefined') {
+      return createSessionToken();
+    }
+    let existing = localStorage.getItem(this.deviceIdKey);
+    if (!existing) {
+      existing = createSessionToken();
+      localStorage.setItem(this.deviceIdKey, existing);
+    }
+    return existing;
+  }
+
+  private getStoredSessionToken(): string | null {
+    if (typeof localStorage === 'undefined') return null;
+    return localStorage.getItem(this.sessionTokenKey);
+  }
+
+  private setStoredSessionToken(token: string): void {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(this.sessionTokenKey, token);
+  }
+
+  private clearStoredSessionToken(): void {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.removeItem(this.sessionTokenKey);
+  }
+
+  private setAuthNotice(message: string | null): void {
+    this.pendingAuthNotice = message;
+    if (typeof sessionStorage === 'undefined') return;
+    if (message) {
+      sessionStorage.setItem(this.authNoticeKey, message);
+    } else {
+      sessionStorage.removeItem(this.authNoticeKey);
+    }
+  }
+
+  consumeAuthNotice(): string | null {
+    const notice =
+      this.pendingAuthNotice ??
+      (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(this.authNoticeKey) : null);
+    this.setAuthNotice(null);
+    return notice;
+  }
+
+  private async fetchProfileById(userId: string): Promise<Profile | null> {
+    const { data, error } = await this.client
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .single();
+
+    if (error || !data) return null;
+    return mapProfile(data);
   }
 
   async getCurrentUser(): Promise<Profile | null> {
@@ -60,29 +138,121 @@ export class SupabaseDataRepository implements DataRepository {
     } = await this.client.auth.getUser();
     if (!user) return null;
 
-    const { data, error } = await this.client
-      .from('profiles')
-      .select('*')
-      .eq('id', user.id)
-      .single();
+    const profile = await this.fetchProfileById(user.id);
+    if (!profile) return null;
 
-    if (error || !data) return null;
-    return mapProfile(data);
+    const deviceId = this.getOrCreateDeviceId();
+
+    if (!profile.active) {
+      try {
+        await this.client.rpc('release_active_session', {
+          p_app_name: this.appName,
+          p_device_id: deviceId,
+        });
+      } catch {
+        // Ignorar error de red al liberar sesión de cuenta desactivada
+      }
+      this.clearStoredSessionToken();
+      await this.client.auth.signOut({ scope: 'local' });
+      this.setAuthNotice('Tu cuenta se encuentra desactivada.');
+      return null;
+    }
+
+    const storedToken = this.getStoredSessionToken();
+    if (storedToken) {
+      const { data, error } = await this.client.rpc('verify_active_session', {
+        p_app_name: this.appName,
+        p_device_id: deviceId,
+        p_session_token: storedToken,
+      });
+      if (error) {
+        // No cerrar sesión ante cortes temporales de red
+        return profile;
+      }
+      const result = data as { valid?: boolean; reason?: string; device_label?: string } | null;
+      if (result && result.valid === false) {
+        this.clearStoredSessionToken();
+        await this.client.auth.signOut({ scope: 'local' });
+        this.setAuthNotice(
+          result.reason === 'replaced'
+            ? formatActiveSessionConflictMessage(this.appName, result.device_label)
+            : SESSION_REVOKED_MESSAGE,
+        );
+        return null;
+      }
+    } else {
+      // Sesión previa al despliegue del control de sesión única
+      const newToken = createSessionToken();
+      const { data, error } = await this.client.rpc('claim_active_session', {
+        p_app_name: this.appName,
+        p_device_id: deviceId,
+        p_session_token: newToken,
+        p_device_label: getCurrentDeviceLabel(),
+      });
+      if (error) {
+        return profile;
+      }
+      const result = data as { allowed?: boolean; device_label?: string } | null;
+      if (result && result.allowed === false) {
+        await this.client.auth.signOut({ scope: 'local' });
+        this.setAuthNotice(
+          formatActiveSessionConflictMessage(this.appName, result.device_label),
+        );
+        return null;
+      }
+      if (result && result.allowed === true) {
+        this.setStoredSessionToken(newToken);
+      }
+    }
+
+    return profile;
   }
 
   async signIn(email: string, password: string): Promise<Profile> {
-    const { error } = await this.client.auth.signInWithPassword({ email, password });
+    const cleanEmail = email.trim().toLowerCase();
+    const { data, error } = await this.client.auth.signInWithPassword({
+      email: cleanEmail,
+      password,
+    });
     if (error) {
       throw new Error(error.message);
     }
-    const profile = await this.getCurrentUser();
+    const userId = data.user?.id;
+    const profile = userId ? await this.fetchProfileById(userId) : null;
     if (!profile) {
+      await this.client.auth.signOut({ scope: 'local' });
       throw new Error('Tu perfil aún no está habilitado.');
     }
     if (!profile.active) {
-      await this.client.auth.signOut();
+      await this.client.auth.signOut({ scope: 'local' });
       throw new Error('Tu cuenta se encuentra desactivada.');
     }
+
+    const deviceId = this.getOrCreateDeviceId();
+    const sessionToken = createSessionToken();
+    const { data: claimData, error: claimError } = await this.client.rpc('claim_active_session', {
+      p_app_name: this.appName,
+      p_device_id: deviceId,
+      p_session_token: sessionToken,
+      p_device_label: getCurrentDeviceLabel(),
+    });
+
+    if (claimError) {
+      await this.client.auth.signOut({ scope: 'local' });
+      throw new Error(claimError.message);
+    }
+
+    const claimResult = claimData as { allowed?: boolean; device_label?: string } | null;
+    if (!claimResult?.allowed) {
+      this.clearStoredSessionToken();
+      await this.client.auth.signOut({ scope: 'local' });
+      throw new Error(
+        formatActiveSessionConflictMessage(this.appName, claimResult?.device_label),
+      );
+    }
+
+    this.setStoredSessionToken(sessionToken);
+    this.setAuthNotice(null);
     return profile;
   }
 
@@ -120,15 +290,51 @@ export class SupabaseDataRepository implements DataRepository {
       throw new Error(error.message);
     }
 
-    if (data.session) {
-      const profile = await this.getCurrentUser();
+    if (data.session && data.user) {
+      const profile = await this.fetchProfileById(data.user.id);
+      if (profile) {
+        const deviceId = this.getOrCreateDeviceId();
+        const sessionToken = createSessionToken();
+        const { data: claimData, error: claimError } = await this.client.rpc(
+          'claim_active_session',
+          {
+            p_app_name: this.appName,
+            p_device_id: deviceId,
+            p_session_token: sessionToken,
+            p_device_label: getCurrentDeviceLabel(),
+          },
+        );
+        if (!claimError && (claimData as { allowed?: boolean } | null)?.allowed) {
+          this.setStoredSessionToken(sessionToken);
+          this.setAuthNotice(null);
+        }
+      }
       return { profile, needsEmailConfirmation: false };
     }
     return { profile: null, needsEmailConfirmation: true };
   }
 
   async signOut(): Promise<void> {
-    await this.client.auth.signOut();
+    try {
+      await this.client.rpc('release_active_session', {
+        p_app_name: this.appName,
+        p_device_id: this.getOrCreateDeviceId(),
+      });
+    } catch {
+      // Garantizar cierre de sesión local incluso sin conexión
+    }
+    this.clearStoredSessionToken();
+    await this.client.auth.signOut({ scope: 'local' });
+  }
+
+  async forceReleaseUserSession(targetUserId: string, appName?: SessionAppName): Promise<void> {
+    const { error } = await this.client.rpc('admin_release_user_session', {
+      p_target_user_id: targetUserId,
+      p_app_name: appName ?? null,
+    });
+    if (error) {
+      throw new Error(error.message);
+    }
   }
 
   async getSnapshot(): Promise<WorkspaceSnapshot> {
@@ -154,6 +360,7 @@ export class SupabaseDataRepository implements DataRepository {
       financeTxRes,
       financeOblRes,
       financeRecRes,
+      activeSessionsRes,
     ] = await Promise.all([
       this.client.from('company_settings').select('*').limit(1).maybeSingle(),
       this.client.from('profiles').select('*').order('created_at', { ascending: false }),
@@ -203,6 +410,10 @@ export class SupabaseDataRepository implements DataRepository {
         .from('finance_recurring_expenses')
         .select('*')
         .order('created_at', { ascending: false }),
+      this.client
+        .from('user_active_sessions')
+        .select('*')
+        .order('started_at', { ascending: false }),
     ]);
 
     if (companyRes.error) throw new Error(companyRes.error.message);
@@ -614,6 +825,17 @@ export class SupabaseDataRepository implements DataRepository {
       }),
     );
 
+    const activeSessions: UserActiveSession[] = activeSessionsRes.error
+      ? []
+      : (activeSessionsRes.data ?? []).map((row) => ({
+          userId: String(row.user_id),
+          appName: row.app_name === 'workdesk_gastos' ? 'workdesk_gastos' : 'workdesk',
+          deviceId: String(row.device_id ?? ''),
+          deviceLabel: String(row.device_label ?? 'Otro dispositivo'),
+          startedAt: String(row.started_at ?? ''),
+          lastSeenAt: String(row.last_seen_at ?? ''),
+        }));
+
     return {
       company,
       profiles,
@@ -629,6 +851,7 @@ export class SupabaseDataRepository implements DataRepository {
       financeTransactions,
       financeObligations,
       financeRecurringExpenses,
+      activeSessions,
     };
   }
 
@@ -1163,6 +1386,19 @@ export class SupabaseDataRepository implements DataRepository {
       }, 250);
     };
 
+    const triggerSilentUpdate = () => {
+      if (disposed) return;
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        if (disposed) return;
+        listener({
+          type: 'STATE_UPDATED',
+          summary: '',
+          timestamp: new Date().toISOString(),
+        });
+      }, 250);
+    };
+
     const connect = async () => {
       const {
         data: { session },
@@ -1176,6 +1412,17 @@ export class SupabaseDataRepository implements DataRepository {
       for (const table of tables) {
         channel.on('postgres_changes', { event: '*', schema: 'public', table }, triggerUpdate);
       }
+      // Escuchar solo INSERT/DELETE para no crear bucles con last_seen_at (UPDATE)
+      channel.on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'user_active_sessions' },
+        triggerSilentUpdate,
+      );
+      channel.on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'user_active_sessions' },
+        triggerSilentUpdate,
+      );
       channel.subscribe();
     };
 

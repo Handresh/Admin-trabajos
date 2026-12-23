@@ -119,6 +119,7 @@ import type {
   Quote,
   QuoteInput,
   QuoteStatus,
+  SessionAppName,
   StockItem,
   StockItemInput,
   StockMovement,
@@ -225,6 +226,11 @@ export class AppUseCases {
         : [],
       financeRecurringExpenses: canSeeFinance
         ? sortMostRecentFirst(snapshot.financeRecurringExpenses)
+        : [],
+      activeSessions: canManageTeam(user)
+        ? [...(snapshot.activeSessions ?? [])].sort((a, b) =>
+            compareDescDate(a.startedAt, b.startedAt),
+          )
         : [],
     };
   }
@@ -1246,10 +1252,32 @@ export class AppUseCases {
       throw new Error('Usuario no encontrado.');
     }
 
-    return this.repo.updateProfile(
+    const updated = await this.repo.updateProfile(
       { ...target, active: !target.active },
       `Estado de ${target.fullName} actualizado`,
     );
+
+    if (target.active) {
+      await this.repo.forceReleaseUserSession?.(targetUserId);
+    }
+
+    return updated;
+  }
+
+  async forceReleaseUserSession(
+    user: Profile,
+    targetUserId: string,
+    appName?: SessionAppName,
+  ): Promise<void> {
+    if (!canManageTeam(user)) {
+      throw new Error('Solo el Administrador puede cerrar sesiones remotas.');
+    }
+    const snapshot = await this.repo.getSnapshot();
+    const target = snapshot.profiles.find((p) => p.id === targetUserId);
+    if (!target) {
+      throw new Error('Usuario no encontrado.');
+    }
+    await this.repo.forceReleaseUserSession?.(targetUserId, appName);
   }
 
   async updateCompanySettings(

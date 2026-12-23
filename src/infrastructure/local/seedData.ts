@@ -1124,5 +1124,6 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
         updatedAt: iso(-30),
       },
     ],
+    activeSessions: [],
   };
 }

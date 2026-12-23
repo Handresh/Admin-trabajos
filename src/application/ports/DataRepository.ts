@@ -13,6 +13,7 @@ import type {
   Project,
   Quote,
   RealtimeNotification,
+  SessionAppName,
   StockItem,
   StockMovement,
   WorkspaceSnapshot,
@@ -30,6 +31,8 @@ export interface DataRepository {
     password: string,
   ): Promise<{ profile: Profile | null; needsEmailConfirmation: boolean }>;
   signOut(): Promise<void>;
+  consumeAuthNotice?(): string | null;
+  forceReleaseUserSession?(targetUserId: string, appName?: SessionAppName): Promise<void>;
   switchDemoUser?(userId: string): Promise<Profile>;
   resetDemoData?(): Promise<WorkspaceSnapshot>;
 

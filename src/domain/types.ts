@@ -22,6 +22,17 @@ export type DataMode = 'local' | 'supabase';
 
 export type AppEnvironment = 'production' | 'demo';
 
+export type SessionAppName = 'workdesk' | 'workdesk_gastos';
+
+export interface UserActiveSession {
+  userId: string;
+  appName: SessionAppName;
+  deviceId: string;
+  deviceLabel: string;
+  startedAt: string;
+  lastSeenAt: string;
+}
+
 export type ClientType = 'persona_natural' | 'empresa';
 
 export interface CreateProfileInput {
@@ -548,6 +559,7 @@ export interface WorkspaceSnapshot {
   financeTransactions: FinanceTransaction[];
   financeObligations: FinanceObligation[];
   financeRecurringExpenses: FinanceRecurringExpense[];
+  activeSessions: UserActiveSession[];
 }
 
 export interface RealtimeNotification {
