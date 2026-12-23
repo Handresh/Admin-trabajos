@@ -76,7 +76,7 @@ export const ApuPickerModal: React.FC<ApuPickerModalProps> = ({
             </p>
           </div>
         ) : (
-          <div className="max-h-[50vh] space-y-2 overflow-y-auto pr-1">
+          <div className="max-h-[50dvh] space-y-2 overflow-y-auto pr-1">
             {filteredApus.map((apu) => {
               const added = selectedApuIds.includes(apu.id);
               return (

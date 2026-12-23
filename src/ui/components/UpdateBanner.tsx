@@ -30,7 +30,7 @@ export const UpdateBanner: React.FC = () => {
       <button
         type="button"
         onClick={() => setConfirmOpen(true)}
-        className="fixed bottom-20 right-3 z-[65] flex items-center gap-3 rounded-2xl border border-white/25 bg-gradient-to-r from-[#FF9500] to-[#FF6B00] px-4 py-3 text-left text-white shadow-macLg transition hover:brightness-105 active:scale-[0.985] md:bottom-5 md:right-5"
+        className="fixed bottom-20 right-3 z-40 flex items-center gap-3 rounded-2xl border border-white/25 bg-gradient-to-r from-[#FF9500] to-[#FF6B00] px-4 py-3 text-left text-white shadow-macLg transition hover:brightness-105 active:scale-[0.985] md:bottom-5 md:right-5"
       >
         <span className="relative flex h-2.5 w-2.5 shrink-0">
           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-75" />

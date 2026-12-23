@@ -113,6 +113,12 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
         doc.uploadedAt ? ` · ${formatDateTimeCL(doc.uploadedAt)}` : ''
       }`}
       maxWidthClass="max-w-4xl"
+      panelClassName={kind === 'pdf' ? 'h-full' : ''}
+      bodyClassName={
+        kind === 'pdf'
+          ? 'flex min-h-0 flex-1 flex-col overflow-hidden p-4'
+          : 'overflow-y-auto px-5 py-4'
+      }
       footer={
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
@@ -169,7 +175,11 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
         </div>
       }
     >
-      <div className="flex min-h-[300px] items-center justify-center overflow-auto rounded-xl bg-[#1D1D1F]/5 p-4">
+      <div
+        className={`flex items-center justify-center overflow-auto rounded-xl bg-[#1D1D1F]/5 ${
+          kind === 'pdf' ? 'min-h-0 flex-1 p-2 sm:p-3' : 'min-h-[220px] p-4'
+        }`}
+      >
         {loading && <p className="text-xs text-[#6E6E73]">Cargando documento…</p>}
         {error && <p className="text-xs text-[#FF3B30]">{error}</p>}
 
@@ -177,7 +187,7 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
           <iframe
             src={url}
             title={doc.name}
-            className="h-[66vh] w-full rounded-lg border-0 bg-white"
+            className="h-full w-full flex-1 rounded-lg border-0 bg-white"
           />
         )}
 
@@ -186,12 +196,12 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
             src={url}
             alt={doc.name}
             style={{ transform: `scale(${zoom})`, transformOrigin: 'top center' }}
-            className="max-h-[64vh] rounded-lg object-contain shadow-sm transition-transform"
+            className="max-h-[60dvh] rounded-lg object-contain shadow-sm transition-transform"
           />
         )}
 
         {!loading && !error && url && kind === 'text' && textContent !== null && (
-          <pre className="max-h-[64vh] w-full overflow-auto whitespace-pre-wrap break-words rounded-lg border border-black/[0.06] bg-white p-4 font-mono text-xs text-[#1D1D1F]">
+          <pre className="max-h-[60dvh] w-full overflow-auto whitespace-pre-wrap break-words rounded-lg border border-black/[0.06] bg-white p-4 font-mono text-xs text-[#1D1D1F]">
             {textContent}
           </pre>
         )}

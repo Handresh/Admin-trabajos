@@ -78,16 +78,18 @@ export const MacSelect: React.FC<MacSelectProps> = ({
     const trigger = triggerRef.current;
     if (!trigger) return;
     const rect = trigger.getBoundingClientRect();
-    const spaceBelow = window.innerHeight - rect.bottom - VIEWPORT_GAP - TRIGGER_GAP;
+    const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
+    const viewportWidth = window.visualViewport?.width ?? window.innerWidth;
+    const spaceBelow = viewportHeight - rect.bottom - VIEWPORT_GAP - TRIGGER_GAP;
     const spaceAbove = rect.top - VIEWPORT_GAP - TRIGGER_GAP;
     const openUpward = spaceBelow < 160 && spaceAbove > spaceBelow;
     const availableSpace = openUpward ? spaceAbove : spaceBelow;
     const maxHeight = Math.max(120, Math.min(MAX_MENU_HEIGHT, availableSpace));
     const width = Math.min(
       Math.max(rect.width, 160),
-      Math.max(160, window.innerWidth - VIEWPORT_GAP * 2),
+      Math.max(160, viewportWidth - VIEWPORT_GAP * 2),
     );
-    const maxLeft = Math.max(VIEWPORT_GAP, window.innerWidth - width - VIEWPORT_GAP);
+    const maxLeft = Math.max(VIEWPORT_GAP, viewportWidth - width - VIEWPORT_GAP);
     const left = Math.min(Math.max(VIEWPORT_GAP, rect.left), maxLeft);
     const top = openUpward
       ? Math.max(VIEWPORT_GAP, rect.top - TRIGGER_GAP)
@@ -161,10 +163,12 @@ export const MacSelect: React.FC<MacSelectProps> = ({
     document.addEventListener('mousedown', handlePointerDown);
     window.addEventListener('scroll', handleScroll, true);
     window.addEventListener('resize', handleResize);
+    window.visualViewport?.addEventListener('resize', handleResize);
     return () => {
       document.removeEventListener('mousedown', handlePointerDown);
       window.removeEventListener('scroll', handleScroll, true);
       window.removeEventListener('resize', handleResize);
+      window.visualViewport?.removeEventListener('resize', handleResize);
     };
   }, [closeMenu, computePosition, open]);
 

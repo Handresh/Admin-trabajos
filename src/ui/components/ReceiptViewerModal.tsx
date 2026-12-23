@@ -65,6 +65,12 @@ export const ReceiptViewerModal: React.FC<ReceiptViewerModalProps> = ({
       title={title}
       subtitle={subtitle}
       maxWidthClass="max-w-3xl"
+      panelClassName={isPdf ? 'h-full' : ''}
+      bodyClassName={
+        isPdf
+          ? 'flex min-h-0 flex-1 flex-col overflow-hidden p-4'
+          : 'overflow-y-auto px-5 py-4'
+      }
       footer={
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
@@ -112,7 +118,11 @@ export const ReceiptViewerModal: React.FC<ReceiptViewerModalProps> = ({
         </div>
       }
     >
-      <div className="flex min-h-[320px] items-center justify-center overflow-auto rounded-xl bg-[#1D1D1F]/5 p-4">
+      <div
+        className={`flex items-center justify-center overflow-auto rounded-xl bg-[#1D1D1F]/5 ${
+          isPdf ? 'min-h-0 flex-1 p-2 sm:p-3' : 'min-h-[220px] p-4'
+        }`}
+      >
         {loading && <p className="text-xs text-[#6E6E73]">Cargando comprobante…</p>}
         {error && <p className="text-xs text-[#FF3B30]">{error}</p>}
         {!loading && !error && imageUrl &&
@@ -120,14 +130,14 @@ export const ReceiptViewerModal: React.FC<ReceiptViewerModalProps> = ({
             <iframe
               src={imageUrl}
               title={title}
-              className="h-[65vh] w-full rounded-lg border-0 bg-white"
+              className="h-full w-full flex-1 rounded-lg border-0 bg-white"
             />
           ) : (
             <img
               src={imageUrl}
               alt={title}
               style={{ transform: `scale(${zoom})`, transformOrigin: 'top center' }}
-              className="max-h-[62vh] rounded-lg object-contain shadow-sm transition-transform"
+              className="max-h-[60dvh] rounded-lg object-contain shadow-sm transition-transform"
             />
           ))}
       </div>
