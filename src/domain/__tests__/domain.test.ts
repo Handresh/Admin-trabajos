@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { compareDescDate, sortMostRecentFirst } from '../sorting';
 import {
+  doesTableChangeRequireAuthCheck,
+  tablesToWorkspaceScopes,
+} from '../realtimeScopes';
+import {
   formatActiveSessionConflictMessage,
   isSessionConflictMessage,
   parseDeviceLabel,
@@ -2625,5 +2629,47 @@ describe('Control de sesión única por aplicación', () => {
     await useCases.toggleTeamMemberActive(adminUser, employeeA.id);
     expect(releasedCalls).toHaveLength(2);
     expect(releasedCalls[1]).toEqual({ targetUserId: employeeA.id, appName: undefined });
+  });
+});
+
+describe('Scopes de sincronización en tiempo real', () => {
+  it('mapea tablas a scopes deduplicados y detecta si requiere validar sesión', () => {
+    expect(tablesToWorkspaceScopes(['project_expenses', 'projects', 'quote_items'])).toEqual([
+      'projects',
+      'quotes',
+    ]);
+    expect(tablesToWorkspaceScopes(['finance_transactions', 'stock_movements'])).toEqual([
+      'finance',
+      'logistics',
+    ]);
+    expect(doesTableChangeRequireAuthCheck(['project_expenses', 'quotes'])).toBe(false);
+    expect(doesTableChangeRequireAuthCheck(['user_active_sessions'])).toBe(true);
+    expect(doesTableChangeRequireAuthCheck(['profiles'])).toBe(true);
+  });
+
+  it('getVisibleWorkspaceForScopes usa getPartialSnapshot y mantiene permisos/ordenamiento', async () => {
+    const state = createCleanProductionSnapshot();
+    let partialCalls: string[][] = [];
+    let fullCalls = 0;
+
+    const repo = {
+      environment: 'production' as const,
+      mode: 'supabase' as const,
+      getSnapshot: async () => {
+        fullCalls += 1;
+        return structuredClone(state);
+      },
+      getPartialSnapshot: async (scopes: string[]) => {
+        partialCalls.push(scopes);
+        return structuredClone(state);
+      },
+    } as unknown as DataRepository;
+
+    const useCases = new AppUseCases(repo);
+    const visible = await useCases.getVisibleWorkspaceForScopes(employeeA, ['projects']);
+    expect(fullCalls).toBe(0);
+    expect(partialCalls).toEqual([['projects']]);
+    expect(visible.financeTransactions).toEqual([]);
+    expect(visible.activeSessions).toEqual([]);
   });
 });

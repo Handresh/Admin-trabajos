@@ -17,12 +17,14 @@ import type {
   StockItem,
   StockMovement,
   WorkspaceSnapshot,
+  WorkspaceSyncScope,
 } from '@/domain/types';
 
 export interface DataRepository {
   readonly environment: AppEnvironment;
   readonly mode: DataMode;
   getSnapshot(): Promise<WorkspaceSnapshot>;
+  getPartialSnapshot?(scopes: WorkspaceSyncScope[]): Promise<WorkspaceSnapshot>;
   getCurrentUser(): Promise<Profile | null>;
   signIn(email: string, password: string): Promise<Profile>;
   signUp?(

@@ -1,4 +1,12 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type {
   AppEnvironment,
   ApuInput,
@@ -27,6 +35,7 @@ import type {
   StockMovementInput,
   UserRole,
   WorkspaceSnapshot,
+  WorkspaceSyncScope,
 } from '@/domain/types';
 import { getAppUseCases, getDataRepository } from '@/infrastructure/repositoryFactory';
 
@@ -157,6 +166,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
+  const currentUserRef = useRef<Profile | null>(null);
+  currentUserRef.current = currentUser;
+  const syncInFlightRef = useRef(false);
+  const pendingFullRef = useRef(false);
+  const pendingAuthRef = useRef(false);
+  const pendingScopesRef = useRef<Set<WorkspaceSyncScope>>(new Set());
+  const lastActionCompletedAtRef = useRef(0);
+
   const clearAuthNotice = useCallback(() => {
     setAuthNotice(null);
   }, []);
@@ -177,37 +194,86 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const loadForUser = useCallback(
-    async (user: Profile | null) => {
+    async (user: Profile | null, scopes?: WorkspaceSyncScope[]) => {
       if (!user) {
         setWorkspace(null);
         return;
       }
-      const visible = await useCases.getVisibleWorkspace(user);
+      const visible =
+        scopes && scopes.length > 0
+          ? await useCases.getVisibleWorkspaceForScopes(user, scopes)
+          : await useCases.getVisibleWorkspace(user);
       setWorkspace(visible);
     },
     [useCases],
   );
 
   const refreshWorkspace = useCallback(
-    async (silent = false) => {
-      try {
-        if (!silent) setRealtimeStatus('syncing');
-        const user = await repo.getCurrentUser();
-        setCurrentUser(user);
-        if (!user) {
-          const notice = repo.consumeAuthNotice?.();
-          if (notice) {
-            setAuthNotice(notice);
-            notify(notice, 'info');
+    async (
+      silent = false,
+      options?: { scopes?: WorkspaceSyncScope[]; checkAuth?: boolean },
+    ) => {
+      const requestedScopes = options?.scopes;
+      const requestedAuth = options?.checkAuth ?? true;
+
+      if (syncInFlightRef.current) {
+        if (requestedAuth) pendingAuthRef.current = true;
+        if (!requestedScopes || requestedScopes.length === 0) {
+          pendingFullRef.current = true;
+        } else {
+          for (const s of requestedScopes) {
+            pendingScopesRef.current.add(s);
           }
         }
-        await loadForUser(user);
-        setRealtimeStatus('live');
+        return;
+      }
+
+      syncInFlightRef.current = true;
+      let currentScopes = requestedScopes;
+      let currentCheckAuth = requestedAuth;
+
+      try {
+        while (true) {
+          if (!silent) setRealtimeStatus('syncing');
+
+          let user = currentUserRef.current;
+          if (currentCheckAuth || !user) {
+            user = await repo.getCurrentUser();
+            currentUserRef.current = user;
+            setCurrentUser(user);
+            if (!user) {
+              const notice = repo.consumeAuthNotice?.();
+              if (notice) {
+                setAuthNotice(notice);
+                notify(notice, 'info');
+              }
+            }
+          }
+
+          await loadForUser(user, currentScopes);
+          setRealtimeStatus('live');
+
+          const hasPending =
+            pendingFullRef.current ||
+            pendingAuthRef.current ||
+            pendingScopesRef.current.size > 0;
+          if (!hasPending) break;
+
+          currentCheckAuth = pendingAuthRef.current;
+          currentScopes = pendingFullRef.current
+            ? undefined
+            : Array.from(pendingScopesRef.current);
+          pendingFullRef.current = false;
+          pendingAuthRef.current = false;
+          pendingScopesRef.current.clear();
+        }
       } catch (err) {
         setRealtimeStatus('offline');
         if (!silent) {
           notify(err instanceof Error ? err.message : 'Error al sincronizar datos', 'error');
         }
+      } finally {
+        syncInFlightRef.current = false;
       }
     },
     [loadForUser, notify, repo],
@@ -247,8 +313,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!currentUserId) return;
 
     const unsubscribe = repo.subscribe((event) => {
-      void refreshWorkspace(true);
-      if (event.summary) {
+      void refreshWorkspace(true, {
+        scopes: event.scopes,
+        checkAuth: Boolean(event.requiresAuthCheck),
+      });
+      const isEcho = Date.now() - lastActionCompletedAtRef.current < 600;
+      if (event.summary && !isEcho) {
         notify(`En vivo: ${event.summary}`, 'info');
       }
     });
@@ -273,13 +343,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [currentUserId, notify, refreshWorkspace, repo]);
 
   const runAction = useCallback(
-    async (action: () => Promise<void>, successMessage?: string) => {
+    async (
+      action: () => Promise<void>,
+      successMessage?: string,
+      scopes?: WorkspaceSyncScope[],
+    ) => {
       try {
         setRealtimeStatus('syncing');
         await action();
-        const freshUser = await repo.getCurrentUser();
-        setCurrentUser(freshUser);
-        await loadForUser(freshUser);
+        lastActionCompletedAtRef.current = Date.now();
+        if (scopes && scopes.length > 0 && currentUserRef.current) {
+          await loadForUser(currentUserRef.current, scopes);
+        } else {
+          const freshUser = await repo.getCurrentUser();
+          currentUserRef.current = freshUser;
+          setCurrentUser(freshUser);
+          await loadForUser(freshUser);
+        }
         setRealtimeStatus('live');
         if (successMessage) {
           notify(successMessage, 'success');
@@ -372,27 +452,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     forceReleaseUserSession: (targetUserId, appName) =>
       runAction(async () => {
         await useCases.forceReleaseUserSession(requireUser(), targetUserId, appName);
-      }, 'Sesión remota cerrada correctamente'),
+      }, 'Sesión remota cerrada correctamente', ['team']),
     switchDemoUser,
     resetDemoData,
     createClient: (input) =>
       runAction(async () => {
         await useCases.createClient(requireUser(), input);
-      }, 'Cliente creado'),
+      }, 'Cliente creado', ['clients']),
     updateClient: (clientId, input) =>
       runAction(async () => {
         await useCases.updateClient(requireUser(), clientId, input);
-      }, 'Cliente actualizado'),
+      }, 'Cliente actualizado', ['clients']),
     deleteClient: (clientId) =>
       runAction(async () => {
         await useCases.deleteClient(requireUser(), clientId);
-      }, 'Cliente eliminado'),
+      }, 'Cliente eliminado', ['clients']),
     createQuote: (input, submitForReview = false) =>
       runAction(
         async () => {
           await useCases.createQuote(requireUser(), input, submitForReview);
         },
         submitForReview ? 'Presupuesto enviado a revisión' : 'Borrador de presupuesto guardado',
+        ['quotes'],
       ),
     createQuoteVersion: (sourceQuoteId, input, submitForReview = false) =>
       runAction(
@@ -407,196 +488,201 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         submitForReview
           ? 'Nueva versión enviada a revisión'
           : 'Nueva versión de cotización guardada',
+        ['quotes'],
       ),
     updateQuote: (quoteId, input) =>
       runAction(async () => {
         await useCases.updateQuote(requireUser(), quoteId, input);
-      }, 'Presupuesto actualizado'),
+      }, 'Presupuesto actualizado', ['quotes']),
     changeQuoteStatus: (quoteId, nextStatus) =>
       runAction(async () => {
         await useCases.changeQuoteStatus(requireUser(), quoteId, nextStatus);
-      }, 'Estado de presupuesto actualizado'),
+      }, 'Estado de presupuesto actualizado', ['quotes']),
     deleteQuote: (quoteId) =>
       runAction(async () => {
         await useCases.deleteQuote(requireUser(), quoteId);
-      }, 'Presupuesto eliminado'),
+      }, 'Presupuesto eliminado', ['quotes', 'projects', 'finance']),
     convertQuoteToProject: (quoteId, input) =>
       runAction(async () => {
         await useCases.convertQuoteToProject(requireUser(), quoteId, input);
         setActiveTab('projects');
-      }, 'Proyecto creado desde presupuesto'),
+      }, 'Proyecto creado desde presupuesto', ['quotes', 'projects']),
     createDirectProject: (input) =>
       runAction(async () => {
         await useCases.createDirectProject(requireUser(), input);
-      }, 'Proyecto creado'),
+      }, 'Proyecto creado', ['projects']),
     updateProjectDetails: (projectId, input) =>
       runAction(async () => {
         await useCases.updateProjectDetails(requireUser(), projectId, input);
-      }, 'Proyecto actualizado'),
+      }, 'Proyecto actualizado', ['projects']),
     updateProjectStatus: (projectId, status) =>
       runAction(async () => {
         await useCases.updateProjectStatus(requireUser(), projectId, status);
-      }),
+      }, undefined, ['projects']),
     toggleProjectTask: (projectId, taskId) =>
       runAction(async () => {
         await useCases.toggleProjectTask(requireUser(), projectId, taskId);
-      }),
+      }, undefined, ['projects']),
     addProjectTask: (projectId, title) =>
       runAction(async () => {
         await useCases.addProjectTask(requireUser(), projectId, title);
-      }),
+      }, undefined, ['projects']),
     deleteProjectTask: (projectId, taskId) =>
       runAction(async () => {
         await useCases.deleteProjectTask(requireUser(), projectId, taskId);
-      }),
+      }, undefined, ['projects']),
     addProjectNote: (projectId, content) =>
       runAction(async () => {
         await useCases.addProjectNote(requireUser(), projectId, content);
-      }),
+      }, undefined, ['projects']),
     updateProjectEconomy: (projectId, budgetAmount, estimates) =>
       runAction(async () => {
         await useCases.updateProjectEconomy(requireUser(), projectId, budgetAmount, estimates);
-      }, 'Economía del proyecto actualizada'),
+      }, 'Economía del proyecto actualizada', ['projects']),
     addProjectExpense: (projectId, input) =>
       runAction(async () => {
         await useCases.addProjectExpense(requireUser(), projectId, input);
-      }, 'Gasto registrado en el proyecto'),
+      }, 'Gasto registrado en el proyecto', ['projects']),
     deleteProjectExpense: (projectId, expenseId) =>
       runAction(async () => {
         await useCases.deleteProjectExpense(requireUser(), projectId, expenseId);
-      }, 'Gasto eliminado'),
+      }, 'Gasto eliminado', ['projects']),
     addProjectAdvance: (projectId, input) =>
       runAction(async () => {
         await useCases.addProjectAdvance(requireUser(), projectId, input);
-      }, 'Abono registrado en el proyecto'),
+      }, 'Abono registrado en el proyecto', ['projects']),
     deleteProjectAdvance: (projectId, advanceId) =>
       runAction(async () => {
         await useCases.deleteProjectAdvance(requireUser(), projectId, advanceId);
-      }, 'Abono eliminado'),
+      }, 'Abono eliminado', ['projects']),
     deleteProject: (projectId) =>
       runAction(async () => {
         await useCases.deleteProject(requireUser(), projectId);
-      }, 'Proyecto eliminado'),
+      }, 'Proyecto eliminado', ['projects']),
     createTeamMember: (input) =>
       runAction(async () => {
         await useCases.createTeamMember(requireUser(), input);
-      }, 'Usuario agregado al equipo'),
+      }, 'Usuario agregado al equipo', ['team']),
     updateTeamMemberRole: (targetUserId, role) =>
       runAction(async () => {
         await useCases.updateTeamMemberRole(requireUser(), targetUserId, role);
-      }, 'Rol actualizado'),
+      }, 'Rol actualizado', ['team']),
     toggleTeamMemberActive: (targetUserId) =>
       runAction(async () => {
         await useCases.toggleTeamMemberActive(requireUser(), targetUserId);
-      }, 'Estado de cuenta actualizado'),
+      }, 'Estado de cuenta actualizado', ['team']),
     updateCompanySettings: (settings) =>
       runAction(async () => {
         await useCases.updateCompanySettings(requireUser(), settings);
-      }, 'Datos de la empresa guardados'),
+      }, 'Datos de la empresa guardados', ['company']),
     createApu: (input) =>
       runAction(async () => {
         await useCases.createApu(requireUser(), input);
-      }, 'APU guardado en biblioteca'),
+      }, 'APU guardado en biblioteca', ['apus']),
     updateApu: (apuId, input) =>
       runAction(async () => {
         await useCases.updateApu(requireUser(), apuId, input);
-      }, 'APU actualizado'),
+      }, 'APU actualizado', ['apus']),
     deleteApu: (apuId) =>
       runAction(async () => {
         await useCases.deleteApu(requireUser(), apuId);
-      }, 'APU eliminado'),
+      }, 'APU eliminado', ['apus']),
     createMaterial: (input) =>
       runAction(async () => {
         await useCases.createMaterial(requireUser(), input);
-      }, 'Material guardado'),
+      }, 'Material guardado', ['materials']),
     updateMaterial: (materialId, input) =>
       runAction(async () => {
         await useCases.updateMaterial(requireUser(), materialId, input);
-      }, 'Material actualizado'),
+      }, 'Material actualizado', ['materials']),
     deleteMaterial: (materialId) =>
       runAction(async () => {
         await useCases.deleteMaterial(requireUser(), materialId);
-      }, 'Material eliminado'),
+      }, 'Material eliminado', ['materials']),
     createLaborItem: (input) =>
       runAction(async () => {
         await useCases.createLaborItem(requireUser(), input);
-      }, 'Mano de obra / servicio guardado'),
+      }, 'Mano de obra / servicio guardado', ['labor']),
     updateLaborItem: (laborItemId, input) =>
       runAction(async () => {
         await useCases.updateLaborItem(requireUser(), laborItemId, input);
-      }, 'Mano de obra / servicio actualizado'),
+      }, 'Mano de obra / servicio actualizado', ['labor']),
     deleteLaborItem: (laborItemId) =>
       runAction(async () => {
         await useCases.deleteLaborItem(requireUser(), laborItemId);
-      }, 'Registro eliminado'),
+      }, 'Registro eliminado', ['labor']),
     createStockItem: (input) =>
       runAction(async () => {
         await useCases.createStockItem(requireUser(), input);
-      }, 'Insumo agregado al stock'),
+      }, 'Insumo agregado al stock', ['logistics']),
     updateStockItem: (stockItemId, input) =>
       runAction(async () => {
         await useCases.updateStockItem(requireUser(), stockItemId, input);
-      }, 'Stock actualizado'),
+      }, 'Stock actualizado', ['logistics']),
     deleteStockItem: (stockItemId) =>
       runAction(async () => {
         await useCases.deleteStockItem(requireUser(), stockItemId);
-      }, 'Insumo eliminado del stock'),
+      }, 'Insumo eliminado del stock', ['logistics']),
     recordStockMovement: (input) =>
       runAction(async () => {
         await useCases.recordStockMovement(requireUser(), input);
-      }, 'Movimiento de stock registrado'),
+      }, 'Movimiento de stock registrado', ['logistics']),
     deleteStockMovement: (movementId) =>
       runAction(async () => {
         await useCases.deleteStockMovement(requireUser(), movementId);
-      }, 'Movimiento anulado y stock revertido'),
+      }, 'Movimiento anulado y stock revertido', ['logistics']),
     createFinanceTransaction: (input) =>
       runAction(async () => {
         await useCases.createFinanceTransaction(requireUser(), input);
-      }, 'Movimiento financiero registrado'),
+      }, 'Movimiento financiero registrado', ['finance']),
     updateFinanceTransaction: (txId, input) =>
       runAction(async () => {
         await useCases.updateFinanceTransaction(requireUser(), txId, input);
-      }, 'Movimiento financiero actualizado'),
+      }, 'Movimiento financiero actualizado', ['finance']),
     deleteFinanceTransaction: (txId) =>
       runAction(async () => {
         await useCases.deleteFinanceTransaction(requireUser(), txId);
-      }, 'Movimiento financiero eliminado'),
+      }, 'Movimiento financiero eliminado', ['finance']),
     createFinanceObligation: (input) =>
       runAction(async () => {
         await useCases.createFinanceObligation(requireUser(), input);
-      }, 'Registro de cobro/pago creado'),
+      }, 'Registro de cobro/pago creado', ['finance']),
     updateFinanceObligation: (obligationId, input) =>
       runAction(async () => {
         await useCases.updateFinanceObligation(requireUser(), obligationId, input);
-      }, 'Registro actualizado'),
+      }, 'Registro actualizado', ['finance']),
     registerObligationPayment: (obligationId, input) =>
       runAction(async () => {
         await useCases.registerObligationPayment(requireUser(), obligationId, input);
-      }, 'Pago registrado y reflejado en caja'),
+      }, 'Pago registrado y reflejado en caja', ['finance']),
     deleteFinanceObligation: (obligationId) =>
       runAction(async () => {
         await useCases.deleteFinanceObligation(requireUser(), obligationId);
-      }, 'Registro eliminado'),
+      }, 'Registro eliminado', ['finance']),
     createFinanceRecurringExpense: (input) =>
       runAction(async () => {
         await useCases.createFinanceRecurringExpense(requireUser(), input);
-      }, 'Gasto fijo guardado'),
+      }, 'Gasto fijo guardado', ['finance']),
     updateFinanceRecurringExpense: (itemId, input) =>
       runAction(async () => {
         await useCases.updateFinanceRecurringExpense(requireUser(), itemId, input);
-      }, 'Gasto fijo actualizado'),
+      }, 'Gasto fijo actualizado', ['finance']),
     deleteFinanceRecurringExpense: (itemId) =>
       runAction(async () => {
         await useCases.deleteFinanceRecurringExpense(requireUser(), itemId);
-      }, 'Gasto fijo eliminado'),
+      }, 'Gasto fijo eliminado', ['finance']),
     applyMonthlyRecurringExpenses: async (monthKey) => {
       let count = 0;
-      await runAction(async () => {
-        count = await useCases.applyMonthlyRecurringExpenses(requireUser(), monthKey);
-        if (count === 0) {
-          notify('Todos los gastos fijos activos ya estaban pagados en este mes.', 'info');
-        }
-      });
+      await runAction(
+        async () => {
+          count = await useCases.applyMonthlyRecurringExpenses(requireUser(), monthKey);
+          if (count === 0) {
+            notify('Todos los gastos fijos activos ya estaban pagados en este mes.', 'info');
+          }
+        },
+        undefined,
+        ['finance'],
+      );
       if (count > 0) {
         notify(`${count} gasto(s) fijo(s) pagado(s) en ${monthKey}`, 'success');
       }
@@ -610,11 +696,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           monthKey,
           receiptPath,
         );
-      }, 'Gasto fijo marcado como pagado'),
+      }, 'Gasto fijo marcado como pagado', ['finance']),
     attachFinanceTransactionReceipt: (txId, receiptPath) =>
       runAction(async () => {
         await useCases.attachFinanceTransactionReceipt(requireUser(), txId, receiptPath);
-      }, 'Comprobante de pago guardado'),
+      }, 'Comprobante de pago guardado', ['finance']),
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

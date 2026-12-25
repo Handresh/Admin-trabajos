@@ -562,10 +562,14 @@ export interface WorkspaceSnapshot {
   activeSessions: UserActiveSession[];
 }
 
+export type { WorkspaceSyncScope } from './realtimeScopes';
+
 export interface RealtimeNotification {
   type: 'STATE_UPDATED';
   summary: string;
   senderTabId?: string;
+  scopes?: import('./realtimeScopes').WorkspaceSyncScope[];
+  requiresAuthCheck?: boolean;
   timestamp: string;
 }
 

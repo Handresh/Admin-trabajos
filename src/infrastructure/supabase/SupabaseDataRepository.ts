@@ -6,6 +6,10 @@ import {
   parseQuoteNumber,
 } from '@/domain/quoteVersioning';
 import {
+  doesTableChangeRequireAuthCheck,
+  tablesToWorkspaceScopes,
+} from '@/domain/realtimeScopes';
+import {
   formatActiveSessionConflictMessage,
   getCurrentDeviceLabel,
   SESSION_REVOKED_MESSAGE,
@@ -46,6 +50,7 @@ import type {
   StockMovementType,
   UserActiveSession,
   WorkspaceSnapshot,
+  WorkspaceSyncScope,
 } from '@/domain/types';
 import { getSupabaseClient } from './client';
 
@@ -64,6 +69,7 @@ export class SupabaseDataRepository implements DataRepository {
   private readonly sessionTokenKey: string;
   private readonly authNoticeKey: string;
   private pendingAuthNotice: string | null = null;
+  private cachedSnapshot: WorkspaceSnapshot | null = null;
 
   constructor(environment: AppEnvironment = 'production') {
     this.environment = environment;
@@ -134,14 +140,78 @@ export class SupabaseDataRepository implements DataRepository {
 
   async getCurrentUser(): Promise<Profile | null> {
     const {
-      data: { user },
-    } = await this.client.auth.getUser();
-    if (!user) return null;
-
-    const profile = await this.fetchProfileById(user.id);
-    if (!profile) return null;
+      data: { session },
+    } = await this.client.auth.getSession();
+    const userId = session?.user?.id;
+    if (!userId) {
+      this.cachedSnapshot = null;
+      return null;
+    }
 
     const deviceId = this.getOrCreateDeviceId();
+    const storedToken = this.getStoredSessionToken();
+
+    if (storedToken) {
+      const [profile, verifyRes] = await Promise.all([
+        this.fetchProfileById(userId),
+        this.client.rpc('verify_active_session', {
+          p_app_name: this.appName,
+          p_device_id: deviceId,
+          p_session_token: storedToken,
+        }),
+      ]);
+
+      if (!profile) {
+        this.cachedSnapshot = null;
+        return null;
+      }
+
+      if (!profile.active) {
+        try {
+          await this.client.rpc('release_active_session', {
+            p_app_name: this.appName,
+            p_device_id: deviceId,
+          });
+        } catch {
+          // Ignorar error de red al liberar sesión de cuenta desactivada
+        }
+        this.clearStoredSessionToken();
+        this.cachedSnapshot = null;
+        await this.client.auth.signOut({ scope: 'local' });
+        this.setAuthNotice('Tu cuenta se encuentra desactivada.');
+        return null;
+      }
+
+      if (verifyRes.error) {
+        // No cerrar sesión ante cortes temporales de red
+        return profile;
+      }
+
+      const result = verifyRes.data as {
+        valid?: boolean;
+        reason?: string;
+        device_label?: string;
+      } | null;
+      if (result && result.valid === false) {
+        this.clearStoredSessionToken();
+        this.cachedSnapshot = null;
+        await this.client.auth.signOut({ scope: 'local' });
+        this.setAuthNotice(
+          result.reason === 'replaced'
+            ? formatActiveSessionConflictMessage(this.appName, result.device_label)
+            : SESSION_REVOKED_MESSAGE,
+        );
+        return null;
+      }
+
+      return profile;
+    }
+
+    const profile = await this.fetchProfileById(userId);
+    if (!profile) {
+      this.cachedSnapshot = null;
+      return null;
+    }
 
     if (!profile.active) {
       try {
@@ -153,62 +223,41 @@ export class SupabaseDataRepository implements DataRepository {
         // Ignorar error de red al liberar sesión de cuenta desactivada
       }
       this.clearStoredSessionToken();
+      this.cachedSnapshot = null;
       await this.client.auth.signOut({ scope: 'local' });
       this.setAuthNotice('Tu cuenta se encuentra desactivada.');
       return null;
     }
 
-    const storedToken = this.getStoredSessionToken();
-    if (storedToken) {
-      const { data, error } = await this.client.rpc('verify_active_session', {
-        p_app_name: this.appName,
-        p_device_id: deviceId,
-        p_session_token: storedToken,
-      });
-      if (error) {
-        // No cerrar sesión ante cortes temporales de red
-        return profile;
-      }
-      const result = data as { valid?: boolean; reason?: string; device_label?: string } | null;
-      if (result && result.valid === false) {
-        this.clearStoredSessionToken();
-        await this.client.auth.signOut({ scope: 'local' });
-        this.setAuthNotice(
-          result.reason === 'replaced'
-            ? formatActiveSessionConflictMessage(this.appName, result.device_label)
-            : SESSION_REVOKED_MESSAGE,
-        );
-        return null;
-      }
-    } else {
-      // Sesión previa al despliegue del control de sesión única
-      const newToken = createSessionToken();
-      const { data, error } = await this.client.rpc('claim_active_session', {
-        p_app_name: this.appName,
-        p_device_id: deviceId,
-        p_session_token: newToken,
-        p_device_label: getCurrentDeviceLabel(),
-      });
-      if (error) {
-        return profile;
-      }
-      const result = data as { allowed?: boolean; device_label?: string } | null;
-      if (result && result.allowed === false) {
-        await this.client.auth.signOut({ scope: 'local' });
-        this.setAuthNotice(
-          formatActiveSessionConflictMessage(this.appName, result.device_label),
-        );
-        return null;
-      }
-      if (result && result.allowed === true) {
-        this.setStoredSessionToken(newToken);
-      }
+    // Sesión previa al despliegue del control de sesión única
+    const newToken = createSessionToken();
+    const { data, error } = await this.client.rpc('claim_active_session', {
+      p_app_name: this.appName,
+      p_device_id: deviceId,
+      p_session_token: newToken,
+      p_device_label: getCurrentDeviceLabel(),
+    });
+    if (error) {
+      return profile;
+    }
+    const result = data as { allowed?: boolean; device_label?: string } | null;
+    if (result && result.allowed === false) {
+      this.cachedSnapshot = null;
+      await this.client.auth.signOut({ scope: 'local' });
+      this.setAuthNotice(
+        formatActiveSessionConflictMessage(this.appName, result.device_label),
+      );
+      return null;
+    }
+    if (result && result.allowed === true) {
+      this.setStoredSessionToken(newToken);
     }
 
     return profile;
   }
 
   async signIn(email: string, password: string): Promise<Profile> {
+    this.cachedSnapshot = null;
     const cleanEmail = email.trim().toLowerCase();
     const { data, error } = await this.client.auth.signInWithPassword({
       email: cleanEmail,
@@ -324,6 +373,7 @@ export class SupabaseDataRepository implements DataRepository {
       // Garantizar cierre de sesión local incluso sin conexión
     }
     this.clearStoredSessionToken();
+    this.cachedSnapshot = null;
     await this.client.auth.signOut({ scope: 'local' });
   }
 
@@ -337,211 +387,13 @@ export class SupabaseDataRepository implements DataRepository {
     }
   }
 
-  async getSnapshot(): Promise<WorkspaceSnapshot> {
-    const [
-      companyRes,
-      profilesRes,
-      clientsRes,
-      quotesRes,
-      quoteItemsRes,
-      projectsRes,
-      assignmentsRes,
-      tasksRes,
-      notesRes,
-      expensesRes,
-      advancesRes,
-      apusRes,
-      apuResourcesRes,
-      materialsRes,
-      laborItemsRes,
-      stockItemsRes,
-      stockMovementsRes,
-      logisticsPurchasesRes,
-      financeTxRes,
-      financeOblRes,
-      financeRecRes,
-      activeSessionsRes,
-    ] = await Promise.all([
-      this.client.from('company_settings').select('*').limit(1).maybeSingle(),
-      this.client.from('profiles').select('*').order('created_at', { ascending: false }),
-      this.client.from('clients').select('*').order('created_at', { ascending: false }),
-      this.client.from('quotes').select('*').order('created_at', { ascending: false }),
-      this.client.from('quote_items').select('*').order('position'),
-      this.client.from('projects').select('*').order('created_at', { ascending: false }),
-      this.client.from('project_assignments').select('*'),
-      this.client.from('project_tasks').select('*').order('created_at', { ascending: false }),
-      this.client.from('project_notes').select('*').order('created_at', { ascending: false }),
-      this.client
-        .from('project_expenses')
-        .select('*')
-        .order('expense_date', { ascending: false })
-        .order('created_at', { ascending: false }),
-      this.client
-        .from('project_advances')
-        .select('*')
-        .order('advance_date', { ascending: false })
-        .order('created_at', { ascending: false }),
-      this.client.from('apus').select('*').order('created_at', { ascending: false }),
-      this.client.from('apu_resources').select('*').order('position'),
-      this.client.from('materials').select('*').order('created_at', { ascending: false }),
-      this.client.from('labor_items').select('*').order('created_at', { ascending: false }),
-      this.client.from('stock_items').select('*').order('created_at', { ascending: false }),
-      this.client
-        .from('stock_movements')
-        .select('*')
-        .order('movement_date', { ascending: false })
-        .order('created_at', { ascending: false }),
-      this.client
-        .from('logistics_purchases')
-        .select('*')
-        .order('purchase_date', { ascending: false })
-        .order('created_at', { ascending: false }),
-      this.client
-        .from('finance_transactions')
-        .select('*')
-        .order('tx_date', { ascending: false })
-        .order('created_at', { ascending: false }),
-      this.client
-        .from('finance_obligations')
-        .select('*')
-        .order('issue_date', { ascending: false })
-        .order('created_at', { ascending: false }),
-      this.client
-        .from('finance_recurring_expenses')
-        .select('*')
-        .order('created_at', { ascending: false }),
-      this.client
-        .from('user_active_sessions')
-        .select('*')
-        .order('started_at', { ascending: false }),
-    ]);
-
+  private async fetchCompanySlice(): Promise<Pick<WorkspaceSnapshot, 'company'>> {
+    const companyRes = await this.client
+      .from('company_settings')
+      .select('*')
+      .limit(1)
+      .maybeSingle();
     if (companyRes.error) throw new Error(companyRes.error.message);
-    if (profilesRes.error) throw new Error(profilesRes.error.message);
-    if (clientsRes.error) throw new Error(clientsRes.error.message);
-    if (quotesRes.error) throw new Error(quotesRes.error.message);
-    if (projectsRes.error) throw new Error(projectsRes.error.message);
-    if (apusRes.error) throw new Error(apusRes.error.message);
-    if (materialsRes.error) throw new Error(materialsRes.error.message);
-    if (laborItemsRes.error) throw new Error(laborItemsRes.error.message);
-    if (stockItemsRes.error) throw new Error(stockItemsRes.error.message);
-    if (stockMovementsRes.error) throw new Error(stockMovementsRes.error.message);
-    if (logisticsPurchasesRes.error) throw new Error(logisticsPurchasesRes.error.message);
-    if (financeTxRes.error) throw new Error(financeTxRes.error.message);
-    if (financeOblRes.error) throw new Error(financeOblRes.error.message);
-    if (financeRecRes.error) throw new Error(financeRecRes.error.message);
-
-    const profiles = (profilesRes.data ?? []).map(mapProfile);
-    const itemsByQuote = new Map<string, QuoteItem[]>();
-    for (const row of quoteItemsRes.data ?? []) {
-      const list = itemsByQuote.get(row.quote_id) ?? [];
-      list.push({
-        id: row.id,
-        description: row.description,
-        quantity: Number(row.quantity),
-        unitPrice: Number(row.unit_price),
-        subtotal: Number(row.subtotal),
-        apuId: row.apu_id ?? null,
-        apuCode: row.apu_code ?? null,
-        unit: row.unit ?? undefined,
-      });
-      itemsByQuote.set(row.quote_id, list);
-    }
-
-    const resourcesByApu = new Map<string, ApuResource[]>();
-    for (const row of apuResourcesRes.data ?? []) {
-      const list = resourcesByApu.get(row.apu_id) ?? [];
-      list.push({
-        id: row.id,
-        category: (row.category as ApuResourceCategory) ?? 'otros',
-        description: row.description,
-        unit: row.unit ?? 'Unid',
-        quantity: Number(row.quantity),
-        unitPrice: Number(row.unit_price),
-        subtotal: Number(row.subtotal),
-        materialId: row.material_id ?? null,
-        laborItemId: row.labor_item_id ?? null,
-      });
-      resourcesByApu.set(row.apu_id, list);
-    }
-
-    const assignmentsByProject = new Map<string, string[]>();
-    for (const row of assignmentsRes.data ?? []) {
-      const list = assignmentsByProject.get(row.project_id) ?? [];
-      list.push(row.user_id);
-      assignmentsByProject.set(row.project_id, list);
-    }
-
-    const tasksByProject = new Map<string, ProjectTask[]>();
-    for (const row of tasksRes.data ?? []) {
-      const list = tasksByProject.get(row.project_id) ?? [];
-      list.push({
-        id: row.id,
-        title: row.title,
-        completed: Boolean(row.completed),
-        createdAt: row.created_at,
-      });
-      tasksByProject.set(row.project_id, list);
-    }
-
-    const notesByProject = new Map<string, ProjectNote[]>();
-    for (const row of notesRes.data ?? []) {
-      const list = notesByProject.get(row.project_id) ?? [];
-      list.push({
-        id: row.id,
-        authorId: row.author_id,
-        authorName: row.author_name,
-        content: row.content,
-        createdAt: row.created_at,
-      });
-      notesByProject.set(row.project_id, list);
-    }
-
-    const expensesByProject = new Map<string, ProjectExpense[]>();
-    for (const row of expensesRes.data ?? []) {
-      const list = expensesByProject.get(row.project_id) ?? [];
-      list.push({
-        id: row.id,
-        category: (row.category as ProjectEconomyCategory) ?? 'servicios',
-        description: row.description,
-        amount: Number(row.amount ?? 0),
-        date: row.expense_date ?? '',
-        documentRef: row.document_ref ?? '',
-        documentType: row.document_type === 'factura' ? 'factura' : 'boleta',
-        vendor: row.vendor ?? '',
-        quantity: Number(row.quantity ?? 1),
-        unit: row.unit ?? 'Unid',
-        unitPrice: Number(row.unit_price ?? 0),
-        discountPercent: Number(row.discount_percent ?? 0),
-        netAmount: Number(row.net_amount ?? 0),
-        taxAmount: Number(row.tax_amount ?? 0),
-        receiptPath: row.receipt_path ?? '',
-        sourceApp: row.source_app ?? 'workdesk',
-        createdBy: row.created_by,
-        createdAt: row.created_at,
-      });
-      expensesByProject.set(row.project_id, list);
-    }
-
-    const advancesByProject = new Map<string, ProjectAdvance[]>();
-    for (const row of advancesRes.data ?? []) {
-      const list = advancesByProject.get(row.project_id) ?? [];
-      list.push({
-        id: row.id,
-        amount: Number(row.amount ?? 0),
-        date: row.advance_date ?? '',
-        description: row.description ?? 'Abono',
-        method: (row.method as ProjectAdvanceMethod) === 'transferencia' ? 'transferencia' : 'efectivo',
-        bank: row.bank ?? '',
-        senderName: row.sender_name ?? '',
-        operationNumber: row.operation_number ?? '',
-        receiptPath: row.receipt_path ?? '',
-        createdBy: row.created_by,
-        createdAt: row.created_at,
-      });
-      advancesByProject.set(row.project_id, list);
-    }
-
     const company: CompanySettings = companyRes.data
       ? {
           id: companyRes.data.id,
@@ -565,7 +417,38 @@ export class SupabaseDataRepository implements DataRepository {
           defaultQuoteNotes: '',
           updatedAt: new Date().toISOString(),
         };
+    return { company };
+  }
 
+  private async fetchTeamSlice(): Promise<Pick<WorkspaceSnapshot, 'profiles' | 'activeSessions'>> {
+    const [profilesRes, activeSessionsRes] = await Promise.all([
+      this.client.from('profiles').select('*').order('created_at', { ascending: false }),
+      this.client
+        .from('user_active_sessions')
+        .select('*')
+        .order('started_at', { ascending: false }),
+    ]);
+    if (profilesRes.error) throw new Error(profilesRes.error.message);
+    const profiles = (profilesRes.data ?? []).map(mapProfile);
+    const activeSessions: UserActiveSession[] = activeSessionsRes.error
+      ? []
+      : (activeSessionsRes.data ?? []).map((row) => ({
+          userId: String(row.user_id),
+          appName: row.app_name === 'workdesk_gastos' ? 'workdesk_gastos' : 'workdesk',
+          deviceId: String(row.device_id ?? ''),
+          deviceLabel: String(row.device_label ?? 'Otro dispositivo'),
+          startedAt: String(row.started_at ?? ''),
+          lastSeenAt: String(row.last_seen_at ?? ''),
+        }));
+    return { profiles, activeSessions };
+  }
+
+  private async fetchClientsSlice(): Promise<Pick<WorkspaceSnapshot, 'clients'>> {
+    const clientsRes = await this.client
+      .from('clients')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (clientsRes.error) throw new Error(clientsRes.error.message);
     const clients: Client[] = (clientsRes.data ?? []).map((row) => ({
       id: row.id,
       clientType: row.client_type === 'persona_natural' ? 'persona_natural' : 'empresa',
@@ -584,7 +467,30 @@ export class SupabaseDataRepository implements DataRepository {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     }));
+    return { clients };
+  }
 
+  private async fetchQuotesSlice(): Promise<Pick<WorkspaceSnapshot, 'quotes'>> {
+    const [quotesRes, quoteItemsRes] = await Promise.all([
+      this.client.from('quotes').select('*').order('created_at', { ascending: false }),
+      this.client.from('quote_items').select('*').order('position'),
+    ]);
+    if (quotesRes.error) throw new Error(quotesRes.error.message);
+    const itemsByQuote = new Map<string, QuoteItem[]>();
+    for (const row of quoteItemsRes.data ?? []) {
+      const list = itemsByQuote.get(row.quote_id) ?? [];
+      list.push({
+        id: row.id,
+        description: row.description,
+        quantity: Number(row.quantity),
+        unitPrice: Number(row.unit_price),
+        subtotal: Number(row.subtotal),
+        apuId: row.apu_id ?? null,
+        apuCode: row.apu_code ?? null,
+        unit: row.unit ?? undefined,
+      });
+      itemsByQuote.set(row.quote_id, list);
+    }
     const quotes: Quote[] = (quotesRes.data ?? []).map((row) => ({
       id: row.id,
       quoteNumber: normalizeQuoteNumberWithVersion(
@@ -623,7 +529,100 @@ export class SupabaseDataRepository implements DataRepository {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     }));
+    return { quotes };
+  }
 
+  private async fetchProjectsSlice(): Promise<Pick<WorkspaceSnapshot, 'projects'>> {
+    const [projectsRes, assignmentsRes, tasksRes, notesRes, expensesRes, advancesRes] =
+      await Promise.all([
+        this.client.from('projects').select('*').order('created_at', { ascending: false }),
+        this.client.from('project_assignments').select('*'),
+        this.client.from('project_tasks').select('*').order('created_at', { ascending: false }),
+        this.client.from('project_notes').select('*').order('created_at', { ascending: false }),
+        this.client
+          .from('project_expenses')
+          .select('*')
+          .order('expense_date', { ascending: false })
+          .order('created_at', { ascending: false }),
+        this.client
+          .from('project_advances')
+          .select('*')
+          .order('advance_date', { ascending: false })
+          .order('created_at', { ascending: false }),
+      ]);
+    if (projectsRes.error) throw new Error(projectsRes.error.message);
+    const assignmentsByProject = new Map<string, string[]>();
+    for (const row of assignmentsRes.data ?? []) {
+      const list = assignmentsByProject.get(row.project_id) ?? [];
+      list.push(row.user_id);
+      assignmentsByProject.set(row.project_id, list);
+    }
+    const tasksByProject = new Map<string, ProjectTask[]>();
+    for (const row of tasksRes.data ?? []) {
+      const list = tasksByProject.get(row.project_id) ?? [];
+      list.push({
+        id: row.id,
+        title: row.title,
+        completed: Boolean(row.completed),
+        createdAt: row.created_at,
+      });
+      tasksByProject.set(row.project_id, list);
+    }
+    const notesByProject = new Map<string, ProjectNote[]>();
+    for (const row of notesRes.data ?? []) {
+      const list = notesByProject.get(row.project_id) ?? [];
+      list.push({
+        id: row.id,
+        authorId: row.author_id,
+        authorName: row.author_name,
+        content: row.content,
+        createdAt: row.created_at,
+      });
+      notesByProject.set(row.project_id, list);
+    }
+    const expensesByProject = new Map<string, ProjectExpense[]>();
+    for (const row of expensesRes.data ?? []) {
+      const list = expensesByProject.get(row.project_id) ?? [];
+      list.push({
+        id: row.id,
+        category: (row.category as ProjectEconomyCategory) ?? 'servicios',
+        description: row.description,
+        amount: Number(row.amount ?? 0),
+        date: row.expense_date ?? '',
+        documentRef: row.document_ref ?? '',
+        documentType: row.document_type === 'factura' ? 'factura' : 'boleta',
+        vendor: row.vendor ?? '',
+        quantity: Number(row.quantity ?? 1),
+        unit: row.unit ?? 'Unid',
+        unitPrice: Number(row.unit_price ?? 0),
+        discountPercent: Number(row.discount_percent ?? 0),
+        netAmount: Number(row.net_amount ?? 0),
+        taxAmount: Number(row.tax_amount ?? 0),
+        receiptPath: row.receipt_path ?? '',
+        sourceApp: row.source_app ?? 'workdesk',
+        createdBy: row.created_by,
+        createdAt: row.created_at,
+      });
+      expensesByProject.set(row.project_id, list);
+    }
+    const advancesByProject = new Map<string, ProjectAdvance[]>();
+    for (const row of advancesRes.data ?? []) {
+      const list = advancesByProject.get(row.project_id) ?? [];
+      list.push({
+        id: row.id,
+        amount: Number(row.amount ?? 0),
+        date: row.advance_date ?? '',
+        description: row.description ?? 'Abono',
+        method: (row.method as ProjectAdvanceMethod) === 'transferencia' ? 'transferencia' : 'efectivo',
+        bank: row.bank ?? '',
+        senderName: row.sender_name ?? '',
+        operationNumber: row.operation_number ?? '',
+        receiptPath: row.receipt_path ?? '',
+        createdBy: row.created_by,
+        createdAt: row.created_at,
+      });
+      advancesByProject.set(row.project_id, list);
+    }
     const projects: Project[] = (projectsRes.data ?? []).map((row) => ({
       id: row.id,
       projectNumber: row.project_number,
@@ -654,7 +653,31 @@ export class SupabaseDataRepository implements DataRepository {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     }));
+    return { projects };
+  }
 
+  private async fetchApusSlice(): Promise<Pick<WorkspaceSnapshot, 'apus'>> {
+    const [apusRes, apuResourcesRes] = await Promise.all([
+      this.client.from('apus').select('*').order('created_at', { ascending: false }),
+      this.client.from('apu_resources').select('*').order('position'),
+    ]);
+    if (apusRes.error) throw new Error(apusRes.error.message);
+    const resourcesByApu = new Map<string, ApuResource[]>();
+    for (const row of apuResourcesRes.data ?? []) {
+      const list = resourcesByApu.get(row.apu_id) ?? [];
+      list.push({
+        id: row.id,
+        category: (row.category as ApuResourceCategory) ?? 'otros',
+        description: row.description,
+        unit: row.unit ?? 'Unid',
+        quantity: Number(row.quantity),
+        unitPrice: Number(row.unit_price),
+        subtotal: Number(row.subtotal),
+        materialId: row.material_id ?? null,
+        laborItemId: row.labor_item_id ?? null,
+      });
+      resourcesByApu.set(row.apu_id, list);
+    }
     const apus: Apu[] = (apusRes.data ?? []).map((row) => ({
       id: row.id,
       code: row.code,
@@ -672,7 +695,15 @@ export class SupabaseDataRepository implements DataRepository {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     }));
+    return { apus };
+  }
 
+  private async fetchMaterialsSlice(): Promise<Pick<WorkspaceSnapshot, 'materials'>> {
+    const materialsRes = await this.client
+      .from('materials')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (materialsRes.error) throw new Error(materialsRes.error.message);
     const materials: Material[] = (materialsRes.data ?? []).map((row) => ({
       id: row.id,
       code: row.code,
@@ -687,7 +718,15 @@ export class SupabaseDataRepository implements DataRepository {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     }));
+    return { materials };
+  }
 
+  private async fetchLaborSlice(): Promise<Pick<WorkspaceSnapshot, 'laborItems'>> {
+    const laborItemsRes = await this.client
+      .from('labor_items')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (laborItemsRes.error) throw new Error(laborItemsRes.error.message);
     const laborItems: LaborItem[] = (laborItemsRes.data ?? []).map((row) => ({
       id: row.id,
       code: row.code,
@@ -701,7 +740,28 @@ export class SupabaseDataRepository implements DataRepository {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     }));
+    return { laborItems };
+  }
 
+  private async fetchLogisticsSlice(): Promise<
+    Pick<WorkspaceSnapshot, 'stockItems' | 'stockMovements' | 'logisticsPurchases'>
+  > {
+    const [stockItemsRes, stockMovementsRes, logisticsPurchasesRes] = await Promise.all([
+      this.client.from('stock_items').select('*').order('created_at', { ascending: false }),
+      this.client
+        .from('stock_movements')
+        .select('*')
+        .order('movement_date', { ascending: false })
+        .order('created_at', { ascending: false }),
+      this.client
+        .from('logistics_purchases')
+        .select('*')
+        .order('purchase_date', { ascending: false })
+        .order('created_at', { ascending: false }),
+    ]);
+    if (stockItemsRes.error) throw new Error(stockItemsRes.error.message);
+    if (stockMovementsRes.error) throw new Error(stockMovementsRes.error.message);
+    if (logisticsPurchasesRes.error) throw new Error(logisticsPurchasesRes.error.message);
     const stockItems: StockItem[] = (stockItemsRes.data ?? []).map((row) => ({
       id: row.id,
       code: row.code,
@@ -718,7 +778,6 @@ export class SupabaseDataRepository implements DataRepository {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     }));
-
     const stockMovements: StockMovement[] = (stockMovementsRes.data ?? []).map((row) => ({
       id: row.id,
       stockItemId: row.stock_item_id,
@@ -733,7 +792,6 @@ export class SupabaseDataRepository implements DataRepository {
       createdBy: row.created_by,
       createdAt: row.created_at,
     }));
-
     const logisticsPurchases: LogisticsPurchase[] = (logisticsPurchasesRes.data ?? []).map(
       (row) => ({
         id: row.id,
@@ -760,7 +818,34 @@ export class SupabaseDataRepository implements DataRepository {
         createdAt: row.created_at,
       }),
     );
+    return { stockItems, stockMovements, logisticsPurchases };
+  }
 
+  private async fetchFinanceSlice(): Promise<
+    Pick<
+      WorkspaceSnapshot,
+      'financeTransactions' | 'financeObligations' | 'financeRecurringExpenses'
+    >
+  > {
+    const [financeTxRes, financeOblRes, financeRecRes] = await Promise.all([
+      this.client
+        .from('finance_transactions')
+        .select('*')
+        .order('tx_date', { ascending: false })
+        .order('created_at', { ascending: false }),
+      this.client
+        .from('finance_obligations')
+        .select('*')
+        .order('issue_date', { ascending: false })
+        .order('created_at', { ascending: false }),
+      this.client
+        .from('finance_recurring_expenses')
+        .select('*')
+        .order('created_at', { ascending: false }),
+    ]);
+    if (financeTxRes.error) throw new Error(financeTxRes.error.message);
+    if (financeOblRes.error) throw new Error(financeOblRes.error.message);
+    if (financeRecRes.error) throw new Error(financeRecRes.error.message);
     const financeTransactions: FinanceTransaction[] = (financeTxRes.data ?? []).map((row) => ({
       id: row.id,
       txType: (row.tx_type as FinanceTransactionType) ?? 'egreso',
@@ -783,7 +868,6 @@ export class SupabaseDataRepository implements DataRepository {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     }));
-
     const financeObligations: FinanceObligation[] = (financeOblRes.data ?? []).map((row) => ({
       id: row.id,
       direction: (row.direction as FinanceObligationDirection) ?? 'por_cobrar',
@@ -806,7 +890,6 @@ export class SupabaseDataRepository implements DataRepository {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     }));
-
     const financeRecurringExpenses: FinanceRecurringExpense[] = (financeRecRes.data ?? []).map(
       (row) => ({
         id: row.id,
@@ -824,35 +907,84 @@ export class SupabaseDataRepository implements DataRepository {
         updatedAt: row.updated_at,
       }),
     );
+    return { financeTransactions, financeObligations, financeRecurringExpenses };
+  }
 
-    const activeSessions: UserActiveSession[] = activeSessionsRes.error
-      ? []
-      : (activeSessionsRes.data ?? []).map((row) => ({
-          userId: String(row.user_id),
-          appName: row.app_name === 'workdesk_gastos' ? 'workdesk_gastos' : 'workdesk',
-          deviceId: String(row.device_id ?? ''),
-          deviceLabel: String(row.device_label ?? 'Otro dispositivo'),
-          startedAt: String(row.started_at ?? ''),
-          lastSeenAt: String(row.last_seen_at ?? ''),
-        }));
+  private fetchScopeSlice(scope: WorkspaceSyncScope): Promise<Partial<WorkspaceSnapshot>> {
+    switch (scope) {
+      case 'company':
+        return this.fetchCompanySlice();
+      case 'team':
+        return this.fetchTeamSlice();
+      case 'clients':
+        return this.fetchClientsSlice();
+      case 'quotes':
+        return this.fetchQuotesSlice();
+      case 'projects':
+        return this.fetchProjectsSlice();
+      case 'apus':
+        return this.fetchApusSlice();
+      case 'materials':
+        return this.fetchMaterialsSlice();
+      case 'labor':
+        return this.fetchLaborSlice();
+      case 'logistics':
+        return this.fetchLogisticsSlice();
+      case 'finance':
+        return this.fetchFinanceSlice();
+    }
+  }
 
-    return {
-      company,
-      profiles,
-      clients,
-      quotes,
-      projects,
-      apus,
-      materials,
-      laborItems,
-      stockItems,
-      stockMovements,
-      logisticsPurchases,
-      financeTransactions,
-      financeObligations,
-      financeRecurringExpenses,
-      activeSessions,
+  async getSnapshot(): Promise<WorkspaceSnapshot> {
+    const [
+      companySlice,
+      teamSlice,
+      clientsSlice,
+      quotesSlice,
+      projectsSlice,
+      apusSlice,
+      materialsSlice,
+      laborSlice,
+      logisticsSlice,
+      financeSlice,
+    ] = await Promise.all([
+      this.fetchCompanySlice(),
+      this.fetchTeamSlice(),
+      this.fetchClientsSlice(),
+      this.fetchQuotesSlice(),
+      this.fetchProjectsSlice(),
+      this.fetchApusSlice(),
+      this.fetchMaterialsSlice(),
+      this.fetchLaborSlice(),
+      this.fetchLogisticsSlice(),
+      this.fetchFinanceSlice(),
+    ]);
+
+    const snapshot: WorkspaceSnapshot = {
+      ...companySlice,
+      ...teamSlice,
+      ...clientsSlice,
+      ...quotesSlice,
+      ...projectsSlice,
+      ...apusSlice,
+      ...materialsSlice,
+      ...laborSlice,
+      ...logisticsSlice,
+      ...financeSlice,
     };
+    this.cachedSnapshot = snapshot;
+    return snapshot;
+  }
+
+  async getPartialSnapshot(scopes: WorkspaceSyncScope[]): Promise<WorkspaceSnapshot> {
+    if (!this.cachedSnapshot || scopes.length === 0) {
+      return this.getSnapshot();
+    }
+    const uniqueScopes = Array.from(new Set(scopes));
+    const slices = await Promise.all(uniqueScopes.map((scope) => this.fetchScopeSlice(scope)));
+    const merged: WorkspaceSnapshot = Object.assign({}, this.cachedSnapshot, ...slices);
+    this.cachedSnapshot = merged;
+    return merged;
   }
 
   async saveClient(client: Client): Promise<Client> {
@@ -1372,31 +1504,34 @@ export class SupabaseDataRepository implements DataRepository {
     let disposed = false;
     let channel: RealtimeChannel | null = null;
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    let pendingTables = new Set<string>();
+    let pendingNotify = false;
 
-    const triggerUpdate = () => {
+    const flush = () => {
       if (disposed) return;
-      if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
-        if (disposed) return;
-        listener({
-          type: 'STATE_UPDATED',
-          summary: 'Actualización en tiempo real recibida',
-          timestamp: new Date().toISOString(),
-        });
-      }, 250);
+      debounceTimer = null;
+      const changed = pendingTables;
+      const shouldNotify = pendingNotify;
+      pendingTables = new Set<string>();
+      pendingNotify = false;
+      if (changed.size === 0) return;
+      const scopes = tablesToWorkspaceScopes(changed);
+      const requiresAuthCheck = doesTableChangeRequireAuthCheck(changed);
+      listener({
+        type: 'STATE_UPDATED',
+        summary: shouldNotify ? 'Actualización en tiempo real recibida' : '',
+        scopes,
+        requiresAuthCheck,
+        timestamp: new Date().toISOString(),
+      });
     };
 
-    const triggerSilentUpdate = () => {
+    const scheduleTableChange = (table: string, shouldNotify: boolean) => {
       if (disposed) return;
+      pendingTables.add(table);
+      if (shouldNotify) pendingNotify = true;
       if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
-        if (disposed) return;
-        listener({
-          type: 'STATE_UPDATED',
-          summary: '',
-          timestamp: new Date().toISOString(),
-        });
-      }, 250);
+      debounceTimer = setTimeout(flush, 60);
     };
 
     const connect = async () => {
@@ -1410,18 +1545,24 @@ export class SupabaseDataRepository implements DataRepository {
 
       channel = this.client.channel(`workdesk-realtime-sync-${Date.now()}`);
       for (const table of tables) {
-        channel.on('postgres_changes', { event: '*', schema: 'public', table }, triggerUpdate);
+        channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => {
+          scheduleTableChange(table, true);
+        });
       }
       // Escuchar solo INSERT/DELETE para no crear bucles con last_seen_at (UPDATE)
       channel.on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'user_active_sessions' },
-        triggerSilentUpdate,
+        () => {
+          scheduleTableChange('user_active_sessions', false);
+        },
       );
       channel.on(
         'postgres_changes',
         { event: 'DELETE', schema: 'public', table: 'user_active_sessions' },
-        triggerSilentUpdate,
+        () => {
+          scheduleTableChange('user_active_sessions', false);
+        },
       );
       channel.subscribe();
     };

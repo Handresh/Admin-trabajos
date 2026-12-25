@@ -126,6 +126,7 @@ import type {
   StockMovementInput,
   UserRole,
   WorkspaceSnapshot,
+  WorkspaceSyncScope,
 } from '@/domain/types';
 import { canTransitionQuoteStatus, QUOTE_STATUS_META } from '@/domain/workflows';
 import type { DataRepository } from '@/application/ports/DataRepository';
@@ -163,8 +164,7 @@ function nextCorrelativeNumber(prefix: string, existingNumbers: string[]): strin
 export class AppUseCases {
   constructor(private readonly repo: DataRepository) {}
 
-  async getVisibleWorkspace(user: Profile): Promise<WorkspaceSnapshot> {
-    const snapshot = await this.repo.getSnapshot();
+  private projectVisibleWorkspace(user: Profile, snapshot: WorkspaceSnapshot): WorkspaceSnapshot {
     const canSeeBudgets = canViewProjectBudget(user);
 
     const visibleQuotes = sortMostRecentFirst(
@@ -233,6 +233,22 @@ export class AppUseCases {
           )
         : [],
     };
+  }
+
+  async getVisibleWorkspace(user: Profile): Promise<WorkspaceSnapshot> {
+    const snapshot = await this.repo.getSnapshot();
+    return this.projectVisibleWorkspace(user, snapshot);
+  }
+
+  async getVisibleWorkspaceForScopes(
+    user: Profile,
+    scopes: WorkspaceSyncScope[],
+  ): Promise<WorkspaceSnapshot> {
+    const snapshot =
+      scopes.length > 0 && this.repo.getPartialSnapshot
+        ? await this.repo.getPartialSnapshot(scopes)
+        : await this.repo.getSnapshot();
+    return this.projectVisibleWorkspace(user, snapshot);
   }
 
   async createClient(user: Profile, input: ClientInput): Promise<Client> {
