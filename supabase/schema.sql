@@ -916,6 +916,109 @@ $$;
 revoke all on function public.save_quote_with_items(jsonb, jsonb) from public, anon;
 grant execute on function public.save_quote_with_items(jsonb, jsonb) to authenticated;
 
+create or replace function public.save_apu_with_resources(
+  p_apu jsonb,
+  p_resources jsonb default '[]'::jsonb
+)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_apu_id uuid := coalesce(nullif(p_apu ->> 'id', '')::uuid, gen_random_uuid());
+  v_updated_at timestamptz := coalesce(nullif(p_apu ->> 'updated_at', '')::timestamptz, now());
+begin
+  if p_apu is null or jsonb_typeof(p_apu) <> 'object' then
+    raise exception 'Datos de APU inválidos.' using errcode = '22023';
+  end if;
+
+  if p_resources is not null and jsonb_typeof(p_resources) <> 'array' then
+    raise exception 'Lista de recursos de APU inválida.' using errcode = '22023';
+  end if;
+
+  insert into public.apus (
+    id,
+    code,
+    name,
+    unit,
+    category,
+    description,
+    materials_total,
+    labor_total,
+    equipment_total,
+    other_total,
+    unit_price,
+    created_by,
+    updated_at
+  )
+  values (
+    v_apu_id,
+    coalesce(btrim(p_apu ->> 'code'), ''),
+    coalesce(p_apu ->> 'name', ''),
+    coalesce(nullif(btrim(p_apu ->> 'unit'), ''), 'Unid'),
+    coalesce(nullif(btrim(p_apu ->> 'category'), ''), 'General'),
+    coalesce(p_apu ->> 'description', ''),
+    coalesce((p_apu ->> 'materials_total')::bigint, 0),
+    coalesce((p_apu ->> 'labor_total')::bigint, 0),
+    coalesce((p_apu ->> 'equipment_total')::bigint, 0),
+    coalesce((p_apu ->> 'other_total')::bigint, 0),
+    coalesce((p_apu ->> 'unit_price')::bigint, 0),
+    (p_apu ->> 'created_by')::uuid,
+    v_updated_at
+  )
+  on conflict (id) do update set
+    code = excluded.code,
+    name = excluded.name,
+    unit = excluded.unit,
+    category = excluded.category,
+    description = excluded.description,
+    materials_total = excluded.materials_total,
+    labor_total = excluded.labor_total,
+    equipment_total = excluded.equipment_total,
+    other_total = excluded.other_total,
+    unit_price = excluded.unit_price,
+    updated_at = excluded.updated_at;
+
+  delete from public.apu_resources
+  where apu_id = v_apu_id;
+
+  if p_resources is not null and jsonb_array_length(p_resources) > 0 then
+    insert into public.apu_resources (
+      id,
+      apu_id,
+      category,
+      description,
+      unit,
+      quantity,
+      unit_price,
+      subtotal,
+      material_id,
+      labor_item_id,
+      position
+    )
+    select
+      coalesce(nullif(res ->> 'id', '')::uuid, gen_random_uuid()),
+      v_apu_id,
+      coalesce(res ->> 'category', 'materiales'),
+      coalesce(res ->> 'description', ''),
+      coalesce(nullif(btrim(res ->> 'unit'), ''), 'Unid'),
+      coalesce((res ->> 'quantity')::numeric(12,3), 1),
+      coalesce((res ->> 'unit_price')::bigint, 0),
+      coalesce((res ->> 'subtotal')::bigint, 0),
+      nullif(res ->> 'material_id', '')::uuid,
+      nullif(res ->> 'labor_item_id', '')::uuid,
+      coalesce((res ->> 'position')::integer, (ord - 1)::integer)
+    from jsonb_array_elements(p_resources) with ordinality as elem(res, ord);
+  end if;
+
+  return v_apu_id;
+end;
+$$;
+
+revoke all on function public.save_apu_with_resources(jsonb, jsonb) from public, anon;
+grant execute on function public.save_apu_with_resources(jsonb, jsonb) to authenticated;
+
 create or replace function public.set_updated_at()
 returns trigger
 language plpgsql

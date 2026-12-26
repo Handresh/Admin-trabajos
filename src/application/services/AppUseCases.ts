@@ -963,6 +963,11 @@ export class AppUseCases {
       updatedAt: timestamp,
     };
 
+    if (this.repo.addProjectExpense) {
+      await this.repo.addProjectExpense(projectId, expense, timestamp);
+      return updated;
+    }
+
     return this.repo.saveProject(
       updated,
       `Gasto registrado en ${updated.projectNumber}: ${expense.description}`,
@@ -983,11 +988,17 @@ export class AppUseCases {
       throw new Error('Proyecto no encontrado.');
     }
 
+    const updatedAt = nowIso();
     const updated: Project = {
       ...existing,
       expenses: (existing.expenses ?? []).filter((e) => e.id !== expenseId),
-      updatedAt: nowIso(),
+      updatedAt,
     };
+
+    if (this.repo.deleteProjectExpense) {
+      await this.repo.deleteProjectExpense(projectId, expenseId, updatedAt);
+      return updated;
+    }
 
     return this.repo.saveProject(
       updated,
@@ -1035,6 +1046,11 @@ export class AppUseCases {
       updatedAt: timestamp,
     };
 
+    if (this.repo.addProjectAdvance) {
+      await this.repo.addProjectAdvance(projectId, advance, timestamp);
+      return updated;
+    }
+
     return this.repo.saveProject(
       updated,
       `Abono registrado en ${updated.projectNumber}: ${advance.description}`,
@@ -1055,11 +1071,17 @@ export class AppUseCases {
       throw new Error('Proyecto no encontrado.');
     }
 
+    const updatedAt = nowIso();
     const updated: Project = {
       ...existing,
       advances: (existing.advances ?? []).filter((a) => a.id !== advanceId),
-      updatedAt: nowIso(),
+      updatedAt,
     };
+
+    if (this.repo.deleteProjectAdvance) {
+      await this.repo.deleteProjectAdvance(projectId, advanceId, updatedAt);
+      return updated;
+    }
 
     return this.repo.saveProject(
       updated,
@@ -1104,15 +1126,28 @@ export class AppUseCases {
       throw new Error('No tienes permisos para actualizar tareas en este proyecto.');
     }
 
+    const targetTask = existing.tasks.find((task) => task.id === taskId);
+    if (!targetTask) {
+      throw new Error('Tarea no encontrada.');
+    }
+
+    const nextCompleted = !targetTask.completed;
     const tasks = existing.tasks.map((task) =>
-      task.id === taskId ? { ...task, completed: !task.completed } : task,
+      task.id === taskId ? { ...task, completed: nextCompleted } : task,
     );
+    const nextProgress = calculateProjectProgress(tasks, existing.progress);
+    const updatedAt = nowIso();
     const updated: Project = {
       ...existing,
       tasks,
-      progress: calculateProjectProgress(tasks, existing.progress),
-      updatedAt: nowIso(),
+      progress: nextProgress,
+      updatedAt,
     };
+
+    if (this.repo.toggleProjectTask) {
+      await this.repo.toggleProjectTask(projectId, taskId, nextCompleted, nextProgress, updatedAt);
+      return updated;
+    }
 
     return this.repo.saveProject(
       updated,
@@ -1135,22 +1170,27 @@ export class AppUseCases {
       throw new Error('La descripción de la tarea no puede estar vacía.');
     }
 
-    const tasks: ProjectTask[] = [
-      ...existing.tasks,
-      {
-        id: createId(),
-        title: cleanTitle,
-        completed: false,
-        createdAt: nowIso(),
-      },
-    ];
+    const updatedAt = nowIso();
+    const newTask: ProjectTask = {
+      id: createId(),
+      title: cleanTitle,
+      completed: false,
+      createdAt: updatedAt,
+    };
+    const tasks: ProjectTask[] = [...existing.tasks, newTask];
+    const nextProgress = calculateProjectProgress(tasks, existing.progress);
 
     const updated: Project = {
       ...existing,
       tasks,
-      progress: calculateProjectProgress(tasks, existing.progress),
-      updatedAt: nowIso(),
+      progress: nextProgress,
+      updatedAt,
     };
+
+    if (this.repo.addProjectTask) {
+      await this.repo.addProjectTask(projectId, newTask, nextProgress, updatedAt);
+      return updated;
+    }
 
     return this.repo.saveProject(
       updated,
@@ -1169,12 +1209,19 @@ export class AppUseCases {
     }
 
     const tasks = existing.tasks.filter((task) => task.id !== taskId);
+    const nextProgress = calculateProjectProgress(tasks, existing.progress);
+    const updatedAt = nowIso();
     const updated: Project = {
       ...existing,
       tasks,
-      progress: calculateProjectProgress(tasks, existing.progress),
-      updatedAt: nowIso(),
+      progress: nextProgress,
+      updatedAt,
     };
+
+    if (this.repo.deleteProjectTask) {
+      await this.repo.deleteProjectTask(projectId, taskId, nextProgress, updatedAt);
+      return updated;
+    }
 
     return this.repo.saveProject(updated, `Tarea eliminada en ${updated.projectNumber}`);
   }
@@ -1194,19 +1241,25 @@ export class AppUseCases {
       throw new Error('Escribe un comentario antes de enviar.');
     }
 
+    const updatedAt = nowIso();
     const note: ProjectNote = {
       id: createId(),
       authorId: user.id,
       authorName: user.fullName,
       content: cleanContent,
-      createdAt: nowIso(),
+      createdAt: updatedAt,
     };
 
     const updated: Project = {
       ...existing,
       notes: [note, ...existing.notes],
-      updatedAt: nowIso(),
+      updatedAt,
     };
+
+    if (this.repo.addProjectNote) {
+      await this.repo.addProjectNote(projectId, note, updatedAt);
+      return updated;
+    }
 
     return this.repo.saveProject(
       updated,

@@ -1167,15 +1167,31 @@ export class SupabaseDataRepository implements DataRepository {
       if (error) throw new Error(error.message);
       savedProjectNumber = savedRow?.project_number ?? savedProjectNumber;
 
-      await this.client.from('project_assignments').delete().eq('project_id', project.id);
       if (project.assignedUserIds.length > 0) {
-        await this.client.from('project_assignments').insert(
-          project.assignedUserIds.map((userId) => ({
-            project_id: project.id,
-            user_id: userId,
-          })),
-        );
+        const { error: assignUpsertError } = await this.client
+          .from('project_assignments')
+          .upsert(
+            project.assignedUserIds.map((userId) => ({
+              project_id: project.id,
+              user_id: userId,
+            })),
+            { onConflict: 'project_id,user_id', ignoreDuplicates: true },
+          );
+        if (assignUpsertError) throw new Error(assignUpsertError.message);
       }
+      const assignDeleteQuery = this.client
+        .from('project_assignments')
+        .delete()
+        .eq('project_id', project.id);
+      const { error: assignDeleteError } =
+        project.assignedUserIds.length > 0
+          ? await assignDeleteQuery.not(
+              'user_id',
+              'in',
+              `(${project.assignedUserIds.join(',')})`,
+            )
+          : await assignDeleteQuery;
+      if (assignDeleteError) throw new Error(assignDeleteError.message);
     } else {
       const { error } = await this.client
         .from('projects')
@@ -1197,21 +1213,9 @@ export class SupabaseDataRepository implements DataRepository {
           completed: task.completed,
           created_at: task.createdAt,
         })),
-        { onConflict: 'id' },
+        { onConflict: 'id', ignoreDuplicates: true },
       );
       if (tasksUpsertError) throw new Error(tasksUpsertError.message);
-    }
-
-    if (isAdminUser) {
-      const taskDeleteQuery = this.client
-        .from('project_tasks')
-        .delete()
-        .eq('project_id', project.id);
-      const { error: tasksDeleteError } =
-        project.tasks.length > 0
-          ? await taskDeleteQuery.not('id', 'in', `(${project.tasks.map((t) => t.id).join(',')})`)
-          : await taskDeleteQuery;
-      if (tasksDeleteError) throw new Error(tasksDeleteError.message);
     }
 
     const notesToSave = isAdminUser
@@ -1232,59 +1236,196 @@ export class SupabaseDataRepository implements DataRepository {
       if (notesError) throw new Error(notesError.message);
     }
 
-    if (isAdminUser) {
-      await this.client.from('project_expenses').delete().eq('project_id', project.id);
-      if (project.expenses.length > 0) {
-        await this.client.from('project_expenses').insert(
-          project.expenses.map((exp) => ({
-            id: exp.id,
-            project_id: project.id,
-            category: exp.category,
-            description: exp.description,
-            amount: exp.amount,
-            expense_date: exp.date,
-            document_ref: exp.documentRef,
-            document_type: exp.documentType ?? 'boleta',
-            vendor: exp.vendor ?? '',
-            quantity: exp.quantity ?? 1,
-            unit: exp.unit ?? 'Unid',
-            unit_price: exp.unitPrice ?? exp.amount,
-            discount_percent: exp.discountPercent ?? 0,
-            net_amount: exp.netAmount ?? 0,
-            tax_amount: exp.taxAmount ?? 0,
-            receipt_path: exp.receiptPath ?? '',
-            source_app: exp.sourceApp ?? 'workdesk',
-            created_by: exp.createdBy,
-            created_at: exp.createdAt,
-          })),
-        );
-      }
-
-      await this.client.from('project_advances').delete().eq('project_id', project.id);
-      if (project.advances.length > 0) {
-        await this.client.from('project_advances').insert(
-          project.advances.map((adv) => ({
-            id: adv.id,
-            project_id: project.id,
-            amount: adv.amount,
-            advance_date: adv.date,
-            description: adv.description,
-            method: adv.method,
-            bank: adv.bank,
-            sender_name: adv.senderName,
-            operation_number: adv.operationNumber,
-            receipt_path: adv.receiptPath,
-            created_by: adv.createdBy,
-            created_at: adv.createdAt,
-          })),
-        );
-      }
-    }
-
     return {
       ...project,
       projectNumber: savedProjectNumber,
     };
+  }
+
+  async addProjectExpense(
+    projectId: string,
+    exp: ProjectExpense,
+    updatedAt: string,
+  ): Promise<void> {
+    const { error } = await this.client.from('project_expenses').insert({
+      id: exp.id,
+      project_id: projectId,
+      category: exp.category,
+      description: exp.description,
+      amount: exp.amount,
+      expense_date: exp.date,
+      document_ref: exp.documentRef,
+      document_type: exp.documentType ?? 'boleta',
+      vendor: exp.vendor ?? '',
+      quantity: exp.quantity ?? 1,
+      unit: exp.unit ?? 'Unid',
+      unit_price: exp.unitPrice ?? exp.amount,
+      discount_percent: exp.discountPercent ?? 0,
+      net_amount: exp.netAmount ?? 0,
+      tax_amount: exp.taxAmount ?? 0,
+      receipt_path: exp.receiptPath ?? '',
+      source_app: exp.sourceApp ?? 'workdesk',
+      created_by: exp.createdBy,
+      created_at: exp.createdAt,
+    });
+    if (error) throw new Error(error.message);
+
+    const { error: projectError } = await this.client
+      .from('projects')
+      .update({ updated_at: updatedAt })
+      .eq('id', projectId);
+    if (projectError) throw new Error(projectError.message);
+  }
+
+  async deleteProjectExpense(
+    projectId: string,
+    expenseId: string,
+    updatedAt: string,
+  ): Promise<void> {
+    const { error } = await this.client
+      .from('project_expenses')
+      .delete()
+      .eq('id', expenseId)
+      .eq('project_id', projectId);
+    if (error) throw new Error(error.message);
+
+    const { error: projectError } = await this.client
+      .from('projects')
+      .update({ updated_at: updatedAt })
+      .eq('id', projectId);
+    if (projectError) throw new Error(projectError.message);
+  }
+
+  async addProjectAdvance(
+    projectId: string,
+    adv: ProjectAdvance,
+    updatedAt: string,
+  ): Promise<void> {
+    const { error } = await this.client.from('project_advances').insert({
+      id: adv.id,
+      project_id: projectId,
+      amount: adv.amount,
+      advance_date: adv.date,
+      description: adv.description,
+      method: adv.method,
+      bank: adv.bank,
+      sender_name: adv.senderName,
+      operation_number: adv.operationNumber,
+      receipt_path: adv.receiptPath,
+      created_by: adv.createdBy,
+      created_at: adv.createdAt,
+    });
+    if (error) throw new Error(error.message);
+
+    const { error: projectError } = await this.client
+      .from('projects')
+      .update({ updated_at: updatedAt })
+      .eq('id', projectId);
+    if (projectError) throw new Error(projectError.message);
+  }
+
+  async deleteProjectAdvance(
+    projectId: string,
+    advanceId: string,
+    updatedAt: string,
+  ): Promise<void> {
+    const { error } = await this.client
+      .from('project_advances')
+      .delete()
+      .eq('id', advanceId)
+      .eq('project_id', projectId);
+    if (error) throw new Error(error.message);
+
+    const { error: projectError } = await this.client
+      .from('projects')
+      .update({ updated_at: updatedAt })
+      .eq('id', projectId);
+    if (projectError) throw new Error(projectError.message);
+  }
+
+  async addProjectTask(
+    projectId: string,
+    task: ProjectTask,
+    progress: number,
+    updatedAt: string,
+  ): Promise<void> {
+    const { error } = await this.client.from('project_tasks').insert({
+      id: task.id,
+      project_id: projectId,
+      title: task.title,
+      completed: task.completed,
+      created_at: task.createdAt,
+    });
+    if (error) throw new Error(error.message);
+
+    const { error: projectError } = await this.client
+      .from('projects')
+      .update({ progress, updated_at: updatedAt })
+      .eq('id', projectId);
+    if (projectError) throw new Error(projectError.message);
+  }
+
+  async toggleProjectTask(
+    projectId: string,
+    taskId: string,
+    completed: boolean,
+    progress: number,
+    updatedAt: string,
+  ): Promise<void> {
+    const { error } = await this.client
+      .from('project_tasks')
+      .update({ completed })
+      .eq('id', taskId)
+      .eq('project_id', projectId);
+    if (error) throw new Error(error.message);
+
+    const { error: projectError } = await this.client
+      .from('projects')
+      .update({ progress, updated_at: updatedAt })
+      .eq('id', projectId);
+    if (projectError) throw new Error(projectError.message);
+  }
+
+  async deleteProjectTask(
+    projectId: string,
+    taskId: string,
+    progress: number,
+    updatedAt: string,
+  ): Promise<void> {
+    const { error } = await this.client
+      .from('project_tasks')
+      .delete()
+      .eq('id', taskId)
+      .eq('project_id', projectId);
+    if (error) throw new Error(error.message);
+
+    const { error: projectError } = await this.client
+      .from('projects')
+      .update({ progress, updated_at: updatedAt })
+      .eq('id', projectId);
+    if (projectError) throw new Error(projectError.message);
+  }
+
+  async addProjectNote(
+    projectId: string,
+    note: ProjectNote,
+    updatedAt: string,
+  ): Promise<void> {
+    const { error } = await this.client.from('project_notes').insert({
+      id: note.id,
+      project_id: projectId,
+      author_id: note.authorId,
+      author_name: note.authorName,
+      content: note.content,
+      created_at: note.createdAt,
+    });
+    if (error) throw new Error(error.message);
+
+    const { error: projectError } = await this.client
+      .from('projects')
+      .update({ updated_at: updatedAt })
+      .eq('id', projectId);
+    if (projectError) throw new Error(projectError.message);
   }
 
   async deleteProject(projectId: string): Promise<void> {
@@ -1293,42 +1434,36 @@ export class SupabaseDataRepository implements DataRepository {
   }
 
   async saveApu(apu: Apu): Promise<Apu> {
-    const { error } = await this.client.from('apus').upsert({
-      id: apu.id,
-      code: apu.code,
-      name: apu.name,
-      unit: apu.unit,
-      category: apu.category,
-      description: apu.description,
-      materials_total: apu.materialsTotal,
-      labor_total: apu.laborTotal,
-      equipment_total: apu.equipmentTotal,
-      other_total: apu.otherTotal,
-      unit_price: apu.unitPrice,
-      created_by: apu.createdBy,
-      updated_at: apu.updatedAt,
+    const { error } = await this.client.rpc('save_apu_with_resources', {
+      p_apu: {
+        id: apu.id,
+        code: apu.code,
+        name: apu.name,
+        unit: apu.unit,
+        category: apu.category,
+        description: apu.description,
+        materials_total: apu.materialsTotal,
+        labor_total: apu.laborTotal,
+        equipment_total: apu.equipmentTotal,
+        other_total: apu.otherTotal,
+        unit_price: apu.unitPrice,
+        created_by: apu.createdBy,
+        updated_at: apu.updatedAt,
+      },
+      p_resources: apu.resources.map((res, idx) => ({
+        id: res.id,
+        category: res.category,
+        description: res.description,
+        unit: res.unit,
+        quantity: res.quantity,
+        unit_price: res.unitPrice,
+        subtotal: res.subtotal,
+        material_id: res.materialId ?? null,
+        labor_item_id: res.laborItemId ?? null,
+        position: idx,
+      })),
     });
     if (error) throw new Error(error.message);
-
-    await this.client.from('apu_resources').delete().eq('apu_id', apu.id);
-    if (apu.resources.length > 0) {
-      const { error: resError } = await this.client.from('apu_resources').insert(
-        apu.resources.map((res, idx) => ({
-          id: res.id,
-          apu_id: apu.id,
-          category: res.category,
-          description: res.description,
-          unit: res.unit,
-          quantity: res.quantity,
-          unit_price: res.unitPrice,
-          subtotal: res.subtotal,
-          material_id: res.materialId ?? null,
-          labor_item_id: res.laborItemId ?? null,
-          position: idx,
-        })),
-      );
-      if (resError) throw new Error(resError.message);
-    }
     return apu;
   }
 

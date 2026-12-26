@@ -3226,3 +3226,148 @@ describe('Guardado atómico de cotizaciones al enviar a revisión (F-02)', () =>
     expect(submitted.items.map((i) => i.id)).toEqual(['qi-draft-1', 'qi-draft-2']);
   });
 });
+
+describe('Operaciones quirúrgicas de proyectos sin borrado masivo (F-03)', () => {
+  it('usa métodos quirúrgicos y nunca llama a saveProject cuando el repositorio los provee', async () => {
+    const project = makeProject({
+      id: 'p-f03',
+      tasks: [
+        {
+          id: 't-1',
+          title: 'Revisar tablero',
+          completed: false,
+          createdAt: '2026-12-26T10:00:00Z',
+        },
+      ],
+      expenses: [
+        {
+          id: 'exp-1',
+          category: 'materiales',
+          description: 'Cables',
+          amount: 10000,
+          date: '2026-12-26',
+          documentRef: 'B-1',
+          createdBy: adminUser.id,
+          createdAt: '2026-12-26T10:00:00Z',
+        },
+      ],
+      advances: [
+        {
+          id: 'adv-1',
+          amount: 50000,
+          date: '2026-12-26',
+          description: 'Abono inicial',
+          method: 'transferencia',
+          bank: '',
+          senderName: '',
+          operationNumber: '',
+          receiptPath: '',
+          createdBy: adminUser.id,
+          createdAt: '2026-12-26T10:00:00Z',
+        },
+      ],
+    });
+    const state = createCleanProductionSnapshot();
+    state.projects = [project];
+
+    let saveProjectCalls = 0;
+    const ops: string[] = [];
+
+    const repo = {
+      environment: 'production' as const,
+      mode: 'supabase' as const,
+      getSnapshot: async () => structuredClone(state),
+      saveProject: async (p: Project) => {
+        saveProjectCalls += 1;
+        return p;
+      },
+      addProjectExpense: async (_projectId: string, exp: { description: string }) => {
+        ops.push(`addExpense:${exp.description}`);
+      },
+      deleteProjectExpense: async (_projectId: string, expId: string) => {
+        ops.push(`deleteExpense:${expId}`);
+      },
+      addProjectAdvance: async (_projectId: string, adv: { description: string }) => {
+        ops.push(`addAdvance:${adv.description}`);
+      },
+      deleteProjectAdvance: async (_projectId: string, advId: string) => {
+        ops.push(`deleteAdvance:${advId}`);
+      },
+      addProjectTask: async (_projectId: string, task: { title: string }) => {
+        ops.push(`addTask:${task.title}`);
+      },
+      toggleProjectTask: async (_projectId: string, taskId: string, completed: boolean) => {
+        ops.push(`toggleTask:${taskId}:${completed}`);
+      },
+      deleteProjectTask: async (_projectId: string, taskId: string) => {
+        ops.push(`deleteTask:${taskId}`);
+      },
+      addProjectNote: async (_projectId: string, note: { content: string }) => {
+        ops.push(`addNote:${note.content}`);
+      },
+    } as unknown as DataRepository;
+
+    const useCases = new AppUseCases(repo);
+
+    await useCases.addProjectExpense(adminUser, project.id, {
+      category: 'materiales',
+      description: 'Tornillos',
+      amount: 5000,
+      date: '2026-12-26',
+      documentRef: 'B-2',
+    });
+    await useCases.deleteProjectExpense(adminUser, project.id, 'exp-1');
+    await useCases.addProjectAdvance(adminUser, project.id, {
+      amount: 25000,
+      date: '2026-12-26',
+      description: 'Segundo abono',
+      method: 'efectivo',
+      bank: '',
+      senderName: '',
+      operationNumber: '',
+    });
+    await useCases.deleteProjectAdvance(adminUser, project.id, 'adv-1');
+    await useCases.addProjectTask(adminUser, project.id, 'Probar circuito');
+    await useCases.toggleProjectTask(adminUser, project.id, 't-1');
+    await expect(
+      useCases.toggleProjectTask(adminUser, project.id, 't-missing'),
+    ).rejects.toThrow(/no encontrada/i);
+    await useCases.deleteProjectTask(adminUser, project.id, 't-1');
+    await useCases.addProjectNote(adminUser, project.id, 'Sin novedades');
+
+    expect(saveProjectCalls).toBe(0);
+    expect(ops).toEqual([
+      'addExpense:Tornillos',
+      'deleteExpense:exp-1',
+      'addAdvance:Segundo abono',
+      'deleteAdvance:adv-1',
+      'addTask:Probar circuito',
+      'toggleTask:t-1:true',
+      'deleteTask:t-1',
+      'addNote:Sin novedades',
+    ]);
+  });
+
+  it('mantiene fallback a saveProject cuando el repositorio es local', async () => {
+    const project = makeProject({ id: 'p-local-fallback', tasks: [] });
+    const state = createCleanProductionSnapshot();
+    state.projects = [project];
+
+    let saveProjectCalls = 0;
+    const localRepo = {
+      environment: 'demo' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => structuredClone(state),
+      saveProject: async (p: Project) => {
+        saveProjectCalls += 1;
+        state.projects = [p];
+        return p;
+      },
+    } as unknown as DataRepository;
+
+    const useCases = new AppUseCases(localRepo);
+    const updated = await useCases.addProjectTask(adminUser, project.id, 'Tarea local');
+    expect(saveProjectCalls).toBe(1);
+    expect(updated.tasks).toHaveLength(1);
+  });
+});

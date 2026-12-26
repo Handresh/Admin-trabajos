@@ -11,6 +11,10 @@ import type {
   Material,
   Profile,
   Project,
+  ProjectAdvance,
+  ProjectExpense,
+  ProjectNote,
+  ProjectTask,
   Quote,
   RealtimeNotification,
   SessionAppName,
@@ -41,6 +45,30 @@ export interface DataRepository {
 
   saveProject(project: Project, summary?: string): Promise<Project>;
   deleteProject(projectId: string, summary?: string): Promise<void>;
+  addProjectExpense?(projectId: string, expense: ProjectExpense, updatedAt: string): Promise<void>;
+  deleteProjectExpense?(projectId: string, expenseId: string, updatedAt: string): Promise<void>;
+  addProjectAdvance?(projectId: string, advance: ProjectAdvance, updatedAt: string): Promise<void>;
+  deleteProjectAdvance?(projectId: string, advanceId: string, updatedAt: string): Promise<void>;
+  addProjectTask?(
+    projectId: string,
+    task: ProjectTask,
+    progress: number,
+    updatedAt: string,
+  ): Promise<void>;
+  toggleProjectTask?(
+    projectId: string,
+    taskId: string,
+    completed: boolean,
+    progress: number,
+    updatedAt: string,
+  ): Promise<void>;
+  deleteProjectTask?(
+    projectId: string,
+    taskId: string,
+    progress: number,
+    updatedAt: string,
+  ): Promise<void>;
+  addProjectNote?(projectId: string, note: ProjectNote, updatedAt: string): Promise<void>;
 
   saveApu(apu: Apu, summary?: string): Promise<Apu>;
   deleteApu(apuId: string, summary?: string): Promise<void>;
