@@ -351,7 +351,8 @@ export class AppUseCases {
     if (!title) {
       throw new Error('El título del presupuesto es obligatorio.');
     }
-    if (!input.clientId) {
+    const clientId = input.clientId.trim();
+    if (!clientId) {
       throw new Error('Debes seleccionar un cliente.');
     }
 
@@ -382,7 +383,7 @@ export class AppUseCases {
     const quote: Quote = {
       id: quoteId,
       quoteNumber,
-      clientId: input.clientId,
+      clientId,
       title,
       description: input.description.trim(),
       status,
@@ -443,7 +444,8 @@ export class AppUseCases {
     if (!title) {
       throw new Error('El título del presupuesto es obligatorio.');
     }
-    if (!input.clientId) {
+    const clientId = input.clientId.trim();
+    if (!clientId) {
       throw new Error('Debes seleccionar un cliente.');
     }
 
@@ -478,7 +480,7 @@ export class AppUseCases {
     const newVersion: Quote = {
       id: createId(),
       quoteNumber,
-      clientId: input.clientId,
+      clientId,
       title,
       description: input.description.trim(),
       status,
@@ -526,6 +528,10 @@ export class AppUseCases {
     if (!title) {
       throw new Error('El título del presupuesto es obligatorio.');
     }
+    const clientId = input.clientId.trim();
+    if (!clientId) {
+      throw new Error('Debes seleccionar un cliente.');
+    }
 
     const taxPercent = isAdmin(user)
       ? input.taxPercent ?? existing.taxPercent
@@ -546,7 +552,7 @@ export class AppUseCases {
 
     const updated: Quote = {
       ...existing,
-      clientId: input.clientId,
+      clientId,
       title,
       description: input.description.trim(),
       validUntil: input.validUntil,

@@ -4008,3 +4008,61 @@ describe('Gestión de adjuntos heredados en proyectos (M-02)', () => {
     ]);
   });
 });
+
+describe('Validación de cliente obligatorio al editar cotización (M-04)', () => {
+  it('rechaza clientId vacío o con solo espacios en updateQuote sin invocar saveQuote', async () => {
+    const existing = makeQuote({
+      id: 'q-m04',
+      status: 'borrador',
+      items: [
+        {
+          id: 'item-m04-1',
+          description: 'Servicio prueba',
+          quantity: 1,
+          unitPrice: 50000,
+          subtotal: 50000,
+        },
+      ],
+    });
+    const state = createCleanProductionSnapshot();
+    state.quotes = [existing];
+    let saveCalls = 0;
+    const repo = {
+      environment: 'demo' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => structuredClone(state),
+      saveQuote: async (q: Quote) => {
+        saveCalls += 1;
+        return q;
+      },
+    } as unknown as DataRepository;
+
+    const useCases = new AppUseCases(repo);
+
+    await expect(
+      useCases.updateQuote(adminUser, existing.id, {
+        clientId: '',
+        title: 'Título válido',
+        description: '',
+        validUntil: null,
+        items: existing.items,
+        discountPercent: 0,
+        notes: '',
+      }),
+    ).rejects.toThrow(/seleccionar un cliente/i);
+
+    await expect(
+      useCases.updateQuote(adminUser, existing.id, {
+        clientId: '   ',
+        title: 'Título válido',
+        description: '',
+        validUntil: null,
+        items: existing.items,
+        discountPercent: 0,
+        notes: '',
+      }),
+    ).rejects.toThrow(/seleccionar un cliente/i);
+
+    expect(saveCalls).toBe(0);
+  });
+});
