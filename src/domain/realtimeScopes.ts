@@ -54,3 +54,15 @@ export function doesTableChangeRequireAuthCheck(tables: Iterable<string>): boole
   }
   return false;
 }
+
+export const MUTATION_SYNC_SCOPES: Record<string, WorkspaceSyncScope[]> = {
+  deleteClient: ['clients', 'finance'],
+  updateQuote: ['quotes', 'projects'],
+  deleteQuote: ['quotes', 'projects', 'finance', 'logistics'],
+  convertQuoteToProject: ['quotes', 'projects'],
+  deleteProject: ['projects', 'quotes', 'finance', 'logistics'],
+  updateApu: ['apus', 'projects'],
+  deleteApu: ['apus', 'projects', 'quotes'],
+  deleteMaterial: ['materials', 'apus'],
+  deleteLaborItem: ['labor', 'apus'],
+};

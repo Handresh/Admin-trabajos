@@ -37,6 +37,7 @@ import type {
   WorkspaceSnapshot,
   WorkspaceSyncScope,
 } from '@/domain/types';
+import { MUTATION_SYNC_SCOPES } from '@/domain/realtimeScopes';
 import { getAppUseCases, getDataRepository } from '@/infrastructure/repositoryFactory';
 
 export type NavTab =
@@ -441,7 +442,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     deleteClient: (clientId) =>
       runAction(async () => {
         await useCases.deleteClient(requireUser(), clientId);
-      }, 'Cliente eliminado', ['clients']),
+      }, 'Cliente eliminado', MUTATION_SYNC_SCOPES.deleteClient),
     createQuote: (input, submitForReview = false) =>
       runAction(
         async () => {
@@ -468,7 +469,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     updateQuote: (quoteId, input) =>
       runAction(async () => {
         await useCases.updateQuote(requireUser(), quoteId, input);
-      }, 'Presupuesto actualizado', ['quotes']),
+      }, 'Presupuesto actualizado', MUTATION_SYNC_SCOPES.updateQuote),
     changeQuoteStatus: (quoteId, nextStatus) =>
       runAction(async () => {
         await useCases.changeQuoteStatus(requireUser(), quoteId, nextStatus);
@@ -476,12 +477,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     deleteQuote: (quoteId) =>
       runAction(async () => {
         await useCases.deleteQuote(requireUser(), quoteId);
-      }, 'Presupuesto eliminado', ['quotes', 'projects', 'finance']),
+      }, 'Presupuesto eliminado', MUTATION_SYNC_SCOPES.deleteQuote),
     convertQuoteToProject: (quoteId, input) =>
       runAction(async () => {
         await useCases.convertQuoteToProject(requireUser(), quoteId, input);
         setActiveTab('projects');
-      }, 'Proyecto creado desde presupuesto', ['quotes', 'projects']),
+      }, 'Proyecto creado desde presupuesto', MUTATION_SYNC_SCOPES.convertQuoteToProject),
     createDirectProject: (input) =>
       runAction(async () => {
         await useCases.createDirectProject(requireUser(), input);
@@ -533,7 +534,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     deleteProject: (projectId) =>
       runAction(async () => {
         await useCases.deleteProject(requireUser(), projectId);
-      }, 'Proyecto eliminado', ['projects']),
+      }, 'Proyecto eliminado', MUTATION_SYNC_SCOPES.deleteProject),
     createTeamMember: (input) =>
       runAction(async () => {
         await useCases.createTeamMember(requireUser(), input);
@@ -557,11 +558,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     updateApu: (apuId, input) =>
       runAction(async () => {
         await useCases.updateApu(requireUser(), apuId, input);
-      }, 'APU actualizado', ['apus']),
+      }, 'APU actualizado', MUTATION_SYNC_SCOPES.updateApu),
     deleteApu: (apuId) =>
       runAction(async () => {
         await useCases.deleteApu(requireUser(), apuId);
-      }, 'APU eliminado', ['apus']),
+      }, 'APU eliminado', MUTATION_SYNC_SCOPES.deleteApu),
     createMaterial: (input) =>
       runAction(async () => {
         await useCases.createMaterial(requireUser(), input);
@@ -573,7 +574,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     deleteMaterial: (materialId) =>
       runAction(async () => {
         await useCases.deleteMaterial(requireUser(), materialId);
-      }, 'Material eliminado', ['materials']),
+      }, 'Material eliminado', MUTATION_SYNC_SCOPES.deleteMaterial),
     createLaborItem: (input) =>
       runAction(async () => {
         await useCases.createLaborItem(requireUser(), input);
@@ -585,7 +586,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     deleteLaborItem: (laborItemId) =>
       runAction(async () => {
         await useCases.deleteLaborItem(requireUser(), laborItemId);
-      }, 'Registro eliminado', ['labor']),
+      }, 'Registro eliminado', MUTATION_SYNC_SCOPES.deleteLaborItem),
     createStockItem: (input) =>
       runAction(async () => {
         await useCases.createStockItem(requireUser(), input);

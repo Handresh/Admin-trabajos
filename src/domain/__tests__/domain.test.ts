@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { compareDescDate, sortMostRecentFirst } from '../sorting';
 import {
   doesTableChangeRequireAuthCheck,
+  MUTATION_SYNC_SCOPES,
   tablesToWorkspaceScopes,
 } from '../realtimeScopes';
 import {
@@ -4064,5 +4065,48 @@ describe('Validación de cliente obligatorio al editar cotización (M-04)', () =
     ).rejects.toThrow(/seleccionar un cliente/i);
 
     expect(saveCalls).toBe(0);
+  });
+});
+
+describe('Alcances completos en refresco de caché parcial (M-05)', () => {
+  it('incluye todas las entidades afectadas en MUTATION_SYNC_SCOPES y los solicita en getVisibleWorkspaceForScopes', async () => {
+    expect(MUTATION_SYNC_SCOPES.updateQuote).toEqual(expect.arrayContaining(['quotes', 'projects']));
+    expect(MUTATION_SYNC_SCOPES.updateApu).toEqual(expect.arrayContaining(['apus', 'projects']));
+    expect(MUTATION_SYNC_SCOPES.deleteApu).toEqual(
+      expect.arrayContaining(['apus', 'projects', 'quotes']),
+    );
+    expect(MUTATION_SYNC_SCOPES.deleteProject).toEqual(
+      expect.arrayContaining(['projects', 'quotes', 'finance', 'logistics']),
+    );
+    expect(MUTATION_SYNC_SCOPES.deleteQuote).toEqual(
+      expect.arrayContaining(['quotes', 'projects', 'finance', 'logistics']),
+    );
+    expect(MUTATION_SYNC_SCOPES.deleteClient).toEqual(
+      expect.arrayContaining(['clients', 'finance']),
+    );
+    expect(MUTATION_SYNC_SCOPES.deleteMaterial).toEqual(
+      expect.arrayContaining(['materials', 'apus']),
+    );
+    expect(MUTATION_SYNC_SCOPES.deleteLaborItem).toEqual(
+      expect.arrayContaining(['labor', 'apus']),
+    );
+
+    const state = createCleanProductionSnapshot();
+    let requestedScopes: string[] = [];
+    const repo = {
+      environment: 'demo' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => structuredClone(state),
+      getPartialSnapshot: async (scopes: string[]) => {
+        requestedScopes = scopes;
+        return structuredClone(state);
+      },
+    } as unknown as DataRepository;
+
+    await new AppUseCases(repo).getVisibleWorkspaceForScopes(
+      adminUser,
+      MUTATION_SYNC_SCOPES.deleteProject,
+    );
+    expect(requestedScopes).toEqual(['projects', 'quotes', 'finance', 'logistics']);
   });
 });
