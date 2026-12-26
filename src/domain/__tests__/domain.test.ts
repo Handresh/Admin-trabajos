@@ -483,12 +483,12 @@ describe('Clientes: Persona Natural vs Empresa', () => {
       contactRut: ' 15.222.333-4 ',
       contactEmail: ' ana@sur.cl ',
       contactPhone: ' +56 9 8888 7777 ',
-      notes: 'Ignorado',
+      notes: '  Requiere orden de compra  ',
     });
     expect(normalized.name).toBe('Ana Gómez');
     expect(normalized.branchAddress).toBe('Sucursal 200');
     expect(normalized.contactRut).toBe('15.222.333-4');
-    expect(normalized.notes).toBe('');
+    expect(normalized.notes).toBe('Requiere orden de compra');
 
     const migrated = migrateLegacyClient({
       id: 'c-old',

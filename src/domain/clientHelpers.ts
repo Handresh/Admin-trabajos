@@ -90,7 +90,7 @@ export function normalizeClientFields(input: ClientInput): ClientInput {
     contactRut: formatChileanRut(input.contactRut),
     contactEmail: input.contactEmail.trim(),
     contactPhone: input.contactPhone.trim(),
-    notes: '',
+    notes: input.notes.trim(),
   };
 }
 

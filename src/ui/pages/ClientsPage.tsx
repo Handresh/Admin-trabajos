@@ -332,6 +332,12 @@ export const ClientsPage: React.FC = () => {
                         </p>
                       </div>
                     </div>
+
+                    {selectedClient.notes && (
+                      <p className="rounded-xl border border-black/[0.06] bg-[#FAFAFC] p-3 text-xs text-[#48484A]">
+                        {selectedClient.notes}
+                      </p>
+                    )}
                   </div>
                 ) : (
                   <>
@@ -473,7 +479,7 @@ export const ClientsPage: React.FC = () => {
                 <div>
                   <p className="text-sm font-semibold text-[#1D1D1F]">Empresa</p>
                   <p className="mt-0.5 text-xs text-[#6E6E73]">
-                    Razón social, RUT, dirección matriz/local y datos del contacto.
+                    Razón social, RUT, dirección matriz/local, contacto y notas.
                   </p>
                 </div>
               </button>
@@ -697,6 +703,17 @@ export const ClientsPage: React.FC = () => {
                       />
                     </div>
                   </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#48484A]">Notas</label>
+                  <textarea
+                    rows={3}
+                    className="mac-input"
+                    value={form.notes}
+                    onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                    placeholder="Observaciones o indicaciones del cliente…"
+                  />
                 </div>
               </div>
             )}
