@@ -305,62 +305,45 @@ export class SupabaseDataRepository implements DataRepository {
     return profile;
   }
 
-  async signUp(
-    fullName: string,
-    email: string,
-    password: string,
-  ): Promise<{ profile: Profile | null; needsEmailConfirmation: boolean }> {
-    const cleanName = fullName.trim();
-    const cleanEmail = email.trim().toLowerCase();
-    if (!cleanName) {
-      throw new Error('Ingresa tu nombre completo.');
-    }
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      throw new Error('Ingresa un correo electrónico válido.');
-    }
-    if (password.length < 6) {
-      throw new Error('La contraseña debe tener al menos 6 caracteres.');
+  async createProfile(
+    profile: Profile,
+    _summary?: string,
+    password?: string,
+  ): Promise<Profile> {
+    if (!password || password.length < 6) {
+      throw new Error('La contraseña inicial debe tener al menos 6 caracteres.');
     }
 
-    const emailRedirectTo =
-      typeof window !== 'undefined'
-        ? `${window.location.origin}${window.location.pathname}`
-        : undefined;
-
-    const { data, error } = await this.client.auth.signUp({
-      email: cleanEmail,
-      password,
-      options: {
-        data: { full_name: cleanName },
-        emailRedirectTo,
+    const { data, error } = await this.client.functions.invoke('admin-create-user', {
+      body: {
+        fullName: profile.fullName,
+        email: profile.email,
+        password,
+        role: profile.role,
+        jobTitle: profile.jobTitle,
       },
     });
-    if (error) {
-      throw new Error(error.message);
-    }
 
-    if (data.session && data.user) {
-      const profile = await this.fetchProfileById(data.user.id);
-      if (profile) {
-        const deviceId = this.getOrCreateDeviceId();
-        const sessionToken = createSessionToken();
-        const { data: claimData, error: claimError } = await this.client.rpc(
-          'claim_active_session',
-          {
-            p_app_name: this.appName,
-            p_device_id: deviceId,
-            p_session_token: sessionToken,
-            p_device_label: getCurrentDeviceLabel(),
-          },
-        );
-        if (!claimError && (claimData as { allowed?: boolean } | null)?.allowed) {
-          this.setStoredSessionToken(sessionToken);
-          this.setAuthNotice(null);
+    if (error) {
+      let detailedMessage = error.message;
+      const context = (error as { context?: Response }).context;
+      if (context && typeof context.json === 'function') {
+        try {
+          const payload = (await context.json()) as { error?: string } | null;
+          if (payload?.error) detailedMessage = payload.error;
+        } catch {
+          // Mantener mensaje original si el cuerpo no es JSON
         }
       }
-      return { profile, needsEmailConfirmation: false };
+      throw new Error(detailedMessage || 'No se pudo crear el usuario.');
     }
-    return { profile: null, needsEmailConfirmation: true };
+
+    const result = data as { ok?: boolean; error?: string; profile?: Profile } | null;
+    if (!result?.ok || !result.profile) {
+      throw new Error(result?.error || 'No se pudo crear el usuario.');
+    }
+
+    return result.profile;
   }
 
   async signOut(): Promise<void> {

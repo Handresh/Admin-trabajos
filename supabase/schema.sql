@@ -515,23 +515,30 @@ set search_path = public
 as $$
 declare
   assigned_role text;
+  assigned_active boolean;
 begin
   if not exists (select 1 from public.profiles) then
     assigned_role := 'admin';
+    assigned_active := true;
   else
-    assigned_role := coalesce(new.raw_app_meta_data ->> 'role', 'employee');
+    assigned_role := case
+      when coalesce(new.raw_app_meta_data ->> 'role', '') = 'admin' then 'admin'
+      else 'employee'
+    end;
+    assigned_active := coalesce((new.raw_app_meta_data ->> 'active')::boolean, false);
   end if;
 
-  insert into public.profiles (id, full_name, email, role, job_title)
+  insert into public.profiles (id, full_name, email, role, job_title, active)
   values (
     new.id,
-    coalesce(new.raw_user_meta_data ->> 'full_name', split_part(new.email, '@', 1)),
-    new.email,
+    coalesce(nullif(trim(new.raw_user_meta_data ->> 'full_name'), ''), split_part(new.email, '@', 1)),
+    lower(trim(new.email)),
     assigned_role,
     case
-      when assigned_role = 'admin' then 'Administrador General'
-      else coalesce(new.raw_user_meta_data ->> 'job_title', 'Técnico')
-    end
+      when assigned_role = 'admin' then coalesce(nullif(trim(new.raw_user_meta_data ->> 'job_title'), ''), 'Administrador General')
+      else coalesce(nullif(trim(new.raw_user_meta_data ->> 'job_title'), ''), 'Técnico')
+    end,
+    assigned_active
   )
   on conflict (id) do nothing;
   return new;

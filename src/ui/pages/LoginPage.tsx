@@ -1,18 +1,13 @@
 import React, { useState } from 'react';
-import { AlertTriangle, Briefcase, CheckCircle2, Lock, UserPlus } from 'lucide-react';
+import { AlertTriangle, Briefcase, Lock } from 'lucide-react';
 import { isSessionConflictMessage } from '@/domain/sessionHelpers';
 import { useApp } from '@/state/AppContext';
 
-type AuthMode = 'login' | 'register';
-
 export const LoginPage: React.FC = () => {
-  const { signIn, signUp, environment, authNotice, clearAuthNotice } = useApp();
-  const [authMode, setAuthMode] = useState<AuthMode>('login');
-  const [fullName, setFullName] = useState('');
+  const { signIn, environment, authNotice, clearAuthNotice } = useApp();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [confirmationEmail, setConfirmationEmail] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const displayAlert = errorMessage || authNotice;
@@ -26,19 +21,9 @@ export const LoginPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
-    setConfirmationEmail(null);
     clearAlerts();
     try {
-      if (authMode === 'login') {
-        await signIn(email, password);
-      } else {
-        const res = await signUp(fullName, email, password);
-        if (res.needsEmailConfirmation) {
-          setConfirmationEmail(email.trim().toLowerCase());
-          setAuthMode('login');
-          setPassword('');
-        }
-      }
+      await signIn(email, password);
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : 'No se pudo iniciar sesión. Intenta nuevamente.',
@@ -70,39 +55,6 @@ export const LoginPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="mb-4 grid grid-cols-2 gap-1 rounded-[10px] bg-black/[0.055] p-1">
-          <button
-            type="button"
-            onClick={() => {
-              setAuthMode('login');
-              setConfirmationEmail(null);
-              clearAlerts();
-            }}
-            className={`rounded-[8px] py-1.5 text-xs font-medium transition ${
-              authMode === 'login'
-                ? 'bg-white text-[#1D1D1F] shadow-sm'
-                : 'text-[#6E6E73] hover:text-[#1D1D1F]'
-            }`}
-          >
-            Iniciar sesión
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setAuthMode('register');
-              setConfirmationEmail(null);
-              clearAlerts();
-            }}
-            className={`rounded-[8px] py-1.5 text-xs font-medium transition ${
-              authMode === 'register'
-                ? 'bg-white text-[#1D1D1F] shadow-sm'
-                : 'text-[#6E6E73] hover:text-[#1D1D1F]'
-            }`}
-          >
-            Crear cuenta
-          </button>
-        </div>
-
         {displayAlert && (
           <div
             role="alert"
@@ -126,33 +78,7 @@ export const LoginPage: React.FC = () => {
           </div>
         )}
 
-        {confirmationEmail && (
-          <div className="mb-4 flex items-start gap-2 rounded-xl border border-[#34C759]/30 bg-[#34C759]/10 p-3 text-xs text-[#1E7E34]">
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>
-              Cuenta creada. Revisa tu correo <strong>{confirmationEmail}</strong> para confirmar tu
-              registro y luego inicia sesión.
-            </span>
-          </div>
-        )}
-
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
-          {authMode === 'register' && (
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[#48484A]">
-                Nombre completo
-              </label>
-              <input
-                type="text"
-                required
-                className="mac-input"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="Ej: Andrés Abascal"
-              />
-            </div>
-          )}
-
           <div>
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Correo</label>
             <input
@@ -169,13 +95,10 @@ export const LoginPage: React.FC = () => {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#48484A]">
-              Contraseña {authMode === 'register' ? '(mín. 6 caracteres)' : ''}
-            </label>
+            <label className="mb-1 block text-xs font-medium text-[#48484A]">Contraseña</label>
             <input
               type="password"
               required
-              minLength={authMode === 'register' ? 6 : undefined}
               className="mac-input"
               value={password}
               onChange={(e) => {
@@ -186,29 +109,16 @@ export const LoginPage: React.FC = () => {
             />
           </div>
 
-          {authMode === 'register' && (
-            <p className="rounded-lg bg-[#F5F5F7] px-3 py-2 text-[11px] text-[#6E6E73]">
-              La primera cuenta creada queda automáticamente como <strong>Administrador</strong>.
-            </p>
-          )}
-
           <button type="submit" disabled={submitting} className="mac-btn-primary w-full">
-            {authMode === 'login' ? (
-              <Lock className="h-4 w-4" />
-            ) : (
-              <UserPlus className="h-4 w-4" />
-            )}
-            <span>
-              {submitting
-                ? authMode === 'login'
-                  ? 'Ingresando…'
-                  : 'Creando cuenta…'
-                : authMode === 'login'
-                  ? 'Iniciar sesión'
-                  : 'Crear cuenta'}
-            </span>
+            <Lock className="h-4 w-4" />
+            <span>{submitting ? 'Ingresando…' : 'Iniciar sesión'}</span>
           </button>
         </form>
+
+        <p className="mt-4 rounded-lg bg-[#F5F5F7] px-3 py-2 text-center text-[11px] text-[#6E6E73]">
+          El acceso es exclusivo para cuentas autorizadas. Solicita tu usuario al Administrador
+          desde el módulo <strong>Equipo</strong>.
+        </p>
       </div>
     </div>
   );

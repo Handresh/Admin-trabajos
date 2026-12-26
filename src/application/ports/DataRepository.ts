@@ -27,11 +27,6 @@ export interface DataRepository {
   getPartialSnapshot?(scopes: WorkspaceSyncScope[]): Promise<WorkspaceSnapshot>;
   getCurrentUser(): Promise<Profile | null>;
   signIn(email: string, password: string): Promise<Profile>;
-  signUp?(
-    fullName: string,
-    email: string,
-    password: string,
-  ): Promise<{ profile: Profile | null; needsEmailConfirmation: boolean }>;
   signOut(): Promise<void>;
   consumeAuthNotice?(): string | null;
   forceReleaseUserSession?(targetUserId: string, appName?: SessionAppName): Promise<void>;
@@ -84,7 +79,7 @@ export interface DataRepository {
   ): Promise<FinanceRecurringExpense>;
   deleteFinanceRecurringExpense(itemId: string, summary?: string): Promise<void>;
 
-  createProfile?(profile: Profile, summary?: string): Promise<Profile>;
+  createProfile?(profile: Profile, summary?: string, password?: string): Promise<Profile>;
   updateProfile(profile: Profile, summary?: string): Promise<Profile>;
   saveCompanySettings(settings: CompanySettings, summary?: string): Promise<CompanySettings>;
 

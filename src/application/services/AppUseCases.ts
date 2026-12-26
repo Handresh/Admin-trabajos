@@ -1205,18 +1205,20 @@ export class AppUseCases {
       throw new Error('Solo el Administrador puede agregar usuarios.');
     }
     if (!this.repo.createProfile) {
-      throw new Error(
-        'En modo Supabase, invita nuevos usuarios desde Authentication → Users en tu panel.',
-      );
+      throw new Error('No se encontró soporte para crear usuarios en este entorno.');
     }
 
     const fullName = input.fullName.trim();
     const email = input.email.trim().toLowerCase();
+    const password = input.password ?? '';
     if (!fullName) {
       throw new Error('El nombre completo es obligatorio.');
     }
     if (!email || !email.includes('@')) {
       throw new Error('Ingresa un correo electrónico válido.');
+    }
+    if (this.repo.mode === 'supabase' && password.length < 6) {
+      throw new Error('La contraseña inicial debe tener al menos 6 caracteres.');
     }
 
     const newProfile: Profile = {
@@ -1229,7 +1231,11 @@ export class AppUseCases {
       createdAt: nowIso(),
     };
 
-    return this.repo.createProfile(newProfile, `Nuevo usuario: ${newProfile.fullName}`);
+    return this.repo.createProfile(
+      newProfile,
+      `Nuevo usuario: ${newProfile.fullName}`,
+      password,
+    );
   }
 
   async updateTeamMemberRole(

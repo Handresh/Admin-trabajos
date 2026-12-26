@@ -38,6 +38,7 @@ export type ClientType = 'persona_natural' | 'empresa';
 export interface CreateProfileInput {
   fullName: string;
   email: string;
+  password?: string;
   role: UserRole;
   jobTitle: string;
 }

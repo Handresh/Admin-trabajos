@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Building, LogOut, Plus, RotateCcw, ShieldCheck, UserCheck } from 'lucide-react';
+import { Building, Eye, EyeOff, LogOut, Plus, RotateCcw, ShieldCheck, UserCheck } from 'lucide-react';
 import { canManageTeam } from '@/domain/permissions';
 import { SESSION_APP_LABELS } from '@/domain/sessionHelpers';
 import type { CreateProfileInput, SessionAppName } from '@/domain/types';
@@ -24,10 +24,12 @@ export const TeamPage: React.FC = () => {
   const [newMember, setNewMember] = useState<CreateProfileInput>({
     fullName: '',
     email: '',
+    password: '',
     role: 'employee',
     jobTitle: '',
   });
   const [creatingMember, setCreatingMember] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
 
   const [companyForm, setCompanyForm] = useState(() => ({
     companyName: workspace?.company.companyName ?? '',
@@ -53,7 +55,8 @@ export const TeamPage: React.FC = () => {
     setCreatingMember(true);
     try {
       await createTeamMember(newMember);
-      setNewMember({ fullName: '', email: '', role: 'employee', jobTitle: '' });
+      setNewMember({ fullName: '', email: '', password: '', role: 'employee', jobTitle: '' });
+      setShowNewPassword(false);
     } finally {
       setCreatingMember(false);
     }
@@ -248,66 +251,89 @@ export const TeamPage: React.FC = () => {
           })}
         </div>
 
-        {mode === 'local' && (
-          <form
-            onSubmit={(e) => void handleCreateMember(e)}
-            className="mt-4 space-y-3 rounded-xl border border-black/[0.07] bg-[#FAFAFC] p-3.5"
-          >
-            <p className="text-xs font-semibold text-[#1D1D1F]">Agregar miembro al equipo</p>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <input
-                required
-                className="mac-input !py-1.5 text-xs"
-                placeholder="Nombre completo *"
-                value={newMember.fullName}
-                onChange={(e) => setNewMember({ ...newMember, fullName: e.target.value })}
-              />
-              <input
-                type="email"
-                required
-                className="mac-input !py-1.5 text-xs"
-                placeholder="Correo electrónico *"
-                value={newMember.email}
-                onChange={(e) => setNewMember({ ...newMember, email: e.target.value })}
-              />
-              <input
-                className="mac-input !py-1.5 text-xs"
-                placeholder="Cargo (ej: Técnico, Supervisor)"
-                value={newMember.jobTitle}
-                onChange={(e) => setNewMember({ ...newMember, jobTitle: e.target.value })}
-              />
-              <MacSelect
-                size="sm"
-                value={newMember.role}
-                onChange={(val) =>
-                  setNewMember({
-                    ...newMember,
-                    role: val as 'admin' | 'employee',
-                  })
-                }
-                options={[
-                  { value: 'employee', label: 'Empleado / Técnico' },
-                  { value: 'admin', label: 'Administrador' },
-                ]}
-              />
-            </div>
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={creatingMember}
-                className="mac-btn-primary !px-3 !py-1.5 text-xs"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>{creatingMember ? 'Agregando…' : 'Agregar usuario'}</span>
-              </button>
-            </div>
-          </form>
-        )}
+        <form
+          onSubmit={(e) => void handleCreateMember(e)}
+          className="mt-4 space-y-3 rounded-xl border border-black/[0.07] bg-[#FAFAFC] p-3.5"
+        >
+          <p className="text-xs font-semibold text-[#1D1D1F]">Agregar miembro al equipo</p>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <input
+              required
+              className="mac-input !py-1.5 text-xs"
+              placeholder="Nombre completo *"
+              value={newMember.fullName}
+              onChange={(e) => setNewMember({ ...newMember, fullName: e.target.value })}
+            />
+            <input
+              type="email"
+              required
+              className="mac-input !py-1.5 text-xs"
+              placeholder="Correo electrónico *"
+              value={newMember.email}
+              onChange={(e) => setNewMember({ ...newMember, email: e.target.value })}
+            />
+            <input
+              className="mac-input !py-1.5 text-xs"
+              placeholder="Cargo (ej: Técnico, Supervisor)"
+              value={newMember.jobTitle}
+              onChange={(e) => setNewMember({ ...newMember, jobTitle: e.target.value })}
+            />
+            <MacSelect
+              size="sm"
+              value={newMember.role}
+              onChange={(val) =>
+                setNewMember({
+                  ...newMember,
+                  role: val as 'admin' | 'employee',
+                })
+              }
+              options={[
+                { value: 'employee', label: 'Empleado / Técnico' },
+                { value: 'admin', label: 'Administrador' },
+              ]}
+            />
+            {mode === 'supabase' && (
+              <div className="relative sm:col-span-2">
+                <input
+                  type={showNewPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  className="mac-input !py-1.5 pr-9 text-xs"
+                  placeholder="Contraseña inicial * (mín. 6 caracteres)"
+                  value={newMember.password ?? ''}
+                  onChange={(e) => setNewMember({ ...newMember, password: e.target.value })}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPassword((prev) => !prev)}
+                  aria-label={showNewPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8E8E93] hover:text-[#1D1D1F]"
+                >
+                  {showNewPassword ? (
+                    <EyeOff className="h-3.5 w-3.5" />
+                  ) : (
+                    <Eye className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </div>
+            )}
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={creatingMember}
+              className="mac-btn-primary !px-3 !py-1.5 text-xs"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>{creatingMember ? 'Agregando…' : 'Agregar usuario'}</span>
+            </button>
+          </div>
+        </form>
 
         <div className="mt-4 rounded-xl border border-[#007AFF]/20 bg-[#007AFF]/[0.06] p-3 text-xs text-[#48484A]">
           {mode === 'local'
             ? 'Al agregar usuarios, podrás seleccionarlos desde la barra superior o abrir otra pestaña para trabajar en tiempo real.'
-            : 'Para invitar nuevos usuarios en producción, créalos desde Authentication → Users en tu panel de Supabase; su perfil aparecerá aquí automáticamente.'}
+            : 'Los usuarios creados aquí quedan activos de inmediato para iniciar sesión en WorkDesk y WorkDesk Gastos con el correo y contraseña asignados.'}
         </div>
       </section>
 

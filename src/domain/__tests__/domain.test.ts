@@ -2673,3 +2673,68 @@ describe('Scopes de sincronización en tiempo real', () => {
     expect(visible.activeSessions).toEqual([]);
   });
 });
+
+describe('Creación de usuarios exclusiva para Administrador (S-01)', () => {
+  it('rechaza creación por empleado y exige contraseña mínima de 6 caracteres en Supabase', async () => {
+    const createdCalls: Array<{ email: string; role: string; password?: string }> = [];
+    const supaRepo = {
+      environment: 'production' as const,
+      mode: 'supabase' as const,
+      createProfile: async (profile: typeof adminUser, _summary?: string, password?: string) => {
+        createdCalls.push({ email: profile.email, role: profile.role, password });
+        return profile;
+      },
+    } as unknown as DataRepository;
+
+    const supaUseCases = new AppUseCases(supaRepo);
+    await expect(
+      supaUseCases.createTeamMember(employeeA, {
+        fullName: 'Intruso',
+        email: 'intruso@empresa.cl',
+        password: 'password123',
+        role: 'employee',
+        jobTitle: 'Técnico',
+      }),
+    ).rejects.toThrow(/Administrador/);
+
+    await expect(
+      supaUseCases.createTeamMember(adminUser, {
+        fullName: 'Nuevo Técnico',
+        email: 'nuevo@empresa.cl',
+        password: '123',
+        role: 'employee',
+        jobTitle: 'Técnico',
+      }),
+    ).rejects.toThrow(/6 caracteres/);
+
+    const created = await supaUseCases.createTeamMember(adminUser, {
+      fullName: 'Nuevo Técnico',
+      email: 'NUEVO@empresa.cl',
+      password: 'password123',
+      role: 'employee',
+      jobTitle: 'Técnico',
+    });
+    expect(created.email).toBe('nuevo@empresa.cl');
+    expect(created.active).toBe(true);
+    expect(createdCalls).toEqual([
+      { email: 'nuevo@empresa.cl', role: 'employee', password: 'password123' },
+    ]);
+
+    const localCalls: string[] = [];
+    const localRepo = {
+      environment: 'demo' as const,
+      mode: 'local' as const,
+      createProfile: async (profile: typeof adminUser) => {
+        localCalls.push(profile.email);
+        return profile;
+      },
+    } as unknown as DataRepository;
+    await new AppUseCases(localRepo).createTeamMember(adminUser, {
+      fullName: 'Demo Local',
+      email: 'local@empresa.cl',
+      role: 'employee',
+      jobTitle: 'Técnico',
+    });
+    expect(localCalls).toEqual(['local@empresa.cl']);
+  });
+});
