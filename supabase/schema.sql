@@ -1578,3 +1578,378 @@ end;
 $$;
 
 alter table public.user_active_sessions replica identity full;
+
+-- -----------------------------------------------------------------------------
+-- 6. Supabase Storage (buckets documents y receipts + políticas RLS)
+-- -----------------------------------------------------------------------------
+create schema if not exists private;
+revoke all on schema private from public, anon;
+grant usage on schema private to authenticated;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'documents',
+  'documents',
+  false,
+  26214400,
+  array[
+    'application/pdf',
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.oasis.opendocument.text',
+    'application/rtf',
+    'text/rtf',
+    'text/plain',
+    'text/markdown',
+    'text/csv',
+    'application/csv',
+    'text/comma-separated-values',
+    'application/vnd.ms-excel',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.oasis.opendocument.spreadsheet',
+    'application/vnd.ms-powerpoint',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+    'image/gif',
+    'image/vnd.dwg',
+    'image/vnd.dxf',
+    'application/acad',
+    'application/x-acad',
+    'application/autocad_dwg',
+    'application/dwg',
+    'application/x-dwg',
+    'application/dxf',
+    'application/x-dxf',
+    'application/zip',
+    'application/x-zip-compressed',
+    'application/vnd.rar',
+    'application/x-rar-compressed',
+    'application/x-rar',
+    'application/x-7z-compressed',
+    'application/octet-stream'
+  ]
+)
+on conflict (id) do update set
+  public = excluded.public,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'receipts',
+  'receipts',
+  false,
+  8388608,
+  array[
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+    'application/pdf'
+  ]
+)
+on conflict (id) do update set
+  public = excluded.public,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+create or replace function private.is_active_user()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where id = (select auth.uid())
+      and active = true
+  );
+$$;
+
+create or replace function private.is_allowed_document_name(object_name text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    object_name is not null
+    and trim(object_name) <> ''
+    and left(object_name, 1) <> '/'
+    and position('..' in object_name) = 0
+    and position(E'\\' in object_name) = 0
+    and array_length(storage.foldername(object_name), 1) = 2
+    and (storage.foldername(object_name))[1] = (select auth.uid())::text
+    and (
+      (storage.foldername(object_name))[2] = 'quotes'
+      or (
+        (storage.foldername(object_name))[2] = 'projects'
+        and public.is_admin()
+      )
+    )
+    and lower(coalesce(storage.extension(object_name), '')) in (
+      'pdf', 'doc', 'docx', 'odt', 'rtf', 'txt', 'md',
+      'xls', 'xlsx', 'ods', 'csv',
+      'ppt', 'pptx',
+      'dwg', 'dxf',
+      'jpg', 'jpeg', 'png', 'webp', 'gif',
+      'zip', 'rar', '7z'
+    );
+$$;
+
+create or replace function private.can_read_document_object(object_name text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case
+    when object_name is null or trim(object_name) = '' then false
+    when public.is_admin() then true
+    when not private.is_active_user() then false
+    else (
+      (storage.foldername(object_name))[1] = (select auth.uid())::text
+      or exists (
+        select 1
+        from public.quotes q
+        where q.created_by = (select auth.uid())
+          and jsonb_typeof(q.attachments) = 'array'
+          and q.attachments @> jsonb_build_array(jsonb_build_object('storagePath', object_name))
+      )
+      or exists (
+        select 1
+        from public.project_assignments pa
+        join public.projects p on p.id = pa.project_id
+        where pa.user_id = (select auth.uid())
+          and (
+            (
+              jsonb_typeof(p.attachments) = 'array'
+              and p.attachments @> jsonb_build_array(jsonb_build_object('storagePath', object_name))
+            )
+            or exists (
+              select 1
+              from public.quotes q
+              where q.id = p.quote_id
+                and jsonb_typeof(q.attachments) = 'array'
+                and q.attachments @> jsonb_build_array(jsonb_build_object('storagePath', object_name))
+            )
+          )
+      )
+    )
+  end;
+$$;
+
+create or replace function private.can_delete_document_object(object_name text, object_owner uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case
+    when object_name is null or trim(object_name) = '' then false
+    when public.is_admin() then true
+    when not private.is_active_user() then false
+    else (
+      (storage.foldername(object_name))[1] = (select auth.uid())::text
+      and (object_owner = (select auth.uid()) or object_owner is null)
+      and not exists (
+        select 1
+        from public.projects p
+        where jsonb_typeof(p.attachments) = 'array'
+          and p.attachments @> jsonb_build_array(jsonb_build_object('storagePath', object_name))
+      )
+      and not exists (
+        select 1
+        from public.quotes q
+        where jsonb_typeof(q.attachments) = 'array'
+          and q.attachments @> jsonb_build_array(jsonb_build_object('storagePath', object_name))
+          and (
+            q.created_by is distinct from (select auth.uid())
+            or q.status <> 'borrador'
+          )
+      )
+    )
+  end;
+$$;
+
+create or replace function private.is_allowed_receipt_name(object_name text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    object_name is not null
+    and trim(object_name) <> ''
+    and left(object_name, 1) <> '/'
+    and position('..' in object_name) = 0
+    and position(E'\\' in object_name) = 0
+    and array_length(storage.foldername(object_name), 1) = 1
+    and (storage.foldername(object_name))[1] = (select auth.uid())::text
+    and lower(coalesce(storage.extension(object_name), '')) in ('jpg', 'jpeg', 'png', 'webp', 'pdf')
+    and (
+      public.is_admin()
+      or split_part(storage.filename(object_name), '-', 1) in ('exp', 'adv')
+    );
+$$;
+
+create or replace function private.can_read_receipt_object(object_name text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case
+    when object_name is null or trim(object_name) = '' then false
+    when public.is_admin() then true
+    when not private.is_active_user() then false
+    else (
+      (storage.foldername(object_name))[1] = (select auth.uid())::text
+      or exists (
+        select 1
+        from public.project_expenses pe
+        where pe.receipt_path = object_name
+          and public.is_assigned_to_project(pe.project_id)
+      )
+      or exists (
+        select 1
+        from public.project_advances pa
+        where pa.receipt_path = object_name
+          and public.is_assigned_to_project(pa.project_id)
+      )
+      or exists (
+        select 1
+        from public.finance_transactions ft
+        where ft.receipt_path = object_name
+          and ft.tx_type = 'ingreso'
+          and ft.project_id is not null
+          and ft.category in ('abono_proyecto', 'anticipo')
+          and public.is_assigned_to_project(ft.project_id)
+      )
+      or exists (
+        select 1
+        from public.logistics_purchases lp
+        where lp.receipt_path = object_name
+      )
+    )
+  end;
+$$;
+
+create or replace function private.can_delete_receipt_object(object_name text, object_owner uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case
+    when object_name is null or trim(object_name) = '' then false
+    when public.is_admin() then true
+    when not private.is_active_user() then false
+    else (
+      (storage.foldername(object_name))[1] = (select auth.uid())::text
+      and (object_owner = (select auth.uid()) or object_owner is null)
+      and not exists (
+        select 1
+        from public.finance_transactions ft
+        where ft.receipt_path = object_name
+      )
+      and not exists (
+        select 1
+        from public.project_advances pa
+        where pa.receipt_path = object_name
+      )
+      and not exists (
+        select 1
+        from public.project_expenses pe
+        where pe.receipt_path = object_name
+          and pe.created_by is distinct from (select auth.uid())
+      )
+      and not exists (
+        select 1
+        from public.logistics_purchases lp
+        where lp.receipt_path = object_name
+          and lp.created_by is distinct from (select auth.uid())
+      )
+    )
+  end;
+$$;
+
+revoke all on function private.is_active_user() from public, anon;
+grant execute on function private.is_active_user() to authenticated;
+
+revoke all on function private.is_allowed_document_name(text) from public, anon;
+grant execute on function private.is_allowed_document_name(text) to authenticated;
+
+revoke all on function private.can_read_document_object(text) from public, anon;
+grant execute on function private.can_read_document_object(text) to authenticated;
+
+revoke all on function private.can_delete_document_object(text, uuid) from public, anon;
+grant execute on function private.can_delete_document_object(text, uuid) to authenticated;
+
+revoke all on function private.is_allowed_receipt_name(text) from public, anon;
+grant execute on function private.is_allowed_receipt_name(text) to authenticated;
+
+revoke all on function private.can_read_receipt_object(text) from public, anon;
+grant execute on function private.can_read_receipt_object(text) to authenticated;
+
+revoke all on function private.can_delete_receipt_object(text, uuid) from public, anon;
+grant execute on function private.can_delete_receipt_object(text, uuid) to authenticated;
+
+drop policy if exists "documents_select" on storage.objects;
+create policy "documents_select" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'documents' and private.can_read_document_object(name));
+
+drop policy if exists "documents_insert" on storage.objects;
+create policy "documents_insert" on storage.objects
+  for insert to authenticated
+  with check (
+    bucket_id = 'documents'
+    and private.is_active_user()
+    and private.is_allowed_document_name(name)
+  );
+
+drop policy if exists "documents_update" on storage.objects;
+create policy "documents_update" on storage.objects
+  for update to authenticated
+  using (bucket_id = 'documents' and public.is_admin())
+  with check (bucket_id = 'documents' and public.is_admin());
+
+drop policy if exists "documents_delete" on storage.objects;
+create policy "documents_delete" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'documents' and private.can_delete_document_object(name, owner));
+
+drop policy if exists "receipts_select" on storage.objects;
+create policy "receipts_select" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'receipts' and private.can_read_receipt_object(name));
+
+drop policy if exists "receipts_insert" on storage.objects;
+create policy "receipts_insert" on storage.objects
+  for insert to authenticated
+  with check (
+    bucket_id = 'receipts'
+    and private.is_active_user()
+    and private.is_allowed_receipt_name(name)
+  );
+
+drop policy if exists "receipts_update" on storage.objects;
+create policy "receipts_update" on storage.objects
+  for update to authenticated
+  using (bucket_id = 'receipts' and public.is_admin())
+  with check (bucket_id = 'receipts' and public.is_admin());
+
+drop policy if exists "receipts_delete" on storage.objects;
+create policy "receipts_delete" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'receipts' and private.can_delete_receipt_object(name, owner));
