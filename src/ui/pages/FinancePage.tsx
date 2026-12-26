@@ -21,7 +21,7 @@ import {
   Upload,
   Wallet,
 } from 'lucide-react';
-import { formatCLP, formatDateCL } from '@/domain/currency';
+import { formatCLP, formatDateCL, getCurrentMonthISO, getTodayISO } from '@/domain/currency';
 import {
   buildFinanceLedgerCsv,
   buildUnifiedLedger,
@@ -97,7 +97,7 @@ export const FinancePage: React.FC = () => {
   } = useApp();
 
   const [tab, setTab] = useState<FinanceTab>('summary');
-  const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [selectedMonth, setSelectedMonth] = useState(() => getCurrentMonthISO());
   const [showAllHistory, setShowAllHistory] = useState(false);
 
   const [movSearch, setMovSearch] = useState('');
@@ -135,7 +135,7 @@ export const FinancePage: React.FC = () => {
   const [recModalOpen, setRecModalOpen] = useState(false);
   const [editingRec, setEditingRec] = useState<FinanceRecurringExpense | null>(null);
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = getTodayISO();
   const activePeriod = showAllHistory && tab !== 'iva' ? 'all' : selectedMonth;
 
   const unifiedLedger = useMemo(() => {

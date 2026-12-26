@@ -1,4 +1,5 @@
 import { calculateApuTotals } from '@/domain/apuCalculator';
+import { getTodayISO } from '@/domain/currency';
 import { calculateQuoteTotals } from '@/domain/quoteCalculator';
 import type { WorkspaceSnapshot } from '@/domain/types';
 
@@ -9,7 +10,7 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
     d.setDate(d.getDate() + daysOffset);
     return d.toISOString();
   };
-  const dateOnly = (daysOffset = 0) => iso(daysOffset).slice(0, 10);
+  const dateOnly = (daysOffset = 0) => getTodayISO(daysOffset, now);
 
   const adminId = 'user-admin-1';
   const matiasId = 'user-emp-1';

@@ -13,7 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import { getClientDisplayName } from '@/domain/clientHelpers';
-import { formatCLP, formatDateCL, formatDateTimeCL } from '@/domain/currency';
+import { formatCLP, formatDateCL, formatDateTimeCL, getTodayISO } from '@/domain/currency';
 import { mergeUniqueAttachments } from '@/domain/documentHelpers';
 import {
   canCreateDirectProject,
@@ -78,7 +78,7 @@ export const ProjectsPage: React.FC = () => {
     address: '',
     status: 'pendiente',
     priority: 'media',
-    startDate: new Date().toISOString().slice(0, 10),
+    startDate: getTodayISO(),
     dueDate: '',
     budgetAmount: null,
     assignedUserIds: [],
@@ -110,8 +110,6 @@ export const ProjectsPage: React.FC = () => {
     canSeeBudget && previewQuoteId ? quoteById.get(previewQuoteId) ?? null : null;
 
   const openCreateModal = () => {
-    const due = new Date();
-    due.setDate(due.getDate() + 14);
     setCreateForm({
       clientId: workspace.clients[0]?.id ?? '',
       title: '',
@@ -119,8 +117,8 @@ export const ProjectsPage: React.FC = () => {
       address: '',
       status: 'pendiente',
       priority: 'media',
-      startDate: new Date().toISOString().slice(0, 10),
-      dueDate: due.toISOString().slice(0, 10),
+      startDate: getTodayISO(),
+      dueDate: getTodayISO(14),
       budgetAmount: null,
       assignedUserIds: [],
       tasks: [],

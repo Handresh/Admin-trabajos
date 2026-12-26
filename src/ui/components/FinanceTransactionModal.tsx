@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { formatCLP } from '@/domain/currency';
+import { formatCLP, getTodayISO } from '@/domain/currency';
 import {
   calculateTaxBreakdown,
   FINANCE_DOCUMENT_TYPE_LABELS,
@@ -50,7 +50,7 @@ export const FinanceTransactionModal: React.FC<FinanceTransactionModalProps> = (
   const [category, setCategory] = useState<string>('arriendo');
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
-  const [txDate, setTxDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [txDate, setTxDate] = useState(() => getTodayISO());
   const [paymentMethod, setPaymentMethod] = useState<FinancePaymentMethod>('transferencia');
   const [documentType, setDocumentType] = useState<FinanceDocumentType>('factura');
   const [documentRef, setDocumentRef] = useState('');
@@ -83,7 +83,7 @@ export const FinanceTransactionModal: React.FC<FinanceTransactionModalProps> = (
       setCategory(initialCategory);
       setDescription('');
       setAmount('');
-      setTxDate(new Date().toISOString().slice(0, 10));
+      setTxDate(getTodayISO());
       setPaymentMethod('transferencia');
       setDocumentType(
         defaultTxType === 'retiro_socio' || initialCategory === 'abono_proyecto'

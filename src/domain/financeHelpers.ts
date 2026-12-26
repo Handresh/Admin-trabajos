@@ -1,5 +1,10 @@
 import { getClientDisplayName } from './clientHelpers';
-import { DEFAULT_TAX_PERCENT, roundCLP } from './currency';
+import {
+  DEFAULT_TAX_PERCENT,
+  getTodayISO,
+  isoTimestampToLocalDate,
+  roundCLP,
+} from './currency';
 import {
   calculateProjectFinanceExpenses,
   calculateProjectFinanceIncome,
@@ -181,7 +186,7 @@ export function validateFinanceRecurringInput(input: FinanceRecurringExpenseInpu
 
 export function getEffectiveObligationStatus(
   obligation: Pick<FinanceObligation, 'status' | 'dueDate'>,
-  todayIso = new Date().toISOString().slice(0, 10),
+  todayIso = getTodayISO(),
 ): FinanceObligationStatus | 'vencida' {
   if (
     (obligation.status === 'pendiente' || obligation.status === 'parcial') &&
@@ -239,7 +244,7 @@ export function buildUnifiedLedger(
         category: 'abono_proyecto',
         description: adv.description || `Abono ${project.projectNumber}`,
         amount: roundCLP(Math.max(0, adv.amount)),
-        date: adv.date || adv.createdAt.slice(0, 10),
+        date: adv.date || isoTimestampToLocalDate(adv.createdAt),
         paymentMethod: adv.method === 'transferencia' ? 'Transferencia' : 'Efectivo',
         documentType: 'sin_documento',
         documentRef: adv.operationNumber || '',
@@ -263,7 +268,7 @@ export function buildUnifiedLedger(
         category: 'gasto_proyecto',
         description: exp.description || `Gasto ${project.projectNumber}`,
         amount: roundCLP(Math.max(0, exp.amount)),
-        date: exp.date || exp.createdAt.slice(0, 10),
+        date: exp.date || isoTimestampToLocalDate(exp.createdAt),
         paymentMethod: '—',
         documentType: exp.documentType ?? 'boleta',
         documentRef: exp.documentRef || '',
@@ -288,7 +293,7 @@ export function buildUnifiedLedger(
       category: 'compra_logistica',
       description: lp.description || 'Compra para stock',
       amount: roundCLP(Math.max(0, lp.amount)),
-      date: lp.date || lp.createdAt.slice(0, 10),
+      date: lp.date || isoTimestampToLocalDate(lp.createdAt),
       paymentMethod: '—',
       documentType: lp.documentType,
       documentRef: lp.documentRef || '',
@@ -317,7 +322,7 @@ export function buildUnifiedLedger(
       category: tx.category,
       description: tx.description,
       amount: roundCLP(Math.max(0, tx.amount)),
-      date: tx.txDate || tx.createdAt.slice(0, 10),
+      date: tx.txDate || isoTimestampToLocalDate(tx.createdAt),
       paymentMethod: FINANCE_PAYMENT_METHOD_LABELS[tx.paymentMethod] ?? tx.paymentMethod,
       documentType: tx.documentType,
       documentRef: tx.documentRef || '',
@@ -368,7 +373,7 @@ export function calculateFinanceSummary(
   ledger: UnifiedCashMovement[],
   obligations: FinanceObligation[],
   periodKey: string,
-  todayIso = new Date().toISOString().slice(0, 10),
+  todayIso = getTodayISO(),
 ): FinanceSummary {
   const scoped = filterLedgerByPeriod(ledger, periodKey);
 

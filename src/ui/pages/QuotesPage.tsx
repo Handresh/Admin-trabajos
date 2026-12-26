@@ -18,7 +18,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { getClientDisplayName, getClientPrimaryAddress } from '@/domain/clientHelpers';
-import { DEFAULT_TAX_PERCENT, formatCLP, formatDateCL } from '@/domain/currency';
+import { DEFAULT_TAX_PERCENT, formatCLP, formatDateCL, getTodayISO } from '@/domain/currency';
 import {
   LABOR_CATEGORY_LABELS,
   searchLaborItems,
@@ -140,7 +140,7 @@ export const QuotesPage: React.FC = () => {
     description: '',
     address: '',
     priority: 'media',
-    startDate: new Date().toISOString().slice(0, 10),
+    startDate: getTodayISO(),
     dueDate: '',
     assignedUserIds: [],
     importItemsAsTasks: true,
@@ -227,15 +227,13 @@ export const QuotesPage: React.FC = () => {
     : null;
 
   const openCreate = () => {
-    const defaultValid = new Date();
-    defaultValid.setDate(defaultValid.getDate() + 15);
     setEditingQuote(null);
     setVersionSourceQuote(null);
     setForm({
       clientId: workspace.clients[0]?.id ?? '',
       title: '',
       description: '',
-      validUntil: defaultValid.toISOString().slice(0, 10),
+      validUntil: getTodayISO(15),
       profitMarginPercent: '',
       discountPercent: '',
       taxPercent: workspace.company.defaultTaxPercent ?? DEFAULT_TAX_PERCENT,
@@ -312,16 +310,14 @@ export const QuotesPage: React.FC = () => {
 
   const openConvertModal = (quote: Quote) => {
     const client = clientById.get(quote.clientId);
-    const due = new Date();
-    due.setDate(due.getDate() + 14);
     setConvertModalQuote(quote);
     setConvertForm({
       title: quote.title,
       description: quote.description,
       address: getClientPrimaryAddress(client),
       priority: 'media',
-      startDate: new Date().toISOString().slice(0, 10),
-      dueDate: due.toISOString().slice(0, 10),
+      startDate: getTodayISO(),
+      dueDate: getTodayISO(14),
       assignedUserIds: [],
       importItemsAsTasks: true,
     });

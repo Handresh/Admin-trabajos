@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Banknote, Image, Layers, Pencil, Plus, Receipt, Trash2, Wallet } from 'lucide-react';
-import { formatCLP, formatDateCL } from '@/domain/currency';
+import { formatCLP, formatDateCL, getTodayISO } from '@/domain/currency';
 import { FINANCE_PAYMENT_METHOD_LABELS } from '@/domain/financeHelpers';
 import { sortMostRecentFirst } from '@/domain/sorting';
 import {
@@ -67,7 +67,7 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
     useState<ProjectEconomyCategory>('materiales');
   const [expenseDescription, setExpenseDescription] = useState('');
   const [expenseAmountText, setExpenseAmountText] = useState('');
-  const [expenseDate, setExpenseDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [expenseDate, setExpenseDate] = useState(() => getTodayISO());
   const [expenseRef, setExpenseRef] = useState('');
   const [savingExpense, setSavingExpense] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');

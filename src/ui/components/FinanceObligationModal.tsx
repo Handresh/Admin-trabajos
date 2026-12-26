@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { getClientDisplayName } from '@/domain/clientHelpers';
-import { formatCLP } from '@/domain/currency';
+import { formatCLP, getTodayISO } from '@/domain/currency';
 import {
   calculateTaxBreakdown,
   FINANCE_DOCUMENT_TYPE_LABELS,
@@ -45,12 +45,8 @@ export const FinanceObligationModal: React.FC<FinanceObligationModalProps> = ({
   const [documentType, setDocumentType] = useState<FinanceDocumentType>('factura');
   const [documentRef, setDocumentRef] = useState('');
   const [totalAmount, setTotalAmount] = useState('');
-  const [issueDate, setIssueDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [dueDate, setDueDate] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 30);
-    return d.toISOString().slice(0, 10);
-  });
+  const [issueDate, setIssueDate] = useState(() => getTodayISO());
+  const [dueDate, setDueDate] = useState(() => getTodayISO(30));
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -69,9 +65,6 @@ export const FinanceObligationModal: React.FC<FinanceObligationModalProps> = ({
       setDueDate(editingObligation.dueDate);
       setNotes(editingObligation.notes);
     } else {
-      const today = new Date();
-      const due = new Date();
-      due.setDate(due.getDate() + 30);
       setDirection('por_cobrar');
       setTitle('');
       setClientId('');
@@ -80,8 +73,8 @@ export const FinanceObligationModal: React.FC<FinanceObligationModalProps> = ({
       setDocumentType('factura');
       setDocumentRef('');
       setTotalAmount('');
-      setIssueDate(today.toISOString().slice(0, 10));
-      setDueDate(due.toISOString().slice(0, 10));
+      setIssueDate(getTodayISO());
+      setDueDate(getTodayISO(30));
       setNotes('');
     }
   }, [editingObligation, open]);
@@ -316,7 +309,7 @@ export const FinanceObligationPaymentModal: React.FC<FinanceObligationPaymentMod
   onConfirm,
 }) => {
   const [amount, setAmount] = useState('');
-  const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [paymentDate, setPaymentDate] = useState(() => getTodayISO());
   const [paymentMethod, setPaymentMethod] = useState<FinancePaymentMethod>('transferencia');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
@@ -326,7 +319,7 @@ export const FinanceObligationPaymentModal: React.FC<FinanceObligationPaymentMod
   useEffect(() => {
     if (!obligation) return;
     setAmount(String(pending));
-    setPaymentDate(new Date().toISOString().slice(0, 10));
+    setPaymentDate(getTodayISO());
     setPaymentMethod('transferencia');
     setNotes('');
   }, [obligation, pending]);

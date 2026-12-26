@@ -14,6 +14,10 @@ import {
   DEFAULT_TAX_PERCENT,
   formatCLP,
   formatCLPInput,
+  formatLocalDateISO,
+  getCurrentMonthISO,
+  getTodayISO,
+  isoTimestampToLocalDate,
   parseCLPInput,
   roundCLP,
   stripCLPDigits,
@@ -3712,5 +3716,19 @@ describe('Integridad contable en Finanzas, IVA y Economía (F-07)', () => {
       maquinarias_herramientas: 4000,
       servicios: 51000, // 6000 del APU + 45000 manual
     });
+  });
+});
+
+describe('Fechas locales sin desfase UTC (F-09)', () => {
+  it('mantiene la fecha y el mes local cerca de medianoche', () => {
+    const lateLocalNight = new Date(2026, 11, 31, 23, 45, 0);
+    expect(formatLocalDateISO(lateLocalNight)).toBe('2026-12-31');
+    expect(getTodayISO(0, lateLocalNight)).toBe('2026-12-31');
+    expect(getTodayISO(1, lateLocalNight)).toBe('2027-01-01');
+    expect(getTodayISO(-1, lateLocalNight)).toBe('2026-12-30');
+    expect(getCurrentMonthISO(lateLocalNight)).toBe('2026-12');
+    expect(isoTimestampToLocalDate('2026-12-15')).toBe('2026-12-15');
+    expect(isoTimestampToLocalDate(lateLocalNight.toISOString())).toBe('2026-12-31');
+    expect(isoTimestampToLocalDate('')).toBe('');
   });
 });

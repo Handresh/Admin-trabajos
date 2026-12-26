@@ -1,4 +1,4 @@
-import { DEFAULT_TAX_PERCENT, roundCLP } from '@/domain/currency';
+import { DEFAULT_TAX_PERCENT, getTodayISO, roundCLP } from '@/domain/currency';
 import {
   calculateApuTotals,
   generateNextApuCode,
@@ -952,7 +952,7 @@ export class AppUseCases {
       category: input.category,
       description: input.description.trim(),
       amount: roundCLP(input.amount),
-      date: input.date || timestamp.slice(0, 10),
+      date: input.date || getTodayISO(),
       documentRef: input.documentRef.trim(),
       createdBy: user.id,
       createdAt: timestamp,
@@ -1030,7 +1030,7 @@ export class AppUseCases {
     const advance: ProjectAdvance = {
       id: createId(),
       amount: roundCLP(input.amount),
-      date: input.date || timestamp.slice(0, 10),
+      date: input.date || getTodayISO(),
       description: input.description.trim(),
       method: input.method,
       bank: input.bank.trim(),
@@ -2306,7 +2306,7 @@ export class AppUseCases {
       category: existing.direction === 'por_cobrar' ? 'pago_cliente' : 'pago_proveedor',
       description: `${nextStatus === 'pagada' ? 'Pago total' : 'Abono parcial'}: ${existing.title}`,
       amount: payAmount,
-      txDate: input.paymentDate || timestamp.slice(0, 10),
+      txDate: input.paymentDate || getTodayISO(),
       paymentMethod: input.paymentMethod,
       documentType: existing.documentType,
       documentRef: existing.documentRef,

@@ -91,3 +91,36 @@ export function formatDateTimeCL(isoDate: string): string {
   if (Number.isNaN(date.getTime())) return '';
   return dateTimeFormatter.format(date);
 }
+
+/** Formatea un objeto Date en YYYY-MM-DD usando la zona horaria local del dispositivo (no UTC). */
+export function formatLocalDateISO(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/** Retorna la fecha local actual (o desplazada en días) en formato YYYY-MM-DD. */
+export function getTodayISO(offsetDays = 0, baseDate: Date = new Date()): string {
+  const d = new Date(baseDate.getTime());
+  if (offsetDays !== 0) {
+    d.setDate(d.getDate() + offsetDays);
+  }
+  return formatLocalDateISO(d);
+}
+
+/** Retorna el mes local actual en formato YYYY-MM. */
+export function getCurrentMonthISO(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+/** Convierte un timestamp ISO completo (p. ej. createdAt) a YYYY-MM-DD en hora local. */
+export function isoTimestampToLocalDate(isoTimestamp?: string | null): string {
+  if (!isoTimestamp) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(isoTimestamp)) return isoTimestamp;
+  const parsed = new Date(isoTimestamp);
+  if (Number.isNaN(parsed.getTime())) return isoTimestamp.slice(0, 10);
+  return formatLocalDateISO(parsed);
+}

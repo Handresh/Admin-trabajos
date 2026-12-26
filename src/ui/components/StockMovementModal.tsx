@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowDownLeft, ArrowUpRight, PackagePlus } from 'lucide-react';
+import { getTodayISO } from '@/domain/currency';
 import {
   computeNextStockQuantity,
   STOCK_CATEGORY_LABELS,
@@ -48,7 +49,7 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({
   const [quantity, setQuantity] = useState('1');
   const [projectId, setProjectId] = useState('');
   const [withdrawnByUserId, setWithdrawnByUserId] = useState(currentUser.id);
-  const [movementDate, setMovementDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [movementDate, setMovementDate] = useState(() => getTodayISO());
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -71,7 +72,7 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({
     setQuantity('1');
     setProjectId(projects[0]?.id ?? '');
     setWithdrawnByUserId(currentUser.id);
-    setMovementDate(new Date().toISOString().slice(0, 10));
+    setMovementDate(getTodayISO());
     setNotes('');
   }, [allowEntry, currentUser.id, defaultMovementType, open, preselectedStockItemId, projects, sortedStockItems]);
 
