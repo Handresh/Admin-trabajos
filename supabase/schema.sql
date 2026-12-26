@@ -514,6 +514,193 @@ create trigger trg_projects_guard_employee_update
 before update on public.projects
 for each row execute function private.guard_project_employee_update();
 
+create or replace function private.assign_quote_number_on_insert()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_clean_input text := btrim(coalesce(new.quote_number, ''));
+  v_is_auto boolean := (v_clean_input = '' or upper(v_clean_input) ~ '^AUTO(?:-[0-9]{4})?$');
+  v_parent record;
+  v_group_id uuid;
+  v_base text;
+  v_year integer;
+  v_year_match text[];
+  v_max_seq integer := 0;
+  v_next_seq integer;
+  v_max_ver integer := 0;
+  v_next_ver integer;
+  v_candidate text;
+begin
+  -- En UPSERT (ON CONFLICT (id) DO UPDATE) sobre una cotización ya existente, conservar el folio actual
+  if new.id is not null and exists (select 1 from public.quotes where id = new.id) then
+    return new;
+  end if;
+
+  -- En cargas administrativas sin sesión de usuario (service_role / migraciones), solo autogenerar si es vacío o AUTO
+  if v_uid is null and not v_is_auto then
+    return new;
+  end if;
+
+  -- Caso 1: Nueva versión de una cotización existente
+  if new.parent_quote_id is not null then
+    select id, quote_number, version_group_id, version_number, created_by, status
+      into v_parent
+    from public.quotes
+    where id = new.parent_quote_id;
+
+    if not found or (v_uid is not null and not private.is_admin() and v_parent.created_by <> v_uid) then
+      raise exception 'Cotización de origen no encontrada o sin permisos.' using errcode = '42501';
+    end if;
+
+    if v_uid is not null and v_parent.status <> 'rechazado' then
+      raise exception 'Solo se puede crear una nueva versión a partir de una cotización rechazada.' using errcode = '42501';
+    end if;
+
+    v_group_id := coalesce(v_parent.version_group_id, v_parent.id);
+    v_base := regexp_replace(
+      regexp_replace(btrim(v_parent.quote_number), '^PRES-', 'COT-', 'i'),
+      '-V[0-9]+$',
+      '',
+      'i'
+    );
+
+    perform pg_advisory_xact_lock(hashtext('workdesk:quote_version:' || v_group_id::text));
+
+    select coalesce(max(
+      greatest(
+        coalesce(q.version_number, 1),
+        coalesce(
+          nullif((regexp_match(btrim(q.quote_number), '-V([0-9]+)$', 'i'))[1], '')::integer,
+          1
+        )
+      )
+    ), 1)
+      into v_max_ver
+    from public.quotes q
+    where coalesce(q.version_group_id, q.id) = v_group_id
+       or lower(
+            regexp_replace(
+              regexp_replace(btrim(q.quote_number), '^PRES-', 'COT-', 'i'),
+              '-V[0-9]+$',
+              '',
+              'i'
+            )
+          ) = lower(v_base);
+
+    v_next_ver := v_max_ver + 1;
+    v_candidate := v_base || '-V' || lpad(v_next_ver::text, 2, '0');
+    while exists (select 1 from public.quotes where upper(quote_number) = upper(v_candidate)) loop
+      v_next_ver := v_next_ver + 1;
+      v_candidate := v_base || '-V' || lpad(v_next_ver::text, 2, '0');
+    end loop;
+
+    new.version_group_id := v_group_id;
+    new.version_number := v_next_ver;
+    new.quote_number := v_candidate;
+    return new;
+  end if;
+
+  -- Caso 2: Nueva cotización independiente (COT-YYYY-NNN-V01)
+  v_year_match := regexp_match(upper(v_clean_input), '^(?:AUTO|COT|PRES)-([0-9]{4})(?:-|$)');
+  if v_year_match is not null and v_year_match[1] is not null then
+    v_year := v_year_match[1]::integer;
+  else
+    v_year := extract(year from timezone('America/Santiago', now()))::integer;
+  end if;
+
+  perform pg_advisory_xact_lock(hashtext('workdesk:quote_seq:' || v_year::text));
+
+  select coalesce(max(
+    (regexp_match(upper(btrim(q.quote_number)), '^(?:COT|PRES)-' || v_year::text || '-([0-9]+)(?:-V[0-9]+)?$'))[1]::integer
+  ), 0)
+    into v_max_seq
+  from public.quotes q
+  where upper(btrim(q.quote_number)) ~ ('^(?:COT|PRES)-' || v_year::text || '-[0-9]+(?:-V[0-9]+)?$');
+
+  v_next_seq := v_max_seq + 1;
+  v_candidate := 'COT-' || v_year::text || '-' || lpad(v_next_seq::text, 3, '0') || '-V01';
+  while exists (select 1 from public.quotes where upper(quote_number) = upper(v_candidate)) loop
+    v_next_seq := v_next_seq + 1;
+    v_candidate := 'COT-' || v_year::text || '-' || lpad(v_next_seq::text, 3, '0') || '-V01';
+  end loop;
+
+  new.quote_number := v_candidate;
+  new.version_number := 1;
+  new.version_group_id := coalesce(new.version_group_id, new.id);
+  return new;
+end;
+$$;
+
+revoke all on function private.assign_quote_number_on_insert() from public, anon, authenticated;
+
+drop trigger if exists trg_quotes_assign_number on public.quotes;
+create trigger trg_quotes_assign_number
+before insert on public.quotes
+for each row execute function private.assign_quote_number_on_insert();
+
+create or replace function private.assign_project_number_on_insert()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_clean_input text := btrim(coalesce(new.project_number, ''));
+  v_is_auto boolean := (v_clean_input = '' or upper(v_clean_input) ~ '^AUTO(?:-[0-9]{4})?$');
+  v_year integer;
+  v_year_match text[];
+  v_max_seq integer := 0;
+  v_next_seq integer;
+  v_candidate text;
+begin
+  if new.id is not null and exists (select 1 from public.projects where id = new.id) then
+    return new;
+  end if;
+
+  if v_uid is null and not v_is_auto then
+    return new;
+  end if;
+
+  v_year_match := regexp_match(upper(v_clean_input), '^(?:AUTO|PROY)-([0-9]{4})(?:-|$)');
+  if v_year_match is not null and v_year_match[1] is not null then
+    v_year := v_year_match[1]::integer;
+  else
+    v_year := extract(year from timezone('America/Santiago', now()))::integer;
+  end if;
+
+  perform pg_advisory_xact_lock(hashtext('workdesk:project_seq:' || v_year::text));
+
+  select coalesce(max(
+    (regexp_match(upper(btrim(p.project_number)), '^PROY-' || v_year::text || '-([0-9]+)$'))[1]::integer
+  ), 0)
+    into v_max_seq
+  from public.projects p
+  where upper(btrim(p.project_number)) ~ ('^PROY-' || v_year::text || '-[0-9]+$');
+
+  v_next_seq := v_max_seq + 1;
+  v_candidate := 'PROY-' || v_year::text || '-' || lpad(v_next_seq::text, 3, '0');
+  while exists (select 1 from public.projects where upper(project_number) = upper(v_candidate)) loop
+    v_next_seq := v_next_seq + 1;
+    v_candidate := 'PROY-' || v_year::text || '-' || lpad(v_next_seq::text, 3, '0');
+  end loop;
+
+  new.project_number := v_candidate;
+  return new;
+end;
+$$;
+
+revoke all on function private.assign_project_number_on_insert() from public, anon, authenticated;
+
+drop trigger if exists trg_projects_assign_number on public.projects;
+create trigger trg_projects_assign_number
+before insert on public.projects
+for each row execute function private.assign_project_number_on_insert();
+
 create or replace function public.set_updated_at()
 returns trigger
 language plpgsql

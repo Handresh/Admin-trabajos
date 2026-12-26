@@ -1067,34 +1067,38 @@ export class SupabaseDataRepository implements DataRepository {
   }
 
   async saveQuote(quote: Quote): Promise<Quote> {
-    const { error } = await this.client.from('quotes').upsert({
-      id: quote.id,
-      quote_number: quote.quoteNumber,
-      client_id: quote.clientId,
-      title: quote.title,
-      description: quote.description,
-      status: quote.status,
-      valid_until: quote.validUntil,
-      currency: quote.currency,
-      subtotal: quote.subtotal,
-      profit_margin_percent: quote.profitMarginPercent,
-      profit_amount: quote.profitAmount,
-      discount_percent: quote.discountPercent,
-      discount_amount: quote.discountAmount,
-      net_total: quote.netTotal,
-      tax_percent: quote.taxPercent,
-      tax_amount: quote.taxAmount,
-      total: quote.total,
-      notes: quote.notes,
-      created_by: quote.createdBy,
-      approved_by: quote.approvedBy,
-      converted_project_id: quote.convertedProjectId,
-      version_group_id: quote.versionGroupId,
-      version_number: quote.versionNumber,
-      parent_quote_id: quote.parentQuoteId,
-      attachments: quote.attachments ?? [],
-      updated_at: quote.updatedAt,
-    });
+    const { data: savedRow, error } = await this.client
+      .from('quotes')
+      .upsert({
+        id: quote.id,
+        quote_number: quote.quoteNumber,
+        client_id: quote.clientId,
+        title: quote.title,
+        description: quote.description,
+        status: quote.status,
+        valid_until: quote.validUntil,
+        currency: quote.currency,
+        subtotal: quote.subtotal,
+        profit_margin_percent: quote.profitMarginPercent,
+        profit_amount: quote.profitAmount,
+        discount_percent: quote.discountPercent,
+        discount_amount: quote.discountAmount,
+        net_total: quote.netTotal,
+        tax_percent: quote.taxPercent,
+        tax_amount: quote.taxAmount,
+        total: quote.total,
+        notes: quote.notes,
+        created_by: quote.createdBy,
+        approved_by: quote.approvedBy,
+        converted_project_id: quote.convertedProjectId,
+        version_group_id: quote.versionGroupId,
+        version_number: quote.versionNumber,
+        parent_quote_id: quote.parentQuoteId,
+        attachments: quote.attachments ?? [],
+        updated_at: quote.updatedAt,
+      })
+      .select('quote_number, version_group_id, version_number')
+      .single();
     if (error) throw new Error(error.message);
 
     await this.client.from('quote_items').delete().eq('quote_id', quote.id);
@@ -1116,7 +1120,12 @@ export class SupabaseDataRepository implements DataRepository {
       if (itemsError) throw new Error(itemsError.message);
     }
 
-    return quote;
+    return {
+      ...quote,
+      quoteNumber: savedRow?.quote_number ?? quote.quoteNumber,
+      versionGroupId: savedRow?.version_group_id ?? quote.versionGroupId,
+      versionNumber: Number(savedRow?.version_number ?? quote.versionNumber),
+    };
   }
 
   async deleteQuote(quoteId: string): Promise<void> {
@@ -1128,30 +1137,37 @@ export class SupabaseDataRepository implements DataRepository {
     const current = await this.getCurrentUser();
     const isAdminUser = current?.role === 'admin';
 
+    let savedProjectNumber = project.projectNumber;
+
     if (isAdminUser) {
-      const { error } = await this.client.from('projects').upsert({
-        id: project.id,
-        project_number: project.projectNumber,
-        client_id: project.clientId,
-        quote_id: project.quoteId,
-        title: project.title,
-        description: project.description,
-        address: project.address,
-        status: project.status,
-        priority: project.priority,
-        start_date: project.startDate,
-        due_date: project.dueDate,
-        budget_amount: project.budgetAmount,
-        est_mano_obra: project.budgetEstimates.mano_obra,
-        est_materiales: project.budgetEstimates.materiales,
-        est_maquinarias_herramientas: project.budgetEstimates.maquinarias_herramientas,
-        est_servicios: project.budgetEstimates.servicios,
-        progress: project.progress,
-        attachments: project.attachments ?? [],
-        created_by: project.createdBy,
-        updated_at: project.updatedAt,
-      });
+      const { data: savedRow, error } = await this.client
+        .from('projects')
+        .upsert({
+          id: project.id,
+          project_number: project.projectNumber,
+          client_id: project.clientId,
+          quote_id: project.quoteId,
+          title: project.title,
+          description: project.description,
+          address: project.address,
+          status: project.status,
+          priority: project.priority,
+          start_date: project.startDate,
+          due_date: project.dueDate,
+          budget_amount: project.budgetAmount,
+          est_mano_obra: project.budgetEstimates.mano_obra,
+          est_materiales: project.budgetEstimates.materiales,
+          est_maquinarias_herramientas: project.budgetEstimates.maquinarias_herramientas,
+          est_servicios: project.budgetEstimates.servicios,
+          progress: project.progress,
+          attachments: project.attachments ?? [],
+          created_by: project.createdBy,
+          updated_at: project.updatedAt,
+        })
+        .select('project_number')
+        .single();
       if (error) throw new Error(error.message);
+      savedProjectNumber = savedRow?.project_number ?? savedProjectNumber;
 
       await this.client.from('project_assignments').delete().eq('project_id', project.id);
       if (project.assignedUserIds.length > 0) {
@@ -1267,7 +1283,10 @@ export class SupabaseDataRepository implements DataRepository {
       }
     }
 
-    return project;
+    return {
+      ...project,
+      projectNumber: savedProjectNumber,
+    };
   }
 
   async deleteProject(projectId: string): Promise<void> {

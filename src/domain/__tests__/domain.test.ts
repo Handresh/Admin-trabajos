@@ -2988,3 +2988,130 @@ describe('Seguridad de adjuntos y CSV (S-07)', () => {
     expect(csv).toContain(';-50000');
   });
 });
+
+describe('Correlativos de cotizaciones y proyectos en Supabase (F-01)', () => {
+  it('envía AUTO y retorna el folio definitivo del servidor en createQuote, createQuoteVersion, createDirectProject y convertQuoteToProject', async () => {
+    const state = createCleanProductionSnapshot();
+    const approvedQuote = makeQuote({
+      id: 'q-approved',
+      quoteNumber: 'COT-2026-001-V01',
+      status: 'aprobado',
+      createdBy: employeeA.id,
+      items: [
+        {
+          id: 'qi-1',
+          description: 'Instalación eléctrica',
+          quantity: 1,
+          unitPrice: 100000,
+          subtotal: 100000,
+        },
+      ],
+    });
+    const rejectedQuote = makeQuote({
+      id: 'q-rejected',
+      quoteNumber: 'COT-2026-002-V01',
+      versionGroupId: 'q-rejected',
+      versionNumber: 1,
+      status: 'rechazado',
+      createdBy: employeeA.id,
+    });
+
+    const savedQuotes: Quote[] = [];
+    const savedProjects: Project[] = [];
+
+    const repo = {
+      environment: 'production' as const,
+      mode: 'supabase' as const,
+      getSnapshot: async () => ({
+        ...structuredClone(state),
+        quotes: [approvedQuote, rejectedQuote],
+      }),
+      saveQuote: async (q: Quote) => {
+        savedQuotes.push(q);
+        if (q.parentQuoteId) {
+          return {
+            ...q,
+            quoteNumber: 'COT-2026-002-V03',
+            versionGroupId: q.parentQuoteId,
+            versionNumber: 3,
+          };
+        }
+        return {
+          ...q,
+          quoteNumber: q.quoteNumber === 'AUTO' ? 'COT-2026-004-V01' : q.quoteNumber,
+        };
+      },
+      saveProject: async (p: Project) => {
+        savedProjects.push(p);
+        return {
+          ...p,
+          projectNumber: 'PROY-2026-002',
+        };
+      },
+    } as unknown as DataRepository;
+
+    const useCases = new AppUseCases(repo);
+
+    // Empleado sin ver cotizaciones ajenas
+    const emptySnapshotRepo = {
+      ...repo,
+      getSnapshot: async () => structuredClone(state),
+    } as unknown as DataRepository;
+    const empUseCases = new AppUseCases(emptySnapshotRepo);
+
+    const createdQuote = await empUseCases.createQuote(employeeA, {
+      clientId: 'c-1',
+      title: 'Cotización de empleado',
+      description: 'Prueba F-01',
+      validUntil: '2026-12-31',
+      items: [{ description: 'Cableado', quantity: 1, unitPrice: 50000 }],
+      discountPercent: 0,
+      notes: '',
+    });
+    expect(savedQuotes[0].quoteNumber).toBe('AUTO');
+    expect(createdQuote.quoteNumber).toBe('COT-2026-004-V01');
+
+    const createdVersion = await useCases.createQuoteVersion(employeeA, rejectedQuote.id, {
+      clientId: 'c-1',
+      title: 'Cotización ajustada',
+      description: 'Versión 3',
+      validUntil: '2026-12-31',
+      items: [{ description: 'Cableado', quantity: 2, unitPrice: 50000 }],
+      discountPercent: 0,
+      notes: '',
+    });
+    expect(savedQuotes[1].quoteNumber).toBe('AUTO');
+    expect(savedQuotes[1].parentQuoteId).toBe(rejectedQuote.id);
+    expect(createdVersion.quoteNumber).toBe('COT-2026-002-V03');
+    expect(createdVersion.versionNumber).toBe(3);
+
+    const directProject = await useCases.createDirectProject(adminUser, {
+      clientId: 'c-1',
+      title: 'Proyecto directo',
+      description: '',
+      address: 'Santiago',
+      status: 'pendiente',
+      priority: 'media',
+      startDate: '2026-12-26',
+      dueDate: '2027-01-10',
+      budgetAmount: 500000,
+      budgetEstimates: createEmptyProjectEstimates(),
+      assignedUserIds: [employeeA.id],
+    });
+    expect(savedProjects[0].projectNumber).toBe('AUTO');
+    expect(directProject.projectNumber).toBe('PROY-2026-002');
+
+    const convertedProject = await useCases.convertQuoteToProject(adminUser, approvedQuote.id, {
+      title: 'Proyecto desde cotización',
+      description: '',
+      address: 'Santiago',
+      priority: 'media',
+      startDate: '2026-12-26',
+      dueDate: '2027-01-10',
+      assignedUserIds: [employeeA.id],
+      importItemsAsTasks: true,
+    });
+    expect(savedProjects[1].projectNumber).toBe('AUTO');
+    expect(convertedProject.projectNumber).toBe('PROY-2026-002');
+  });
+});

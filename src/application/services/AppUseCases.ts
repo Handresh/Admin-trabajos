@@ -84,6 +84,7 @@ import { calculateProjectProgress, calculateQuoteTotals } from '@/domain/quoteCa
 import {
   generateNextNewQuoteNumber,
   generateNextQuoteVersion,
+  getQuoteFamilyKey,
 } from '@/domain/quoteVersioning';
 import type {
   Apu,
@@ -372,9 +373,10 @@ export class AppUseCases {
     const timestamp = nowIso();
     const status: QuoteStatus = submitForReview ? 'en_revision' : 'borrador';
     const quoteId = createId();
-    const quoteNumber = generateNextNewQuoteNumber(
-      snapshot.quotes.map((q) => q.quoteNumber),
-    );
+    const quoteNumber =
+      this.repo.mode === 'supabase'
+        ? 'AUTO'
+        : generateNextNewQuoteNumber(snapshot.quotes.map((q) => q.quoteNumber));
 
     const quote: Quote = {
       id: quoteId,
@@ -461,10 +463,14 @@ export class AppUseCases {
       throw new Error('Agrega al menos un ítem al presupuesto.');
     }
 
-    const { versionGroupId, versionNumber, quoteNumber } = generateNextQuoteVersion(
-      sourceQuote,
-      snapshot.quotes,
-    );
+    const { versionGroupId, versionNumber, quoteNumber } =
+      this.repo.mode === 'supabase'
+        ? {
+            versionGroupId: getQuoteFamilyKey(sourceQuote),
+            versionNumber: Math.max(1, (sourceQuote.versionNumber || 1) + 1),
+            quoteNumber: 'AUTO',
+          }
+        : generateNextQuoteVersion(sourceQuote, snapshot.quotes);
     const timestamp = nowIso();
     const status: QuoteStatus = submitForReview ? 'en_revision' : 'borrador';
 
@@ -723,10 +729,13 @@ export class AppUseCases {
     }
 
     const timestamp = nowIso();
-    const projectNumber = nextCorrelativeNumber(
-      'PROY',
-      snapshot.projects.map((p) => p.projectNumber),
-    );
+    const projectNumber =
+      this.repo.mode === 'supabase'
+        ? 'AUTO'
+        : nextCorrelativeNumber(
+            'PROY',
+            snapshot.projects.map((p) => p.projectNumber),
+          );
 
     const tasks: ProjectTask[] = input.importItemsAsTasks
       ? quote.items.map((item) => ({
@@ -814,10 +823,13 @@ export class AppUseCases {
 
     const project: Project = {
       id: createId(),
-      projectNumber: nextCorrelativeNumber(
-        'PROY',
-        snapshot.projects.map((p) => p.projectNumber),
-      ),
+      projectNumber:
+        this.repo.mode === 'supabase'
+          ? 'AUTO'
+          : nextCorrelativeNumber(
+              'PROY',
+              snapshot.projects.map((p) => p.projectNumber),
+            ),
       clientId: input.clientId,
       quoteId: null,
       title,
