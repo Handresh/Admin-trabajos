@@ -1069,7 +1069,8 @@ describe('Economía del proyecto', () => {
       financeTxs,
     );
     expect(profitabilityRows[0].collected).toBe(550000);
-    expect(profitabilityRows[0].profit).toBe(350000);
+    expect(profitabilityRows[0].spent).toBe(290000);
+    expect(profitabilityRows[0].profit).toBe(260000);
     expect(
       validateFinanceTransactionInput({
         txType: 'ingreso',
@@ -3389,5 +3390,327 @@ describe('Operaciones quirúrgicas de proyectos sin borrado masivo (F-03)', () =
     const updated = await useCases.addProjectTask(adminUser, project.id, 'Tarea local');
     expect(saveProjectCalls).toBe(1);
     expect(updated.tasks).toHaveLength(1);
+  });
+});
+
+describe('Integridad contable en Finanzas, IVA y Economía (F-07)', () => {
+  it('sincroniza paidAmount y status en obligaciones al editar/borrar pagos y preserva IVA ante obligationId huérfano', async () => {
+    const state = createCleanProductionSnapshot();
+    const obl = {
+      id: 'obl-sync',
+      direction: 'por_cobrar' as const,
+      title: 'Factura cliente #50',
+      counterparty: 'Constructora Norte',
+      clientId: 'c-1',
+      projectId: 'p-1',
+      category: 'pago_cliente',
+      documentType: 'factura' as const,
+      documentRef: 'FE-50',
+      totalAmount: 500000,
+      paidAmount: 200000,
+      netAmount: 420168,
+      taxAmount: 79832,
+      issueDate: '2026-12-01',
+      dueDate: '2026-12-30',
+      status: 'parcial' as const,
+      notes: '',
+      createdBy: adminUser.id,
+      createdAt: '2026-12-01T10:00:00Z',
+      updatedAt: '2026-12-01T10:00:00Z',
+    };
+    const payTx = {
+      id: 'tx-pay-1',
+      txType: 'ingreso' as const,
+      category: 'pago_cliente',
+      description: 'Abono parcial FE-50',
+      amount: 200000,
+      txDate: '2026-12-10',
+      paymentMethod: 'transferencia' as const,
+      documentType: 'factura' as const,
+      documentRef: 'FE-50',
+      netAmount: 168067,
+      taxAmount: 31933,
+      counterparty: 'Constructora Norte',
+      projectId: 'p-1',
+      obligationId: 'obl-sync',
+      recurringId: null,
+      receiptPath: '',
+      notes: '',
+      createdBy: adminUser.id,
+      createdAt: '2026-12-10T10:00:00Z',
+      updatedAt: '2026-12-10T10:00:00Z',
+    };
+    state.financeObligations = [obl];
+    state.financeTransactions = [payTx];
+
+    const repo = {
+      environment: 'demo' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => structuredClone(state),
+      saveFinanceTransaction: async (tx: typeof payTx) => {
+        const idx = state.financeTransactions.findIndex((t) => t.id === tx.id);
+        if (idx >= 0) state.financeTransactions[idx] = tx;
+        else state.financeTransactions.push(tx);
+        return tx;
+      },
+      deleteFinanceTransaction: async (id: string) => {
+        state.financeTransactions = state.financeTransactions.filter((t) => t.id !== id);
+      },
+      saveFinanceObligation: async (o: typeof obl) => {
+        const idx = state.financeObligations.findIndex((item) => item.id === o.id);
+        if (idx >= 0) state.financeObligations[idx] = o;
+        else state.financeObligations.push(o);
+        return o;
+      },
+      deleteFinanceObligation: async (id: string) => {
+        state.financeObligations = state.financeObligations.filter((o) => o.id !== id);
+      },
+    } as unknown as DataRepository;
+
+    const useCases = new AppUseCases(repo);
+
+    // Editar monto del pago a 500.000 -> obligación pasa a 'pagada'
+    await useCases.updateFinanceTransaction(adminUser, payTx.id, {
+      txType: 'ingreso',
+      category: 'pago_cliente',
+      description: 'Pago total FE-50',
+      amount: 500000,
+      txDate: '2026-12-10',
+      paymentMethod: 'transferencia',
+      documentType: 'factura',
+      documentRef: 'FE-50',
+      netAmount: 420000,
+      taxAmount: 80000,
+      counterparty: 'Constructora Norte',
+      projectId: 'p-1',
+      notes: '',
+    });
+    expect(state.financeObligations[0].paidAmount).toBe(500000);
+    expect(state.financeObligations[0].status).toBe('pagada');
+    expect(state.financeTransactions[0].netAmount).toBe(420000);
+    expect(state.financeTransactions[0].taxAmount).toBe(80000);
+
+    // Editar descripción sin cambiar monto -> preserva netAmount/taxAmount personalizados
+    await useCases.updateFinanceTransaction(adminUser, payTx.id, {
+      txType: 'ingreso',
+      category: 'pago_cliente',
+      description: 'Pago total FE-50 corregido',
+      amount: 500000,
+      txDate: '2026-12-10',
+      paymentMethod: 'transferencia',
+      documentType: 'factura',
+      documentRef: 'FE-50',
+      counterparty: 'Constructora Norte',
+      projectId: 'p-1',
+      notes: '',
+    });
+    expect(state.financeTransactions[0].netAmount).toBe(420000);
+    expect(state.financeTransactions[0].taxAmount).toBe(80000);
+
+    // Borrar el pago -> obligación vuelve a 'pendiente' con paidAmount 0
+    await useCases.deleteFinanceTransaction(adminUser, payTx.id);
+    expect(state.financeObligations[0].paidAmount).toBe(0);
+    expect(state.financeObligations[0].status).toBe('pendiente');
+
+    // Si existe un obligationId huérfano, el IVA de la transacción NO se pierde
+    const orphanIva = calculateMonthlyIvaReport(
+      '2026-12',
+      [],
+      [],
+      [{ ...payTx, obligationId: 'obl-inexistente', netAmount: 100000, taxAmount: 19000, amount: 119000 }],
+      [],
+    );
+    expect(orphanIva.totalDebitIva).toBe(19000);
+
+    // En modo local, deleteFinanceObligation desvincula obligationId en transacciones
+    state.financeTransactions = [payTx];
+    await useCases.deleteFinanceObligation(adminUser, obl.id);
+    expect(state.financeTransactions[0].obligationId).toBeNull();
+  });
+
+  it('separa aporte_capital de ingresos operativos y evita doble conteo de facturas a crédito', async () => {
+    const project = makeProject({
+      id: 'p-dup',
+      expenses: [
+        {
+          id: 'exp-fc-1',
+          category: 'materiales',
+          description: 'Materiales eléctricos',
+          amount: 119000,
+          date: '2026-12-10',
+          documentRef: 'FC-1234',
+          documentType: 'factura',
+          vendor: 'Dartel',
+          netAmount: 100000,
+          taxAmount: 19000,
+          createdBy: adminUser.id,
+          createdAt: '2026-12-10T10:00:00Z',
+        },
+      ],
+    });
+    const payableObl = {
+      id: 'obl-pay-1',
+      direction: 'por_pagar' as const,
+      title: 'Factura Dartel crédito',
+      counterparty: 'Dartel',
+      clientId: null,
+      projectId: 'p-dup',
+      category: 'pago_proveedor',
+      documentType: 'factura' as const,
+      documentRef: 'FC-1234',
+      totalAmount: 119000,
+      paidAmount: 119000,
+      netAmount: 100000,
+      taxAmount: 19000,
+      issueDate: '2026-12-10',
+      dueDate: '2027-01-10',
+      status: 'pagada' as const,
+      notes: '',
+      createdBy: adminUser.id,
+      createdAt: '2026-12-10T10:00:00Z',
+      updatedAt: '2026-12-10T10:00:00Z',
+    };
+    const financeTransactions = [
+      {
+        id: 'tx-cap',
+        txType: 'ingreso' as const,
+        category: 'aporte_capital',
+        description: 'Aporte socio inicial',
+        amount: 500000,
+        txDate: '2026-12-05',
+        paymentMethod: 'transferencia' as const,
+        documentType: 'sin_documento' as const,
+        documentRef: '',
+        netAmount: 0,
+        taxAmount: 0,
+        counterparty: 'Socio',
+        projectId: null,
+        obligationId: null,
+        recurringId: null,
+        receiptPath: '',
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-05T10:00:00Z',
+        updatedAt: '2026-12-05T10:00:00Z',
+      },
+      {
+        id: 'tx-pay-dup',
+        txType: 'egreso' as const,
+        category: 'pago_proveedor',
+        description: 'Pago factura FC-1234',
+        amount: 119000,
+        txDate: '2026-12-15',
+        paymentMethod: 'transferencia' as const,
+        documentType: 'factura' as const,
+        documentRef: 'FC-1234',
+        netAmount: 100000,
+        taxAmount: 19000,
+        counterparty: 'Dartel',
+        projectId: 'p-dup',
+        obligationId: 'obl-pay-1',
+        recurringId: null,
+        receiptPath: '',
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-15T10:00:00Z',
+        updatedAt: '2026-12-15T10:00:00Z',
+      },
+    ];
+
+    const ledger = buildUnifiedLedger([project], [], financeTransactions, []);
+    const summary = calculateFinanceSummary(ledger, [payableObl], '2026-12', '2026-12-26');
+    expect(summary.totalIncome).toBe(0);
+    expect(summary.capitalContributions).toBe(500000);
+    expect(summary.projectExpenses).toBe(119000);
+    expect(summary.companyExpenses).toBe(0); // tx-pay-dup no se duplica
+    expect(summary.operatingProfit).toBe(-119000);
+    expect(summary.netCashFlow).toBe(381000); // -119000 + 500000
+
+    const iva = calculateMonthlyIvaReport('2026-12', [project], [], financeTransactions, [payableObl]);
+    expect(iva.creditItems).toHaveLength(1);
+    expect(iva.totalCreditIva).toBe(19000);
+    expect(iva.deduplicatedCreditCount).toBe(1);
+
+    // createFinanceObligation rechaza factura por pagar duplicada
+    const state = createCleanProductionSnapshot();
+    state.financeObligations = [payableObl];
+    const repo = {
+      environment: 'demo' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => structuredClone(state),
+      saveFinanceObligation: async (o: typeof payableObl) => o,
+    } as unknown as DataRepository;
+    await expect(
+      new AppUseCases(repo).createFinanceObligation(adminUser, {
+        direction: 'por_pagar',
+        title: 'Duplicada',
+        counterparty: 'Dartel',
+        clientId: null,
+        projectId: 'p-dup',
+        category: 'pago_proveedor',
+        documentType: 'factura',
+        documentRef: 'fc 1234',
+        totalAmount: 119000,
+        issueDate: '2026-12-10',
+        dueDate: '2027-01-10',
+        notes: '',
+      }),
+    ).rejects.toThrow(/ya existe/i);
+  });
+
+  it('conserva ítems manuales en cotizaciones mixtas con APUs', () => {
+    const apuSample: Apu = {
+      id: 'apu-mix',
+      code: 'APU-ELE-010',
+      name: 'Punto eléctrico',
+      unit: 'Unid',
+      category: 'Eléctrico',
+      description: '',
+      resources: [],
+      materialsTotal: 10000,
+      laborTotal: 15000,
+      equipmentTotal: 2000,
+      otherTotal: 3000,
+      unitPrice: 30000,
+      createdBy: adminUser.id,
+      createdAt: '',
+      updatedAt: '',
+    };
+    const mixedQuote = makeQuote({
+      items: [
+        {
+          id: 'qi-apu',
+          description: 'Punto eléctrico',
+          quantity: 2,
+          unitPrice: 30000,
+          subtotal: 60000,
+          apuId: 'apu-mix',
+          apuCode: 'APU-ELE-010',
+          unit: 'Unid',
+        },
+        {
+          id: 'qi-manual',
+          description: 'Flete especial',
+          quantity: 1,
+          unitPrice: 45000,
+          subtotal: 45000,
+          apuId: null,
+          apuCode: null,
+          unit: 'GL',
+        },
+      ],
+    });
+    const project = makeProject({ quoteId: mixedQuote.id });
+    const resolved = resolveProjectEstimates(project, mixedQuote, [apuSample]);
+    expect(resolved.source).toBe('quote_apus');
+    expect(resolved.matchedApuItems).toBe(1);
+    expect(resolved.unmatchedItemsCount).toBe(1);
+    expect(resolved.unmatchedItemsTotal).toBe(45000);
+    expect(resolved.estimates).toEqual({
+      mano_obra: 30000,
+      materiales: 20000,
+      maquinarias_herramientas: 4000,
+      servicios: 51000, // 6000 del APU + 45000 manual
+    });
   });
 });

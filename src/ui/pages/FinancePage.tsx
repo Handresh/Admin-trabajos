@@ -417,7 +417,9 @@ export const FinancePage: React.FC = () => {
               <p className="mt-2 text-2xl font-semibold tracking-tight text-[#1E7E34]">
                 {formatCLP(summary.totalIncome)}
               </p>
-              <p className="mt-1 text-[11px] text-[#8E8E93]">Abonos proyectos + otros</p>
+              <p className="mt-1 text-[11px] text-[#8E8E93]">
+                Ingresos operativos (sin aportes de capital)
+              </p>
             </div>
 
             <div className="mac-surface p-4">
@@ -461,7 +463,9 @@ export const FinancePage: React.FC = () => {
                 {formatCLP(summary.netCashFlow)}
               </p>
               <p className="mt-1 text-[11px] text-[#8E8E93]">
-                Retiros socios: {formatCLP(summary.partnerWithdrawals)}
+                {summary.capitalContributions > 0
+                  ? `Aportes: ${formatCLP(summary.capitalContributions)} · Retiros: ${formatCLP(summary.partnerWithdrawals)}`
+                  : `Retiros socios: ${formatCLP(summary.partnerWithdrawals)}`}
               </p>
             </div>
           </div>
@@ -1146,6 +1150,11 @@ export const FinancePage: React.FC = () => {
 
           <p className="text-[11px] text-[#8E8E93]">
             * Cálculo referencial interno basado en documentos marcados como <strong>Factura</strong>. Valida siempre la declaración final del F29 con tu contador y el Registro de Compras y Ventas del SII.
+            {(ivaReport.deduplicatedCreditCount ?? 0) > 0 && (
+              <span className="ml-1 font-medium text-[#0066CC]">
+                Se omitieron automáticamente {ivaReport.deduplicatedCreditCount} factura(s) duplicada(s) entre Compras y Cuentas por Pagar.
+              </span>
+            )}
           </p>
         </div>
       )}

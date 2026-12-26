@@ -90,6 +90,10 @@ function findMatchingApu(
   return undefined;
 }
 
+export function normalizeInvoiceRef(ref: string | null | undefined): string {
+  return (ref ?? '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
 export function deriveEstimatesFromQuote(quote: Quote, apus: Apu[]): ProjectEconomyEstimates {
   const apuById = new Map(apus.map((a) => [a.id, a]));
   const apuByCode = new Map(apus.map((a) => [a.code.trim().toLowerCase(), a]));
@@ -99,9 +103,16 @@ export function deriveEstimatesFromQuote(quote: Quote, apus: Apu[]): ProjectEcon
   let servicios = 0;
 
   for (const item of quote.items) {
-    const apu = findMatchingApu(item.apuId, item.apuCode, apuById, apuByCode);
-    if (!apu) continue;
     const qty = Number.isFinite(item.quantity) ? Math.max(0, item.quantity) : 0;
+    const apu = findMatchingApu(item.apuId, item.apuCode, apuById, apuByCode);
+    if (!apu) {
+      const fallbackSubtotal =
+        Number.isFinite(item.subtotal) && item.subtotal > 0
+          ? item.subtotal
+          : qty * (Number.isFinite(item.unitPrice) ? Math.max(0, item.unitPrice) : 0);
+      servicios += roundCLP(Math.max(0, fallbackSubtotal));
+      continue;
+    }
     const totals =
       apu.resources && apu.resources.length > 0
         ? calculateApuTotals(apu.resources)
@@ -130,6 +141,8 @@ export interface ResolvedProjectEstimates {
   estimates: ProjectEconomyEstimates;
   source: 'quote_apus' | 'manual';
   matchedApuItems: number;
+  unmatchedItemsCount: number;
+  unmatchedItemsTotal: number;
 }
 
 export function resolveProjectEstimates(
@@ -141,10 +154,20 @@ export function resolveProjectEstimates(
     const apuById = new Map(apus.map((a) => [a.id, a]));
     const apuByCode = new Map(apus.map((a) => [a.code.trim().toLowerCase(), a]));
     let matchedApuItems = 0;
+    let unmatchedItemsCount = 0;
+    let unmatchedItemsTotal = 0;
 
     for (const item of linkedQuote.items) {
       if (findMatchingApu(item.apuId, item.apuCode, apuById, apuByCode)) {
         matchedApuItems += 1;
+      } else {
+        unmatchedItemsCount += 1;
+        const qty = Number.isFinite(item.quantity) ? Math.max(0, item.quantity) : 0;
+        const fallbackSubtotal =
+          Number.isFinite(item.subtotal) && item.subtotal > 0
+            ? item.subtotal
+            : qty * (Number.isFinite(item.unitPrice) ? Math.max(0, item.unitPrice) : 0);
+        unmatchedItemsTotal += roundCLP(Math.max(0, fallbackSubtotal));
       }
     }
 
@@ -153,14 +176,26 @@ export function resolveProjectEstimates(
         estimates: deriveEstimatesFromQuote(linkedQuote, apus),
         source: 'quote_apus',
         matchedApuItems,
+        unmatchedItemsCount,
+        unmatchedItemsTotal,
       };
     }
+
+    return {
+      estimates: normalizeProjectEstimates(project.budgetEstimates),
+      source: 'manual',
+      matchedApuItems: 0,
+      unmatchedItemsCount,
+      unmatchedItemsTotal,
+    };
   }
 
   return {
     estimates: normalizeProjectEstimates(project.budgetEstimates),
     source: 'manual',
     matchedApuItems: 0,
+    unmatchedItemsCount: 0,
+    unmatchedItemsTotal: 0,
   };
 }
 
@@ -211,9 +246,33 @@ export function calculateProjectFinanceIncome(
   }, 0);
 }
 
+export function calculateProjectFinanceExpenses(
+  projectId: string,
+  financeTransactions: FinanceTransaction[] = [],
+  projectExpenses: ProjectExpense[] = [],
+): number {
+  const existingInvoiceRefs = new Set<string>();
+  for (const exp of projectExpenses) {
+    if (exp.documentType === 'factura') {
+      const norm = normalizeInvoiceRef(exp.documentRef);
+      if (norm) existingInvoiceRefs.add(norm);
+    }
+  }
+
+  return financeTransactions.reduce((acc, tx) => {
+    if (tx.projectId !== projectId || tx.txType !== 'egreso') return acc;
+    if (tx.documentType === 'factura') {
+      const norm = normalizeInvoiceRef(tx.documentRef);
+      if (norm && existingInvoiceRefs.has(norm)) return acc;
+    }
+    return acc + roundCLP(Math.max(0, tx.amount));
+  }, 0);
+}
+
 export interface ProjectEconomySummary {
   totalBudget: number;
   totalEstimated: number;
+  projectFinanceExpenses: number;
   totalSpent: number;
   remainingBudget: number;
   budgetUsagePercent: number;
@@ -233,6 +292,7 @@ export function calculateProjectEconomySummary(
   expenses: ProjectExpense[],
   advances: ProjectAdvance[] = [],
   extraClientPayments = 0,
+  extraFinanceExpenses = 0,
 ): ProjectEconomySummary {
   const norm = normalizeProjectEstimates(estimates);
   const totalBudget =
@@ -255,11 +315,15 @@ export function calculateProjectEconomySummary(
     spentMap[exp.category].count += 1;
   }
 
-  const totalSpent =
+  const directSpent =
     spentMap.mano_obra.spent +
     spentMap.materiales.spent +
     spentMap.maquinarias_herramientas.spent +
     spentMap.servicios.spent;
+  const projectFinanceExpenses = Number.isFinite(extraFinanceExpenses)
+    ? roundCLP(Math.max(0, extraFinanceExpenses))
+    : 0;
+  const totalSpent = directSpent + projectFinanceExpenses;
 
   const byCategory = {} as Record<ProjectEconomyCategory, ProjectEconomyCategorySummary>;
   for (const cat of PROJECT_ECONOMY_CATEGORY_ORDER) {
@@ -303,6 +367,7 @@ export function calculateProjectEconomySummary(
   return {
     totalBudget,
     totalEstimated,
+    projectFinanceExpenses,
     totalSpent,
     remainingBudget,
     budgetUsagePercent,

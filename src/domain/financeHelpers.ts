@@ -1,6 +1,10 @@
 import { getClientDisplayName } from './clientHelpers';
 import { DEFAULT_TAX_PERCENT, roundCLP } from './currency';
-import { calculateProjectFinanceIncome } from './projectEconomy';
+import {
+  calculateProjectFinanceExpenses,
+  calculateProjectFinanceIncome,
+  normalizeInvoiceRef,
+} from './projectEconomy';
 import { sortMostRecentFirst } from './sorting';
 import type {
   Client,
@@ -206,6 +210,7 @@ export interface UnifiedCashMovement {
   counterparty: string;
   projectLabel: string;
   receiptPath?: string;
+  duplicateOfExpenseInvoice?: boolean;
   createdAt: string;
   editableTransaction?: FinanceTransaction;
 }
@@ -219,6 +224,7 @@ export function buildUnifiedLedger(
   const clientById = new Map(clients.map((c) => [c.id, c]));
   const projectById = new Map(projects.map((p) => [p.id, p]));
   const entries: UnifiedCashMovement[] = [];
+  const expenseInvoiceRefs = new Set<string>();
 
   for (const project of projects) {
     const clientName = getClientDisplayName(clientById.get(project.clientId));
@@ -245,6 +251,10 @@ export function buildUnifiedLedger(
     }
 
     for (const exp of project.expenses ?? []) {
+      if (exp.documentType === 'factura') {
+        const normRef = normalizeInvoiceRef(exp.documentRef);
+        if (normRef) expenseInvoiceRefs.add(normRef);
+      }
       entries.push({
         id: `pexp-${exp.id}`,
         source: 'proyecto',
@@ -266,6 +276,10 @@ export function buildUnifiedLedger(
   }
 
   for (const lp of logisticsPurchases) {
+    if (lp.documentType === 'factura') {
+      const normRef = normalizeInvoiceRef(lp.documentRef);
+      if (normRef) expenseInvoiceRefs.add(normRef);
+    }
     entries.push({
       id: `lp-${lp.id}`,
       source: 'logistica',
@@ -287,6 +301,14 @@ export function buildUnifiedLedger(
 
   for (const tx of financeTransactions) {
     const linkedProject = tx.projectId ? projectById.get(tx.projectId) : undefined;
+    const isDuplicateOfExpenseInvoice =
+      tx.txType === 'egreso' &&
+      Boolean(tx.obligationId) &&
+      tx.documentType === 'factura' &&
+      (() => {
+        const normRef = normalizeInvoiceRef(tx.documentRef);
+        return Boolean(normRef && expenseInvoiceRefs.has(normRef));
+      })();
     entries.push({
       id: `ftx-${tx.id}`,
       source: 'empresa',
@@ -304,6 +326,7 @@ export function buildUnifiedLedger(
         ? `${linkedProject.projectNumber} — ${linkedProject.title}`
         : 'Empresa',
       receiptPath: tx.receiptPath || '',
+      duplicateOfExpenseInvoice: isDuplicateOfExpenseInvoice || undefined,
       createdAt: tx.createdAt,
       editableTransaction: tx,
     });
@@ -326,6 +349,7 @@ export function filterLedgerByPeriod(
 
 export interface FinanceSummary {
   totalIncome: number;
+  capitalContributions: number;
   projectExpenses: number;
   logisticsExpenses: number;
   companyExpenses: number;
@@ -349,6 +373,7 @@ export function calculateFinanceSummary(
   const scoped = filterLedgerByPeriod(ledger, periodKey);
 
   let totalIncome = 0;
+  let capitalContributions = 0;
   let projectExpenses = 0;
   let logisticsExpenses = 0;
   let companyExpenses = 0;
@@ -356,9 +381,15 @@ export function calculateFinanceSummary(
 
   for (const item of scoped) {
     if (item.txType === 'ingreso') {
-      totalIncome += item.amount;
+      if (item.category === 'aporte_capital') {
+        capitalContributions += item.amount;
+      } else {
+        totalIncome += item.amount;
+      }
     } else if (item.txType === 'retiro_socio') {
       partnerWithdrawals += item.amount;
+    } else if (item.duplicateOfExpenseInvoice) {
+      continue;
     } else if (item.source === 'proyecto') {
       projectExpenses += item.amount;
     } else if (item.source === 'logistica') {
@@ -372,7 +403,7 @@ export function calculateFinanceSummary(
   const operatingProfit = totalIncome - totalOperatingExpenses;
   const operatingMarginPercent =
     totalIncome > 0 ? Math.round((operatingProfit / totalIncome) * 100) : 0;
-  const netCashFlow = operatingProfit - partnerWithdrawals;
+  const netCashFlow = operatingProfit + capitalContributions - partnerWithdrawals;
 
   let pendingReceivables = 0;
   let overdueReceivables = 0;
@@ -394,6 +425,7 @@ export function calculateFinanceSummary(
 
   return {
     totalIncome,
+    capitalContributions,
     projectExpenses,
     logisticsExpenses,
     companyExpenses,
@@ -436,10 +468,16 @@ export function calculateProjectsProfitability(
     );
     const financeIncome = calculateProjectFinanceIncome(project.id, financeTransactions);
     const collected = advancesTotal + financeIncome;
-    const spent = (project.expenses ?? []).reduce(
+    const directProjectSpent = (project.expenses ?? []).reduce(
       (acc, exp) => acc + roundCLP(Math.max(0, exp.amount)),
       0,
     );
+    const financeSpent = calculateProjectFinanceExpenses(
+      project.id,
+      financeTransactions,
+      project.expenses ?? [],
+    );
+    const spent = directProjectSpent + financeSpent;
     const profit = collected - spent;
     const marginPercent = collected > 0 ? Math.round((profit / collected) * 100) : 0;
 
@@ -481,6 +519,7 @@ export interface MonthlyIvaReport {
   totalCreditIva: number;
   /** Positivo = IVA estimado a pagar; Negativo = remanente a favor. */
   ivaBalance: number;
+  deduplicatedCreditCount?: number;
 }
 
 export function calculateMonthlyIvaReport(
@@ -492,6 +531,8 @@ export function calculateMonthlyIvaReport(
 ): MonthlyIvaReport {
   const debitItems: IvaReportRow[] = [];
   const creditItems: IvaReportRow[] = [];
+  const activeObligationIds = new Set(obligations.map((o) => o.id));
+  const payableInvoiceRefs: Array<{ ref: string; vendorNorm: string }> = [];
 
   for (const obl of obligations) {
     if (obl.status === 'anulada' || obl.documentType !== 'factura') continue;
@@ -515,11 +556,18 @@ export function calculateMonthlyIvaReport(
       debitItems.push(row);
     } else {
       creditItems.push(row);
+      const normRef = normalizeInvoiceRef(obl.documentRef);
+      if (normRef) {
+        payableInvoiceRefs.push({
+          ref: normRef,
+          vendorNorm: obl.counterparty.trim().toLowerCase(),
+        });
+      }
     }
   }
 
   for (const tx of financeTransactions) {
-    if (tx.obligationId) continue;
+    if (tx.obligationId && activeObligationIds.has(tx.obligationId)) continue;
     if (tx.documentType !== 'factura' || !tx.txDate.startsWith(monthKey)) continue;
     const tax =
       tx.netAmount > 0 || tx.taxAmount > 0
@@ -647,7 +695,26 @@ export function calculateMonthlyIvaReport(
     });
   }
 
-  creditItems.push(...groupedCreditMap.values());
+  let deduplicatedCreditCount = 0;
+  for (const row of groupedCreditMap.values()) {
+    const normRef = normalizeInvoiceRef(row.documentRef === '—' ? '' : row.documentRef);
+    const vendorNorm =
+      row.counterparty === 'Proveedor sin especificar' || row.counterparty === '—'
+        ? ''
+        : row.counterparty.trim().toLowerCase();
+    const isDuplicatePayable =
+      Boolean(normRef) &&
+      payableInvoiceRefs.some((p) => {
+        if (p.ref !== normRef) return false;
+        if (!p.vendorNorm || !vendorNorm) return true;
+        return p.vendorNorm === vendorNorm || p.vendorNorm.includes(vendorNorm) || vendorNorm.includes(p.vendorNorm);
+      });
+    if (isDuplicatePayable) {
+      deduplicatedCreditCount += 1;
+      continue;
+    }
+    creditItems.push(row);
+  }
 
   const sortByDate = (a: IvaReportRow, b: IvaReportRow) => b.date.localeCompare(a.date);
   debitItems.sort(sortByDate);
@@ -667,6 +734,7 @@ export function calculateMonthlyIvaReport(
     totalCreditNet,
     totalCreditIva,
     ivaBalance: totalDebitIva - totalCreditIva,
+    deduplicatedCreditCount,
   };
 }
 

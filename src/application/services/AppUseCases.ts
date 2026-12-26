@@ -75,6 +75,7 @@ import {
 import {
   createEmptyProjectEstimates,
   deriveEstimatesFromQuote,
+  normalizeInvoiceRef,
   normalizeProjectEstimates,
   resolveProjectEstimates,
   validateProjectAdvanceInput,
@@ -1536,6 +1537,37 @@ export class AppUseCases {
     if (!existing) {
       throw new Error('APU no encontrado.');
     }
+
+    const quoteById = new Map(snapshot.quotes.map((q) => [q.id, q]));
+    for (const project of snapshot.projects) {
+      if (!project.quoteId) continue;
+      const linkedQuote = quoteById.get(project.quoteId);
+      if (!linkedQuote) continue;
+      const usesApu = linkedQuote.items.some(
+        (item) =>
+          item.apuId === existing.id ||
+          (item.apuCode && item.apuCode.trim().toLowerCase() === existing.code.trim().toLowerCase()),
+      );
+      if (!usesApu) continue;
+      const est = project.budgetEstimates;
+      const allZero =
+        est.mano_obra === 0 &&
+        est.materiales === 0 &&
+        est.maquinarias_herramientas === 0 &&
+        est.servicios === 0;
+      if (allZero) {
+        const frozenEstimates = deriveEstimatesFromQuote(linkedQuote, snapshot.apus);
+        await this.repo.saveProject(
+          {
+            ...project,
+            budgetEstimates: frozenEstimates,
+            updatedAt: nowIso(),
+          },
+          `Estimados históricos congelados en ${project.projectNumber} antes de eliminar ${existing.code}`,
+        );
+      }
+    }
+
     await this.repo.deleteApu(apuId, `APU ${existing.code} eliminado`);
   }
 
@@ -1995,6 +2027,29 @@ export class AppUseCases {
     if (!existing) throw new Error('Movimiento financiero no encontrado.');
 
     const tax = calculateTaxBreakdown(input.amount, input.documentType, DEFAULT_TAX_PERCENT, false);
+    let nextNetAmount = tax.netAmount;
+    let nextTaxAmount = tax.taxAmount;
+    if (input.documentType === 'factura') {
+      if (input.netAmount !== undefined || input.taxAmount !== undefined) {
+        nextNetAmount =
+          input.netAmount !== undefined && input.netAmount >= 0
+            ? roundCLP(input.netAmount)
+            : tax.netAmount;
+        nextTaxAmount =
+          input.taxAmount !== undefined && input.taxAmount >= 0
+            ? roundCLP(input.taxAmount)
+            : tax.taxAmount;
+      } else if (
+        existing.documentType === 'factura' &&
+        existing.amount === tax.totalAmount &&
+        (existing.netAmount > 0 || existing.taxAmount > 0)
+      ) {
+        nextNetAmount = existing.netAmount;
+        nextTaxAmount = existing.taxAmount;
+      }
+    }
+
+    const updatedAt = nowIso();
     const updated: FinanceTransaction = {
       ...existing,
       txType: input.txType,
@@ -2005,14 +2060,51 @@ export class AppUseCases {
       paymentMethod: input.paymentMethod,
       documentType: input.documentType,
       documentRef: input.documentRef.trim(),
-      netAmount: tax.netAmount,
-      taxAmount: tax.taxAmount,
+      netAmount: nextNetAmount,
+      taxAmount: nextTaxAmount,
       counterparty: input.counterparty.trim(),
       projectId: input.projectId || null,
       receiptPath: input.receiptPath ?? existing.receiptPath ?? '',
       notes: input.notes.trim(),
-      updatedAt: nowIso(),
+      updatedAt,
     };
+
+    const linkedObligation = existing.obligationId
+      ? snapshot.financeObligations.find((o) => o.id === existing.obligationId)
+      : undefined;
+    if (linkedObligation && updated.amount !== existing.amount) {
+      const nextPaid = Math.max(
+        0,
+        roundCLP(linkedObligation.paidAmount + (updated.amount - existing.amount)),
+      );
+      if (nextPaid > linkedObligation.totalAmount) {
+        throw new Error(
+          `El monto editado supera el total de la obligación asociada ($${linkedObligation.totalAmount.toLocaleString('es-CL')}).`,
+        );
+      }
+      const nextStatus: FinanceObligationStatus =
+        linkedObligation.status === 'anulada'
+          ? 'anulada'
+          : nextPaid >= linkedObligation.totalAmount
+            ? 'pagada'
+            : nextPaid > 0
+              ? 'parcial'
+              : 'pendiente';
+      const savedTx = await this.repo.saveFinanceTransaction(
+        updated,
+        `Movimiento actualizado: ${updated.description}`,
+      );
+      await this.repo.saveFinanceObligation(
+        {
+          ...linkedObligation,
+          paidAmount: nextPaid,
+          status: nextStatus,
+          updatedAt,
+        },
+        `Saldo recalculado en ${linkedObligation.title}`,
+      );
+      return savedTx;
+    }
 
     return this.repo.saveFinanceTransaction(updated, `Movimiento actualizado: ${updated.description}`);
   }
@@ -2021,7 +2113,35 @@ export class AppUseCases {
     if (!canManageFinance(user)) {
       throw new Error('Solo el Administrador puede eliminar movimientos financieros.');
     }
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.financeTransactions.find((t) => t.id === txId);
     await this.repo.deleteFinanceTransaction(txId, 'Movimiento financiero eliminado');
+
+    if (existing?.obligationId) {
+      const linkedObligation = snapshot.financeObligations.find(
+        (o) => o.id === existing.obligationId,
+      );
+      if (linkedObligation) {
+        const nextPaid = Math.max(0, roundCLP(linkedObligation.paidAmount - existing.amount));
+        const nextStatus: FinanceObligationStatus =
+          linkedObligation.status === 'anulada'
+            ? 'anulada'
+            : nextPaid >= linkedObligation.totalAmount
+              ? 'pagada'
+              : nextPaid > 0
+                ? 'parcial'
+                : 'pendiente';
+        await this.repo.saveFinanceObligation(
+          {
+            ...linkedObligation,
+            paidAmount: nextPaid,
+            status: nextStatus,
+            updatedAt: nowIso(),
+          },
+          `Saldo recalculado tras eliminar pago en ${linkedObligation.title}`,
+        );
+      }
+    }
   }
 
   async createFinanceObligation(
@@ -2033,6 +2153,27 @@ export class AppUseCases {
     }
     const validationError = validateFinanceObligationInput(input);
     if (validationError) throw new Error(validationError);
+
+    if (input.direction === 'por_pagar' && input.documentType === 'factura') {
+      const normRef = normalizeInvoiceRef(input.documentRef);
+      if (normRef) {
+        const snapshot = await this.repo.getSnapshot();
+        const normCounterparty = input.counterparty.trim().toLowerCase();
+        const duplicate = snapshot.financeObligations.find((o) => {
+          if (o.direction !== 'por_pagar' || o.status === 'anulada') return false;
+          if (o.documentType !== 'factura') return false;
+          if (normalizeInvoiceRef(o.documentRef) !== normRef) return false;
+          const existingCp = o.counterparty.trim().toLowerCase();
+          if (!normCounterparty || !existingCp) return true;
+          return existingCp === normCounterparty;
+        });
+        if (duplicate) {
+          throw new Error(
+            `Ya existe una cuenta por pagar activa para la factura ${input.documentRef.trim()}.`,
+          );
+        }
+      }
+    }
 
     const tax = calculateTaxBreakdown(
       input.totalAmount,
@@ -2193,7 +2334,21 @@ export class AppUseCases {
     if (!canManageFinance(user)) {
       throw new Error('Solo el Administrador puede eliminar cobros o pagos.');
     }
+    const snapshot = await this.repo.getSnapshot();
     await this.repo.deleteFinanceObligation(obligationId, 'Registro de cobro/pago eliminado');
+
+    if (this.repo.mode === 'local') {
+      const linkedTransactions = snapshot.financeTransactions.filter(
+        (tx) => tx.obligationId === obligationId,
+      );
+      const updatedAt = nowIso();
+      for (const tx of linkedTransactions) {
+        await this.repo.saveFinanceTransaction(
+          { ...tx, obligationId: null, updatedAt },
+          `Movimiento desvinculado de obligación eliminada`,
+        );
+      }
+    }
   }
 
   async createFinanceRecurringExpense(

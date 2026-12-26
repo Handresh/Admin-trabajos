@@ -5,6 +5,7 @@ import { FINANCE_PAYMENT_METHOD_LABELS } from '@/domain/financeHelpers';
 import { sortMostRecentFirst } from '@/domain/sorting';
 import {
   calculateProjectEconomySummary,
+  calculateProjectFinanceExpenses,
   calculateProjectFinanceIncome,
   PROJECT_ECONOMY_CATEGORY_META,
   PROJECT_ECONOMY_CATEGORY_ORDER,
@@ -111,12 +112,18 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
     project.id,
     financeTransactions,
   );
+  const projectFinanceExpenses = calculateProjectFinanceExpenses(
+    project.id,
+    financeTransactions,
+    project.expenses,
+  );
   const summary = calculateProjectEconomySummary(
     project.budgetAmount,
     resolved.estimates,
     project.expenses,
     project.advances ?? [],
     projectFinanceIncome,
+    projectFinanceExpenses,
   );
 
   const handleSaveEstimates = async (e: React.FormEvent) => {
@@ -216,11 +223,20 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
             {formatCLP(summary.totalBudget)}
           </span>
           <span className="mt-0.5 block text-[11px] text-[#6E6E73]">
-            Monto asignado al proyecto
+            {linkedQuote
+              ? `Venta total c/IVA (${linkedQuote.quoteNumber})`
+              : 'Monto asignado al proyecto'}
           </span>
         </div>
 
-        <div className="rounded-xl border border-black/[0.07] bg-white p-3 shadow-sm">
+        <div
+          className="rounded-xl border border-black/[0.07] bg-white p-3 shadow-sm"
+          title={
+            fromQuoteApus
+              ? 'Los estimados calculados desde APUs corresponden a costo directo neto (sin utilidad ni IVA).'
+              : undefined
+          }
+        >
           <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#6E6E73]">
             Total estimado
           </span>
@@ -228,7 +244,11 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
             {formatCLP(summary.totalEstimated)}
           </span>
           <span className="mt-0.5 block text-[11px] text-[#6E6E73]">
-            Suma de las 4 categorías
+            {fromQuoteApus
+              ? resolved.unmatchedItemsCount > 0
+                ? `APUs + ${resolved.unmatchedItemsCount} manual(es)`
+                : 'Costo directo neto (APUs)'
+              : 'Suma de las 4 categorías'}
           </span>
         </div>
 
@@ -255,7 +275,14 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
           </div>
         </div>
 
-        <div className="rounded-xl border border-black/[0.07] bg-white p-3 shadow-sm">
+        <div
+          className="rounded-xl border border-black/[0.07] bg-white p-3 shadow-sm"
+          title={
+            summary.projectFinanceExpenses > 0
+              ? `Proyecto: ${formatCLP(summary.totalSpent - summary.projectFinanceExpenses)} · Finanzas: ${formatCLP(summary.projectFinanceExpenses)}`
+              : undefined
+          }
+        >
           <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#6E6E73]">
             Total gastado
           </span>
@@ -308,6 +335,9 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
                   <span className="inline-flex items-center gap-1 rounded-full bg-[#5856D6]/12 px-2 py-0.5 text-[10px] font-semibold text-[#4B49C8]">
                     <Layers className="h-3 w-3" />
                     Desde {resolved.matchedApuItems} APU(s) de {linkedQuote?.quoteNumber}
+                    {resolved.unmatchedItemsCount > 0
+                      ? ` + ${resolved.unmatchedItemsCount} manual(es) en Servicios`
+                      : ''}
                   </span>
                 )}
               </div>
@@ -467,6 +497,11 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
               </h4>
               <p className="text-[11px] text-[#6E6E73]">
                 Control de gastos reales separados en mano de obra, materiales, maquinarias y herramientas, y servicios.
+                {summary.projectFinanceExpenses > 0 && (
+                  <span className="ml-1 font-semibold text-[#5856D6]">
+                    (Incluye {formatCLP(summary.projectFinanceExpenses)} de egresos desde Finanzas)
+                  </span>
+                )}
               </p>
             </div>
           </div>

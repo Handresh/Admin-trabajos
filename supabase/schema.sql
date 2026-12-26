@@ -364,6 +364,30 @@ create table if not exists public.finance_recurring_expenses (
   updated_at timestamptz not null default now()
 );
 
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint where conname = 'fk_finance_transactions_obligation'
+  ) then
+    alter table public.finance_transactions
+      add constraint fk_finance_transactions_obligation
+      foreign key (obligation_id)
+      references public.finance_obligations (id)
+      on delete set null;
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint where conname = 'fk_finance_transactions_recurring'
+  ) then
+    alter table public.finance_transactions
+      add constraint fk_finance_transactions_recurring
+      foreign key (recurring_id)
+      references public.finance_recurring_expenses (id)
+      on delete set null;
+  end if;
+end;
+$$;
+
 -- Índices recomendados
 create index if not exists idx_quotes_client on public.quotes (client_id);
 create index if not exists idx_quotes_created_by on public.quotes (created_by);
