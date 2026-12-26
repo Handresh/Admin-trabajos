@@ -701,6 +701,221 @@ create trigger trg_projects_assign_number
 before insert on public.projects
 for each row execute function private.assign_project_number_on_insert();
 
+create or replace function public.save_quote_with_items(
+  p_quote jsonb,
+  p_items jsonb default '[]'::jsonb
+)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_quote_id uuid := coalesce(nullif(p_quote ->> 'id', '')::uuid, gen_random_uuid());
+  v_target_status text := coalesce(nullif(btrim(p_quote ->> 'status'), ''), 'borrador');
+  v_insert_status text;
+  v_existing_status text;
+  v_saved_number text;
+  v_saved_group_id uuid;
+  v_saved_version integer;
+  v_updated_at timestamptz := coalesce(nullif(p_quote ->> 'updated_at', '')::timestamptz, now());
+begin
+  if p_quote is null or jsonb_typeof(p_quote) <> 'object' then
+    raise exception 'Datos de cotización inválidos.' using errcode = '22023';
+  end if;
+
+  if p_items is not null and jsonb_typeof(p_items) <> 'array' then
+    raise exception 'Lista de ítems inválida.' using errcode = '22023';
+  end if;
+
+  -- Usar SELECT sin FOR UPDATE para que RLS (quotes_select) encuentre cotizaciones visibles
+  -- en estado 'en_revision'/'enviado'/'aprobado' y el bloque UPDATE posterior rechace con 42501
+  -- en lugar de caer al INSERT y producir duplicate key (23505).
+  select q.status
+    into v_existing_status
+  from public.quotes q
+  where q.id = v_quote_id;
+
+  if not found then
+    -- Si se crea directamente en 'en_revision', insertar primero como 'borrador' dentro de esta
+    -- transacción para que quote_items_insert cumpla RLS (q.status = 'borrador') y luego transicionar.
+    v_insert_status := case when v_target_status = 'en_revision' then 'borrador' else v_target_status end;
+
+    insert into public.quotes (
+      id,
+      quote_number,
+      client_id,
+      title,
+      description,
+      status,
+      valid_until,
+      currency,
+      subtotal,
+      profit_margin_percent,
+      profit_amount,
+      discount_percent,
+      discount_amount,
+      net_total,
+      tax_percent,
+      tax_amount,
+      total,
+      notes,
+      created_by,
+      approved_by,
+      converted_project_id,
+      version_group_id,
+      version_number,
+      parent_quote_id,
+      attachments,
+      updated_at
+    )
+    values (
+      v_quote_id,
+      coalesce(nullif(btrim(p_quote ->> 'quote_number'), ''), 'AUTO'),
+      (p_quote ->> 'client_id')::uuid,
+      coalesce(p_quote ->> 'title', ''),
+      coalesce(p_quote ->> 'description', ''),
+      v_insert_status,
+      nullif(p_quote ->> 'valid_until', '')::date,
+      coalesce(nullif(p_quote ->> 'currency', ''), 'CLP'),
+      coalesce((p_quote ->> 'subtotal')::bigint, 0),
+      coalesce((p_quote ->> 'profit_margin_percent')::numeric(6,2), 0),
+      coalesce((p_quote ->> 'profit_amount')::bigint, 0),
+      coalesce((p_quote ->> 'discount_percent')::numeric(5,2), 0),
+      coalesce((p_quote ->> 'discount_amount')::bigint, 0),
+      coalesce((p_quote ->> 'net_total')::bigint, 0),
+      coalesce((p_quote ->> 'tax_percent')::numeric(5,2), 19),
+      coalesce((p_quote ->> 'tax_amount')::bigint, 0),
+      coalesce((p_quote ->> 'total')::bigint, 0),
+      coalesce(p_quote ->> 'notes', ''),
+      (p_quote ->> 'created_by')::uuid,
+      nullif(p_quote ->> 'approved_by', '')::uuid,
+      nullif(p_quote ->> 'converted_project_id', '')::uuid,
+      nullif(p_quote ->> 'version_group_id', '')::uuid,
+      coalesce((p_quote ->> 'version_number')::integer, 1),
+      nullif(p_quote ->> 'parent_quote_id', '')::uuid,
+      coalesce(p_quote -> 'attachments', '[]'::jsonb),
+      v_updated_at
+    )
+    returning quote_number, version_group_id, version_number
+      into v_saved_number, v_saved_group_id, v_saved_version;
+
+    if p_items is not null and jsonb_array_length(p_items) > 0 then
+      insert into public.quote_items (
+        id,
+        quote_id,
+        description,
+        quantity,
+        unit_price,
+        subtotal,
+        apu_id,
+        apu_code,
+        unit,
+        position
+      )
+      select
+        coalesce(nullif(item ->> 'id', '')::uuid, gen_random_uuid()),
+        v_quote_id,
+        coalesce(item ->> 'description', ''),
+        coalesce((item ->> 'quantity')::numeric(12,2), 1),
+        coalesce((item ->> 'unit_price')::bigint, 0),
+        coalesce((item ->> 'subtotal')::bigint, 0),
+        nullif(item ->> 'apu_id', '')::uuid,
+        nullif(item ->> 'apu_code', ''),
+        nullif(item ->> 'unit', ''),
+        coalesce((item ->> 'position')::integer, (ord - 1)::integer)
+      from jsonb_array_elements(p_items) with ordinality as elem(item, ord);
+    end if;
+
+    if v_insert_status <> v_target_status then
+      update public.quotes
+      set status = v_target_status,
+          updated_at = v_updated_at
+      where id = v_quote_id;
+
+      if not found then
+        raise exception 'No tienes permisos para enviar esta cotización a revisión.' using errcode = '42501';
+      end if;
+    end if;
+  else
+    -- Actualización de cotización existente: primero reemplazar ítems mientras aún conserva el estado actual
+    -- (permite a empleados pasar de 'borrador' a 'en_revision' sin fallar quote_items_insert/delete)
+    -- y luego actualizar la cabecera y el estado dentro de la misma transacción.
+    if p_items is not null then
+      delete from public.quote_items
+      where quote_id = v_quote_id;
+
+      if jsonb_array_length(p_items) > 0 then
+        insert into public.quote_items (
+          id,
+          quote_id,
+          description,
+          quantity,
+          unit_price,
+          subtotal,
+          apu_id,
+          apu_code,
+          unit,
+          position
+        )
+        select
+          coalesce(nullif(item ->> 'id', '')::uuid, gen_random_uuid()),
+          v_quote_id,
+          coalesce(item ->> 'description', ''),
+          coalesce((item ->> 'quantity')::numeric(12,2), 1),
+          coalesce((item ->> 'unit_price')::bigint, 0),
+          coalesce((item ->> 'subtotal')::bigint, 0),
+          nullif(item ->> 'apu_id', '')::uuid,
+          nullif(item ->> 'apu_code', ''),
+          nullif(item ->> 'unit', ''),
+          coalesce((item ->> 'position')::integer, (ord - 1)::integer)
+        from jsonb_array_elements(p_items) with ordinality as elem(item, ord);
+      end if;
+    end if;
+
+    update public.quotes
+    set client_id = (p_quote ->> 'client_id')::uuid,
+        title = coalesce(p_quote ->> 'title', ''),
+        description = coalesce(p_quote ->> 'description', ''),
+        status = v_target_status,
+        valid_until = nullif(p_quote ->> 'valid_until', '')::date,
+        currency = coalesce(nullif(p_quote ->> 'currency', ''), 'CLP'),
+        subtotal = coalesce((p_quote ->> 'subtotal')::bigint, 0),
+        profit_margin_percent = coalesce((p_quote ->> 'profit_margin_percent')::numeric(6,2), 0),
+        profit_amount = coalesce((p_quote ->> 'profit_amount')::bigint, 0),
+        discount_percent = coalesce((p_quote ->> 'discount_percent')::numeric(5,2), 0),
+        discount_amount = coalesce((p_quote ->> 'discount_amount')::bigint, 0),
+        net_total = coalesce((p_quote ->> 'net_total')::bigint, 0),
+        tax_percent = coalesce((p_quote ->> 'tax_percent')::numeric(5,2), 19),
+        tax_amount = coalesce((p_quote ->> 'tax_amount')::bigint, 0),
+        total = coalesce((p_quote ->> 'total')::bigint, 0),
+        notes = coalesce(p_quote ->> 'notes', ''),
+        approved_by = nullif(p_quote ->> 'approved_by', '')::uuid,
+        converted_project_id = nullif(p_quote ->> 'converted_project_id', '')::uuid,
+        attachments = coalesce(p_quote -> 'attachments', '[]'::jsonb),
+        updated_at = v_updated_at
+    where id = v_quote_id
+    returning quote_number, version_group_id, version_number
+      into v_saved_number, v_saved_group_id, v_saved_version;
+
+    if not found then
+      raise exception 'No tienes permisos para modificar esta cotización en su estado actual.' using errcode = '42501';
+    end if;
+  end if;
+
+  return jsonb_build_object(
+    'id', v_quote_id,
+    'quote_number', v_saved_number,
+    'version_group_id', v_saved_group_id,
+    'version_number', v_saved_version,
+    'status', v_target_status
+  );
+end;
+$$;
+
+revoke all on function public.save_quote_with_items(jsonb, jsonb) from public, anon;
+grant execute on function public.save_quote_with_items(jsonb, jsonb) to authenticated;
+
 create or replace function public.set_updated_at()
 returns trigger
 language plpgsql

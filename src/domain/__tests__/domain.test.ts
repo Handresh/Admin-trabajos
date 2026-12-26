@@ -3115,3 +3115,114 @@ describe('Correlativos de cotizaciones y proyectos en Supabase (F-01)', () => {
     expect(convertedProject.projectNumber).toBe('PROY-2026-002');
   });
 });
+
+describe('Guardado atómico de cotizaciones al enviar a revisión (F-02)', () => {
+  it('envía cabecera e ítems en una sola llamada saveQuote en createQuote, createQuoteVersion y changeQuoteStatus', async () => {
+    const state = createCleanProductionSnapshot();
+    const draftQuote = makeQuote({
+      id: 'q-draft',
+      quoteNumber: 'COT-2026-003-V01',
+      status: 'borrador',
+      createdBy: employeeA.id,
+      items: [
+        {
+          id: 'qi-draft-1',
+          description: 'Mantención tablero',
+          quantity: 1,
+          unitPrice: 80000,
+          subtotal: 80000,
+        },
+        {
+          id: 'qi-draft-2',
+          description: 'Reapriete bornes',
+          quantity: 2,
+          unitPrice: 15000,
+          subtotal: 30000,
+        },
+      ],
+    });
+    const rejectedQuote = makeQuote({
+      id: 'q-rej',
+      quoteNumber: 'COT-2026-002-V01',
+      versionGroupId: 'q-rej',
+      versionNumber: 1,
+      status: 'rechazado',
+      createdBy: employeeA.id,
+    });
+
+    const saveCalls: Quote[] = [];
+    const repo = {
+      environment: 'production' as const,
+      mode: 'supabase' as const,
+      getSnapshot: async () => ({
+        ...structuredClone(state),
+        quotes: [draftQuote, rejectedQuote],
+      }),
+      saveQuote: async (q: Quote) => {
+        saveCalls.push(q);
+        return {
+          ...q,
+          quoteNumber: q.parentQuoteId
+            ? 'COT-2026-002-V02'
+            : q.quoteNumber === 'AUTO'
+              ? 'COT-2026-004-V01'
+              : q.quoteNumber,
+          versionNumber: q.parentQuoteId ? 2 : q.versionNumber,
+        };
+      },
+    } as unknown as DataRepository;
+
+    const useCases = new AppUseCases(repo);
+
+    // 1. Crear y enviar a revisión directamente (una sola llamada atómica)
+    const created = await useCases.createQuote(
+      employeeA,
+      {
+        clientId: 'c-1',
+        title: 'Nueva cotización en revisión',
+        description: 'Prueba F-02',
+        validUntil: '2026-12-31',
+        items: [
+          { description: 'Canalización', quantity: 2, unitPrice: 10000 },
+          { description: 'Cableado', quantity: 1, unitPrice: 25000 },
+        ],
+        discountPercent: 0,
+        notes: '',
+      },
+      true,
+    );
+    expect(saveCalls).toHaveLength(1);
+    expect(saveCalls[0].status).toBe('en_revision');
+    expect(saveCalls[0].items).toHaveLength(2);
+    expect(created.quoteNumber).toBe('COT-2026-004-V01');
+
+    // 2. Nueva versión de cotización rechazada enviada a revisión
+    const version = await useCases.createQuoteVersion(
+      employeeA,
+      rejectedQuote.id,
+      {
+        clientId: 'c-1',
+        title: 'Cotización V2 en revisión',
+        description: 'Ajuste',
+        validUntil: '2026-12-31',
+        items: [{ description: 'Ítem ajustado', quantity: 3, unitPrice: 15000 }],
+        discountPercent: 0,
+        notes: '',
+      },
+      true,
+    );
+    expect(saveCalls).toHaveLength(2);
+    expect(saveCalls[1].status).toBe('en_revision');
+    expect(saveCalls[1].parentQuoteId).toBe(rejectedQuote.id);
+    expect(saveCalls[1].items).toHaveLength(1);
+    expect(version.quoteNumber).toBe('COT-2026-002-V02');
+    expect(version.versionNumber).toBe(2);
+
+    // 3. Enviar borrador existente a revisión conserva sus ítems
+    const submitted = await useCases.changeQuoteStatus(employeeA, draftQuote.id, 'en_revision');
+    expect(saveCalls).toHaveLength(3);
+    expect(saveCalls[2].status).toBe('en_revision');
+    expect(saveCalls[2].items).toHaveLength(2);
+    expect(submitted.items.map((i) => i.id)).toEqual(['qi-draft-1', 'qi-draft-2']);
+  });
+});

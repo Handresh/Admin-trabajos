@@ -1067,9 +1067,8 @@ export class SupabaseDataRepository implements DataRepository {
   }
 
   async saveQuote(quote: Quote): Promise<Quote> {
-    const { data: savedRow, error } = await this.client
-      .from('quotes')
-      .upsert({
+    const { data, error } = await this.client.rpc('save_quote_with_items', {
+      p_quote: {
         id: quote.id,
         quote_number: quote.quoteNumber,
         client_id: quote.clientId,
@@ -1096,29 +1095,28 @@ export class SupabaseDataRepository implements DataRepository {
         parent_quote_id: quote.parentQuoteId,
         attachments: quote.attachments ?? [],
         updated_at: quote.updatedAt,
-      })
-      .select('quote_number, version_group_id, version_number')
-      .single();
+      },
+      p_items: quote.items.map((item, idx) => ({
+        id: item.id,
+        description: item.description,
+        quantity: item.quantity,
+        unit_price: item.unitPrice,
+        subtotal: item.subtotal,
+        apu_id: item.apuId ?? null,
+        apu_code: item.apuCode ?? null,
+        unit: item.unit ?? null,
+        position: idx,
+      })),
+    });
     if (error) throw new Error(error.message);
 
-    await this.client.from('quote_items').delete().eq('quote_id', quote.id);
-    if (quote.items.length > 0) {
-      const { error: itemsError } = await this.client.from('quote_items').insert(
-        quote.items.map((item, idx) => ({
-          id: item.id,
-          quote_id: quote.id,
-          description: item.description,
-          quantity: item.quantity,
-          unit_price: item.unitPrice,
-          subtotal: item.subtotal,
-          apu_id: item.apuId ?? null,
-          apu_code: item.apuCode ?? null,
-          unit: item.unit ?? null,
-          position: idx,
-        })),
-      );
-      if (itemsError) throw new Error(itemsError.message);
-    }
+    const savedRow = data as
+      | {
+          quote_number?: string;
+          version_group_id?: string | null;
+          version_number?: number;
+        }
+      | null;
 
     return {
       ...quote,
