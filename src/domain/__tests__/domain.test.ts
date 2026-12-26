@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { compareDescDate, sortMostRecentFirst } from '../sorting';
 import {
+  buildQuotePdfDocument,
+  needsPageBreak,
+  paginateTextLines,
+} from '../../infrastructure/pdf/quotePdfGenerator';
+import {
   doesTableChangeRequireAuthCheck,
   MUTATION_SYNC_SCOPES,
   tablesToWorkspaceScopes,
@@ -4108,5 +4113,95 @@ describe('Alcances completos en refresco de caché parcial (M-05)', () => {
       MUTATION_SYNC_SCOPES.deleteProject,
     );
     expect(requestedScopes).toEqual(['projects', 'quotes', 'finance', 'logistics']);
+  });
+});
+
+describe('Maquetación y paginación de PDF de cotización (M-06)', () => {
+  it('mantiene observaciones en la misma página cuando caben antes del límite seguro', () => {
+    const chunks = paginateTextLines(['Línea 1', 'Línea 2'], 180, 4.2, 261.4, 20, 6);
+    expect(chunks).toEqual([
+      {
+        pageOffset: 0,
+        startY: 180,
+        lines: ['Línea 1', 'Línea 2'],
+        isContinuation: false,
+      },
+    ]);
+    expect(needsPageBreak(200, 31, 261.4)).toBe(false);
+    expect(needsPageBreak(240, 31, 261.4)).toBe(true);
+  });
+
+  it('salta a la siguiente página cuando los totales terminan en zona crítica cerca del pie', () => {
+    const notes = ['Condición 1', 'Condición 2', 'Condición 3', 'Condición 4'];
+    const chunks = paginateTextLines(notes, 250, 4.2, 261.4, 20, 6);
+    expect(chunks).toEqual([
+      {
+        pageOffset: 1,
+        startY: 20,
+        lines: notes,
+        isContinuation: false,
+      },
+    ]);
+  });
+
+  it('divide observaciones muy extensas en múltiples páginas con isContinuation', () => {
+    const manyLines = Array.from({ length: 80 }, (_, idx) => `Observación línea ${idx + 1}`);
+    const chunks = paginateTextLines(manyLines, 240, 4.2, 261.4, 20, 6);
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks[0].isContinuation).toBe(false);
+    expect(chunks[1].isContinuation).toBe(true);
+    expect(chunks.reduce((acc, c) => acc + c.lines.length, 0)).toBe(80);
+  });
+
+  it('genera un PDF multipágina sin errores con textos largos y muchos ítems', () => {
+    const longCompany = {
+      id: 'c-1',
+      companyName: 'Constructora e Ingeniería Eléctrica Integral del Pacífico Sur Limitada',
+      rut: '76.123.456-7',
+      address: 'Av. Libertador General Bernardo O’Higgins 1234, Piso 12, Oficina 1205, Santiago',
+      phone: '+56 2 2345 6789',
+      email: 'presupuestos@ingenieriapacificosur.cl',
+      defaultTaxPercent: 19,
+      defaultQuoteNotes: '',
+      updatedAt: '2026-12-26T12:00:00Z',
+    };
+    const longClient = {
+      id: 'cli-1',
+      clientType: 'empresa' as const,
+      name: 'Juan Carlos',
+      company: 'Comercializadora y Distribuidora Industrial de Materiales del Sur SpA',
+      rut: '77.987.654-3',
+      email: 'abastecimiento@materialesdelsur.cl',
+      phone: '+56 9 9988 7766',
+      address: 'Camino Melipilla Km 18, Parque Industrial Poniente, Bodega 42, Maipú',
+      branchAddress: 'Sucursal Norte, Av. Américo Vespucio 1500, Quilicura',
+      contactName: 'María Fernanda González Sepúlveda',
+      contactRut: '15.432.198-7',
+      contactEmail: 'mgonzalez@materialesdelsur.cl',
+      contactPhone: '+56 9 8877 6655',
+      notes: '',
+      createdAt: '2026-12-01T10:00:00Z',
+      updatedAt: '2026-12-01T10:00:00Z',
+    };
+    const quote = makeQuote({
+      title:
+        'Normalización eléctrica completa, canalización subterránea en media tensión y certificación SEC para nave industrial',
+      description:
+        'Incluye ingeniería de detalle, provisión de materiales certificados, tableros generales y pruebas de aislación.',
+      items: Array.from({ length: 18 }, (_, i) => ({
+        id: `it-${i + 1}`,
+        description: `Partida técnica ${i + 1}: suministro e instalación de componente certificado`,
+        quantity: 2,
+        unitPrice: 15000,
+        subtotal: 30000,
+      })),
+      notes: Array.from(
+        { length: 12 },
+        (_, i) => `Condición ${i + 1}: Los trabajos se ejecutan en horario hábil con acceso garantizado a tableros.`,
+      ).join('\n'),
+    });
+
+    const doc = buildQuotePdfDocument(quote, longClient, longCompany, 'Camila Rojas Valdivia');
+    expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(2);
   });
 });
