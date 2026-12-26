@@ -3878,3 +3878,133 @@ describe('Creación directa y edición de detalles de proyecto (M-01)', () => {
     ).rejects.toThrow(/solo el administrador/i);
   });
 });
+
+describe('Gestión de adjuntos heredados en proyectos (M-02)', () => {
+  it('copia adjuntos al convertir cotización y permite eliminarlos sin reinyectarlos al editar la cotización', async () => {
+    const docA = {
+      id: 'doc-a',
+      name: 'plano-a.pdf',
+      storagePath: 'quotes/q-m02/plano-a.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 1024,
+      uploadedBy: adminUser.id,
+      uploadedAt: '2026-12-20T10:00:00Z',
+    };
+    const docB = {
+      id: 'doc-b',
+      name: 'plano-b.pdf',
+      storagePath: 'quotes/q-m02/plano-b.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 2048,
+      uploadedBy: adminUser.id,
+      uploadedAt: '2026-12-21T10:00:00Z',
+    };
+    const docC = {
+      id: 'doc-c',
+      name: 'anexo-c.pdf',
+      storagePath: 'quotes/q-m02/anexo-c.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 4096,
+      uploadedBy: adminUser.id,
+      uploadedAt: '2026-12-22T10:00:00Z',
+    };
+
+    const approvedQuote = makeQuote({
+      id: 'q-m02',
+      status: 'aprobado',
+      convertedProjectId: null,
+      items: [
+        {
+          id: 'item-m02-1',
+          description: 'Instalación prueba',
+          quantity: 1,
+          unitPrice: 100000,
+          subtotal: 100000,
+        },
+      ],
+      attachments: [docA, docB],
+    });
+
+    const state = createCleanProductionSnapshot();
+    state.quotes = [approvedQuote];
+    const repo = {
+      environment: 'demo' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => structuredClone(state),
+      saveQuote: async (q: Quote) => {
+        const idx = state.quotes.findIndex((item) => item.id === q.id);
+        if (idx >= 0) state.quotes[idx] = q;
+        else state.quotes.push(q);
+        return q;
+      },
+      saveProject: async (p: Project) => {
+        const idx = state.projects.findIndex((item) => item.id === p.id);
+        if (idx >= 0) state.projects[idx] = p;
+        else state.projects.push(p);
+        return p;
+      },
+    } as unknown as DataRepository;
+
+    const useCases = new AppUseCases(repo);
+
+    // 1. Al convertir cotización, copia los adjuntos al proyecto
+    const createdProject = await useCases.convertQuoteToProject(adminUser, approvedQuote.id, {
+      title: 'Proyecto con adjuntos',
+      description: 'Desc',
+      address: 'Av. Test 1',
+      priority: 'media',
+      startDate: '2026-12-26',
+      dueDate: '2027-01-10',
+      assignedUserIds: [employeeA.id],
+      importItemsAsTasks: false,
+    });
+    expect(createdProject.attachments.map((a) => a.storagePath)).toEqual([
+      docA.storagePath,
+      docB.storagePath,
+    ]);
+
+    // 2. Eliminar docA del proyecto no afecta la cotización original
+    const afterRemove = await useCases.updateProjectDetails(adminUser, createdProject.id, {
+      attachments: createdProject.attachments.filter((a) => a.id !== docA.id),
+    });
+    expect(afterRemove.attachments.map((a) => a.storagePath)).toEqual([docB.storagePath]);
+    expect(state.quotes[0].attachments.map((a) => a.storagePath)).toEqual([
+      docA.storagePath,
+      docB.storagePath,
+    ]);
+
+    // 3. Editar la cotización vinculada (estado editable) sin añadir nuevos docs no reinyecta docA
+    state.quotes[0] = { ...state.quotes[0], status: 'enviado' };
+    await useCases.updateQuote(adminUser, approvedQuote.id, {
+      clientId: approvedQuote.clientId,
+      title: 'Título editado sin nuevos adjuntos',
+      description: approvedQuote.description,
+      validUntil: approvedQuote.validUntil,
+      items: approvedQuote.items,
+      profitMarginPercent: approvedQuote.profitMarginPercent,
+      discountPercent: approvedQuote.discountPercent,
+      taxPercent: approvedQuote.taxPercent,
+      notes: approvedQuote.notes,
+      attachments: [docA, docB],
+    });
+    expect(state.projects[0].attachments.map((a) => a.storagePath)).toEqual([docB.storagePath]);
+
+    // 4. Si se añade un adjunto NUEVO (docC) a la cotización, sí se propaga sin reinyectar docA
+    await useCases.updateQuote(adminUser, approvedQuote.id, {
+      clientId: approvedQuote.clientId,
+      title: 'Título editado con nuevo adjunto',
+      description: approvedQuote.description,
+      validUntil: approvedQuote.validUntil,
+      items: approvedQuote.items,
+      profitMarginPercent: approvedQuote.profitMarginPercent,
+      discountPercent: approvedQuote.discountPercent,
+      taxPercent: approvedQuote.taxPercent,
+      notes: approvedQuote.notes,
+      attachments: [docA, docB, docC],
+    });
+    expect(state.projects[0].attachments.map((a) => a.storagePath)).toEqual([
+      docB.storagePath,
+      docC.storagePath,
+    ]);
+  });
+});

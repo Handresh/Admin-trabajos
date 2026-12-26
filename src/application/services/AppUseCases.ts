@@ -582,10 +582,19 @@ export class AppUseCases {
       );
       if (linkedProject) {
         const resolved = resolveProjectEstimates(linkedProject, savedQuote, snapshot.apus);
-        const mergedAttachments = mergeUniqueAttachments(
-          linkedProject.attachments ?? [],
-          savedQuote.attachments ?? [],
+        const previousQuoteKeys = new Set(
+          (existing.attachments ?? []).map((a) => a.storagePath || a.id),
         );
+        const newlyAddedQuoteAttachments = (savedQuote.attachments ?? []).filter(
+          (a) => !previousQuoteKeys.has(a.storagePath || a.id),
+        );
+        const mergedAttachments =
+          newlyAddedQuoteAttachments.length > 0
+            ? mergeUniqueAttachments(
+                linkedProject.attachments ?? [],
+                newlyAddedQuoteAttachments,
+              )
+            : linkedProject.attachments ?? [];
         const attachmentsChanged =
           mergedAttachments.length !== (linkedProject.attachments ?? []).length;
         if (resolved.source === 'quote_apus' || attachmentsChanged) {

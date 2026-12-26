@@ -15,7 +15,6 @@ import {
 } from 'lucide-react';
 import { getClientDisplayName } from '@/domain/clientHelpers';
 import { formatCLP, formatDateCL, formatDateTimeCL, getTodayISO } from '@/domain/currency';
-import { mergeUniqueAttachments } from '@/domain/documentHelpers';
 import {
   canCreateDirectProject,
   canDeleteProject,
@@ -116,12 +115,7 @@ export const ProjectsPage: React.FC = () => {
   const linkedQuote = selectedProject?.quoteId
     ? quoteById.get(selectedProject.quoteId) ?? null
     : null;
-  const projectAttachments = selectedProject
-    ? mergeUniqueAttachments(
-        selectedProject.attachments ?? [],
-        linkedQuote?.attachments ?? [],
-      )
-    : [];
+  const projectAttachments = selectedProject?.attachments ?? [];
   const previewQuote =
     canSeeBudget && previewQuoteId ? quoteById.get(previewQuoteId) ?? null : null;
 
