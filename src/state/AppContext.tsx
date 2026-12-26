@@ -155,7 +155,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const useCases = useMemo(() => getAppUseCases(), []);
 
   const [loading, setLoading] = useState(true);
-  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatus>('live');
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatus>(() =>
+    typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'live',
+  );
   const [currentUser, setCurrentUser] = useState<Profile | null>(null);
   const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
@@ -291,6 +293,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await loadForUser(user);
       } catch (err) {
         if (active) {
+          if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            setRealtimeStatus('offline');
+          }
           notify(err instanceof Error ? err.message : 'Error al iniciar la aplicación', 'error');
         }
       } finally {
@@ -321,20 +326,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          setRealtimeStatus('offline');
+          return;
+        }
         void refreshWorkspace(true);
       }
     };
     const handleOnline = () => {
       void refreshWorkspace(true);
     };
+    const handleOffline = () => {
+      setRealtimeStatus('offline');
+    };
 
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
 
     return () => {
       unsubscribe();
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
     };
   }, [currentUserId, notify, refreshWorkspace, repo]);
 
@@ -361,7 +375,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           notify(successMessage, 'success');
         }
       } catch (err) {
-        setRealtimeStatus('live');
+        setRealtimeStatus(
+          typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'live',
+        );
         const message = err instanceof Error ? err.message : 'No se pudo completar la acción.';
         notify(message, 'error');
         throw err;

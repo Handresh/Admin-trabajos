@@ -1,7 +1,32 @@
 import React from 'react';
 import { ExternalLink, LogOut, RefreshCw, ShieldCheck, UserCheck } from 'lucide-react';
+import type { RealtimeStatus } from '@/domain/types';
 import { useApp, type NavTab } from '@/state/AppContext';
 import { MacSelect } from './MacSelect';
+
+const REALTIME_STATUS_UI: Record<
+  RealtimeStatus,
+  { badgeClass: string; dotClass: string; label: string; title: string }
+> = {
+  live: {
+    badgeClass: 'border-[#34C759]/30 bg-[#34C759]/10 text-[#1E7E34]',
+    dotClass: 'animate-pulse bg-[#34C759]',
+    label: 'En vivo',
+    title: 'Sincronización en tiempo real activa',
+  },
+  syncing: {
+    badgeClass: 'border-[#FF9500]/30 bg-[#FF9500]/10 text-[#B25E00]',
+    dotClass: 'animate-ping bg-[#FF9500]',
+    label: 'Sincronizando…',
+    title: 'Sincronizando cambios con el servidor',
+  },
+  offline: {
+    badgeClass: 'border-[#FF3B30]/30 bg-[#FF3B30]/10 text-[#C92A2A]',
+    dotClass: 'bg-[#FF3B30]',
+    label: 'Sin conexión',
+    title: 'Sin conexión a internet o error al sincronizar',
+  },
+};
 
 const TAB_TITLES: Record<NavTab, { title: string; subtitle: string }> = {
   dashboard: {
@@ -50,6 +75,7 @@ export const TopBar: React.FC = () => {
   if (!currentUser || !workspace) return null;
 
   const meta = TAB_TITLES[activeTab];
+  const statusUi = REALTIME_STATUS_UI[realtimeStatus];
 
   const openSecondWindowHint = () => {
     window.open(window.location.href, '_blank', 'noopener');
@@ -63,17 +89,11 @@ export const TopBar: React.FC = () => {
             {meta.title}
           </h1>
           <span
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#34C759]/30 bg-[#34C759]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#1E7E34]"
-            title="Sincronización en tiempo real activa"
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${statusUi.badgeClass}`}
+            title={statusUi.title}
           >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                realtimeStatus === 'syncing'
-                  ? 'animate-ping bg-[#FF9500]'
-                  : 'animate-pulse bg-[#34C759]'
-              }`}
-            />
-            {realtimeStatus === 'syncing' ? 'Sincronizando…' : 'En vivo'}
+            <span className={`h-1.5 w-1.5 rounded-full ${statusUi.dotClass}`} />
+            {statusUi.label}
           </span>
           {environment === 'demo' && (
             <span className="rounded-full border border-[#FF9500]/30 bg-[#FF9500]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#B25E00]">
