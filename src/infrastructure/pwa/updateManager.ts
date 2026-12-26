@@ -8,6 +8,40 @@ export function isNewerBuild(currentBuildId: string, remoteBuildId?: string | nu
   return currentBuildId.trim() !== remoteBuildId.trim();
 }
 
+function normalizeTrailingSlash(url: string): string {
+  return url.endsWith('/') ? url : `${url}/`;
+}
+
+export function resolveAppScopeUrl(origin: string, baseUrl: string): string {
+  const cleanOrigin = origin.replace(/\/+$/, '');
+  const rawBase = (baseUrl || '/').trim();
+  const normalizedPath = rawBase.startsWith('/') ? rawBase : `/${rawBase}`;
+  return normalizeTrailingSlash(`${cleanOrigin}${normalizedPath}`);
+}
+
+export function shouldDeleteCacheKey(
+  cacheKey: string,
+  appScopeUrl: string,
+  cacheId?: string,
+): boolean {
+  const normalizedScope = normalizeTrailingSlash(appScopeUrl);
+  if (cacheKey.endsWith(`-${normalizedScope}`)) {
+    return true;
+  }
+  const cleanCacheId = (cacheId || '').trim();
+  if (cleanCacheId && cacheKey.startsWith(`${cleanCacheId}-`)) {
+    return true;
+  }
+  return false;
+}
+
+export function shouldUnregisterRegistration(
+  registrationScope: string,
+  appScopeUrl: string,
+): boolean {
+  return normalizeTrailingSlash(registrationScope) === normalizeTrailingSlash(appScopeUrl);
+}
+
 async function checkRemoteVersion(onUpdateAvailable: () => void): Promise<void> {
   if (import.meta.env.DEV) return;
   try {
@@ -105,18 +139,28 @@ export async function applyPwaUpdate(): Promise<void> {
     return;
   }
 
+  const appScopeUrl = resolveAppScopeUrl(
+    window.location.origin,
+    import.meta.env.BASE_URL || '/',
+  );
+  const cacheId = typeof __APP_CACHE_ID__ !== 'undefined' ? __APP_CACHE_ID__ : '';
+
   if ('caches' in window) {
     const cacheKeys = await caches.keys();
     await Promise.all(
       cacheKeys
-        .filter((key) => key.startsWith('workbox-'))
+        .filter((key) => shouldDeleteCacheKey(key, appScopeUrl, cacheId))
         .map((key) => caches.delete(key)),
     );
   }
 
   if ('serviceWorker' in navigator) {
     const registrations = await navigator.serviceWorker.getRegistrations();
-    await Promise.all(registrations.map((reg) => reg.unregister()));
+    await Promise.all(
+      registrations
+        .filter((reg) => shouldUnregisterRegistration(reg.scope, appScopeUrl))
+        .map((reg) => reg.unregister()),
+    );
   }
 
   window.location.reload();

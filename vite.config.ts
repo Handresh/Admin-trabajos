@@ -27,11 +27,13 @@ export default defineConfig(({ mode }) => {
   const base = process.env.VITE_BASE_PATH || '/';
   const isDemo = mode === 'demo' || process.env.VITE_APP_ENV === 'demo';
   const buildId = String(Date.now());
+  const cacheId = isDemo ? 'workdesk-demo' : 'workdesk-prod';
 
   return {
     base,
     define: {
       __APP_BUILD_ID__: JSON.stringify(buildId),
+      __APP_CACHE_ID__: JSON.stringify(cacheId),
     },
     plugins: [
       react(),
@@ -40,6 +42,8 @@ export default defineConfig(({ mode }) => {
         registerType: 'prompt',
         includeAssets: ['icon.svg', 'icon-maskable.svg'],
         workbox: {
+          cacheId,
+          cleanupOutdatedCaches: true,
           globIgnores: ['**/version.json'],
           ...(isDemo
             ? {}
