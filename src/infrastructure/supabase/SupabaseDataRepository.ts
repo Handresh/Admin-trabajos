@@ -1105,9 +1105,8 @@ export class SupabaseDataRepository implements DataRepository {
       if (error) throw new Error(error.message);
     }
 
-    await this.client.from('project_tasks').delete().eq('project_id', project.id);
     if (project.tasks.length > 0) {
-      await this.client.from('project_tasks').insert(
+      const { error: tasksUpsertError } = await this.client.from('project_tasks').upsert(
         project.tasks.map((task) => ({
           id: task.id,
           project_id: project.id,
@@ -1115,12 +1114,29 @@ export class SupabaseDataRepository implements DataRepository {
           completed: task.completed,
           created_at: task.createdAt,
         })),
+        { onConflict: 'id' },
       );
+      if (tasksUpsertError) throw new Error(tasksUpsertError.message);
     }
 
-    if (project.notes.length > 0) {
-      await this.client.from('project_notes').upsert(
-        project.notes.map((note) => ({
+    if (isAdminUser) {
+      const taskDeleteQuery = this.client
+        .from('project_tasks')
+        .delete()
+        .eq('project_id', project.id);
+      const { error: tasksDeleteError } =
+        project.tasks.length > 0
+          ? await taskDeleteQuery.not('id', 'in', `(${project.tasks.map((t) => t.id).join(',')})`)
+          : await taskDeleteQuery;
+      if (tasksDeleteError) throw new Error(tasksDeleteError.message);
+    }
+
+    const notesToSave = isAdminUser
+      ? project.notes
+      : project.notes.filter((note) => note.authorId === current?.id);
+    if (notesToSave.length > 0) {
+      const { error: notesError } = await this.client.from('project_notes').upsert(
+        notesToSave.map((note) => ({
           id: note.id,
           project_id: project.id,
           author_id: note.authorId,
@@ -1128,7 +1144,9 @@ export class SupabaseDataRepository implements DataRepository {
           content: note.content,
           created_at: note.createdAt,
         })),
+        { onConflict: 'id', ignoreDuplicates: true },
       );
+      if (notesError) throw new Error(notesError.message);
     }
 
     if (isAdminUser) {

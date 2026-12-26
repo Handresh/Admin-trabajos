@@ -2738,3 +2738,57 @@ describe('Creación de usuarios exclusiva para Administrador (S-01)', () => {
     expect(localCalls).toEqual(['local@empresa.cl']);
   });
 });
+
+describe('Cuentas desactivadas (S-04)', () => {
+  it('bloquea todos los permisos para empleado y administrador con active = false', () => {
+    const inactiveEmployee: Profile = {
+      ...employeeA,
+      active: false,
+    };
+    const inactiveAdmin: Profile = {
+      ...adminUser,
+      active: false,
+    };
+    const quote = makeQuote({ createdBy: inactiveEmployee.id, status: 'borrador' });
+    const project = makeProject({ assignedUserIds: [inactiveEmployee.id] });
+    const movement = {
+      id: 'm-1',
+      stockItemId: 's-1',
+      movementType: 'retiro' as const,
+      quantity: 1,
+      projectId: project.id,
+      withdrawnByUserId: inactiveEmployee.id,
+      movementDate: '2026-01-01',
+      notes: '',
+      createdBy: inactiveEmployee.id,
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const visibleProjects = new Set<string>([project.id]);
+
+    for (const user of [inactiveEmployee, inactiveAdmin]) {
+      expect(canEditClient(user)).toBe(false);
+      expect(canViewQuote(user, quote)).toBe(false);
+      expect(canEditQuote(user, quote)).toBe(false);
+      expect(canCreateQuoteVersion(user, { ...quote, status: 'rechazado' })).toBe(false);
+      expect(canApproveOrRejectQuote(user, quote)).toBe(false);
+      expect(canConvertQuoteToProject(user, { ...quote, status: 'aprobado' })).toBe(false);
+      expect(canDeleteQuote(user, quote, 'demo')).toBe(false);
+      expect(canViewProject(user, project)).toBe(false);
+      expect(canViewProjectBudget(user)).toBe(false);
+      expect(canViewApus(user)).toBe(false);
+      expect(canManageApus(user)).toBe(false);
+      expect(canViewMaterials(user)).toBe(false);
+      expect(canManageMaterials(user)).toBe(false);
+      expect(canViewLaborItems(user)).toBe(false);
+      expect(canManageLaborItems(user)).toBe(false);
+      expect(canViewLogistics(user)).toBe(false);
+      expect(canManageStock(user)).toBe(false);
+      expect(canRecordStockMovement(user)).toBe(false);
+      expect(canRecordStockEntry(user)).toBe(false);
+      expect(canDeleteStockMovement(user)).toBe(false);
+      expect(canViewStockMovement(user, movement, visibleProjects)).toBe(false);
+      expect(canViewFinance(user)).toBe(false);
+      expect(canManageFinance(user)).toBe(false);
+    }
+  });
+});

@@ -1,15 +1,19 @@
 import type { AppEnvironment, Profile, Project, Quote, StockMovement } from './types';
 
+export function isActiveUser(user: Profile): boolean {
+  return Boolean(user && user.active);
+}
+
 export function isAdmin(user: Profile): boolean {
-  return user.role === 'admin' && user.active;
+  return user.role === 'admin' && isActiveUser(user);
 }
 
-export function canViewClients(_user: Profile): boolean {
-  return true;
+export function canViewClients(user: Profile): boolean {
+  return isActiveUser(user);
 }
 
-export function canCreateClient(_user: Profile): boolean {
-  return true;
+export function canCreateClient(user: Profile): boolean {
+  return isActiveUser(user);
 }
 
 export function canEditClient(user: Profile): boolean {
@@ -21,12 +25,13 @@ export function canDeleteClient(user: Profile): boolean {
 }
 
 export function canViewQuote(user: Profile, quote: Quote): boolean {
+  if (!isActiveUser(user)) return false;
   if (isAdmin(user)) return true;
   return quote.createdBy === user.id;
 }
 
-export function canCreateQuote(_user: Profile): boolean {
-  return true;
+export function canCreateQuote(user: Profile): boolean {
+  return isActiveUser(user);
 }
 
 export function canCreateQuoteVersion(user: Profile, quote: Quote): boolean {
@@ -39,6 +44,7 @@ export function canCreateQuoteVersion(user: Profile, quote: Quote): boolean {
  * - Empleado: solo puede editar sus propios presupuestos mientras estén en estado 'borrador'.
  */
 export function canEditQuote(user: Profile, quote: Quote): boolean {
+  if (!isActiveUser(user)) return false;
   if (isAdmin(user)) {
     return !(quote.status === 'aprobado' && Boolean(quote.convertedProjectId));
   }
@@ -46,6 +52,7 @@ export function canEditQuote(user: Profile, quote: Quote): boolean {
 }
 
 export function canModifyFinalQuotePricing(user: Profile, quote: Quote): boolean {
+  if (!isActiveUser(user)) return false;
   if (isAdmin(user)) {
     return canEditQuote(user, quote);
   }
@@ -53,6 +60,7 @@ export function canModifyFinalQuotePricing(user: Profile, quote: Quote): boolean
 }
 
 export function canSubmitQuoteForReview(user: Profile, quote: Quote): boolean {
+  if (!isActiveUser(user)) return false;
   if (quote.status !== 'borrador') return false;
   return isAdmin(user) || quote.createdBy === user.id;
 }
@@ -82,6 +90,7 @@ export function canConvertQuoteToProject(user: Profile, quote: Quote): boolean {
  * - Empleado: ve únicamente los proyectos en los que está asignado.
  */
 export function canViewProject(user: Profile, project: Project): boolean {
+  if (!isActiveUser(user)) return false;
   if (isAdmin(user)) return true;
   return project.assignedUserIds.includes(user.id);
 }
@@ -103,6 +112,7 @@ export function canViewProjectBudget(user: Profile): boolean {
 }
 
 export function canUpdateProjectWork(user: Profile, project: Project): boolean {
+  if (!isActiveUser(user)) return false;
   if (isAdmin(user)) return true;
   return project.assignedUserIds.includes(user.id);
 }
@@ -115,40 +125,40 @@ export function canEditCompanySettings(user: Profile): boolean {
   return isAdmin(user);
 }
 
-export function canViewApus(_user: Profile): boolean {
-  return true;
+export function canViewApus(user: Profile): boolean {
+  return isActiveUser(user);
 }
 
 export function canManageApus(user: Profile): boolean {
   return isAdmin(user);
 }
 
-export function canViewMaterials(_user: Profile): boolean {
-  return true;
+export function canViewMaterials(user: Profile): boolean {
+  return isActiveUser(user);
 }
 
 export function canManageMaterials(user: Profile): boolean {
   return isAdmin(user);
 }
 
-export function canViewLaborItems(_user: Profile): boolean {
-  return true;
+export function canViewLaborItems(user: Profile): boolean {
+  return isActiveUser(user);
 }
 
 export function canManageLaborItems(user: Profile): boolean {
   return isAdmin(user);
 }
 
-export function canViewLogistics(_user: Profile): boolean {
-  return true;
+export function canViewLogistics(user: Profile): boolean {
+  return isActiveUser(user);
 }
 
 export function canManageStock(user: Profile): boolean {
   return isAdmin(user);
 }
 
-export function canRecordStockMovement(_user: Profile): boolean {
-  return true;
+export function canRecordStockMovement(user: Profile): boolean {
+  return isActiveUser(user);
 }
 
 export function canRecordStockEntry(user: Profile): boolean {
@@ -164,6 +174,7 @@ export function canViewStockMovement(
   movement: StockMovement,
   visibleProjectIds: Set<string>,
 ): boolean {
+  if (!isActiveUser(user)) return false;
   if (isAdmin(user)) return true;
   return (
     movement.withdrawnByUserId === user.id ||

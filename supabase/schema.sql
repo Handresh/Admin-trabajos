@@ -452,13 +452,67 @@ security definer
 set search_path = ''
 as $$
   select exists (
-    select 1 from public.project_assignments
-    where project_id = target_project_id and user_id = (select auth.uid())
+    select 1
+    from public.project_assignments pa
+    join public.profiles pr on pr.id = pa.user_id
+    where pa.project_id = target_project_id
+      and pa.user_id = (select auth.uid())
+      and pr.active = true
   );
 $$;
 
 revoke all on function private.is_assigned_to_project(uuid) from public, anon;
 grant execute on function private.is_assigned_to_project(uuid) to authenticated;
+
+create or replace function private.guard_project_employee_update()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  if (select auth.uid()) is null or private.is_admin() then
+    return new;
+  end if;
+
+  if not private.is_active_user() then
+    raise exception 'Tu cuenta se encuentra desactivada.' using errcode = '42501';
+  end if;
+
+  if (
+    new.id is distinct from old.id
+    or new.project_number is distinct from old.project_number
+    or new.client_id is distinct from old.client_id
+    or new.quote_id is distinct from old.quote_id
+    or new.title is distinct from old.title
+    or new.description is distinct from old.description
+    or new.address is distinct from old.address
+    or new.priority is distinct from old.priority
+    or new.start_date is distinct from old.start_date
+    or new.due_date is distinct from old.due_date
+    or new.budget_amount is distinct from old.budget_amount
+    or new.est_mano_obra is distinct from old.est_mano_obra
+    or new.est_materiales is distinct from old.est_materiales
+    or new.est_maquinarias_herramientas is distinct from old.est_maquinarias_herramientas
+    or new.est_servicios is distinct from old.est_servicios
+    or new.attachments is distinct from old.attachments
+    or new.created_by is distinct from old.created_by
+    or new.created_at is distinct from old.created_at
+  ) then
+    raise exception 'Solo el Administrador puede modificar los detalles, presupuesto o adjuntos del proyecto.' using errcode = '42501';
+  end if;
+
+  return new;
+end;
+$$;
+
+revoke all on function private.guard_project_employee_update() from public, anon;
+grant execute on function private.guard_project_employee_update() to authenticated;
+
+drop trigger if exists trg_projects_guard_employee_update on public.projects;
+create trigger trg_projects_guard_employee_update
+before update on public.projects
+for each row execute function private.guard_project_employee_update();
 
 create or replace function public.set_updated_at()
 returns trigger
@@ -584,7 +638,7 @@ alter table public.finance_recurring_expenses enable row level security;
 
 -- company_settings: todos leen (para PDF), solo admin edita
 create policy "company_read_all" on public.company_settings
-  for select to authenticated using (true);
+  for select to authenticated using (private.is_active_user());
 create policy "company_admin_insert" on public.company_settings
   for insert to authenticated with check (private.is_admin());
 create policy "company_admin_update" on public.company_settings
@@ -592,40 +646,40 @@ create policy "company_admin_update" on public.company_settings
 create policy "company_admin_delete" on public.company_settings
   for delete to authenticated using (private.is_admin());
 
--- profiles: usuarios activos pueden leer equipo; solo admin gestiona roles
+-- profiles: usuarios activos pueden leer equipo; usuario desactivado solo lee su propio perfil
 create policy "profiles_read_all" on public.profiles
-  for select to authenticated using (true);
+  for select to authenticated using (private.is_active_user() or id = (select auth.uid()));
 create policy "profiles_admin_update" on public.profiles
   for update to authenticated using (private.is_admin()) with check (private.is_admin());
 
--- clients: todos ven y crean; solo admin edita o elimina
+-- clients: todos los activos ven y crean; solo admin edita o elimina
 create policy "clients_read_all" on public.clients
-  for select to authenticated using (true);
+  for select to authenticated using (private.is_active_user());
 create policy "clients_insert_all" on public.clients
-  for insert to authenticated with check ((select auth.uid()) is not null);
+  for insert to authenticated with check (private.is_active_user());
 create policy "clients_admin_update" on public.clients
   for update to authenticated using (private.is_admin()) with check (private.is_admin());
 create policy "clients_admin_delete" on public.clients
   for delete to authenticated using (private.is_admin());
 
--- quotes: admin ve/gestiona todo; empleado solo sus propios presupuestos y edita borradores
+-- quotes: admin ve/gestiona todo; empleado activo solo sus propios presupuestos y edita borradores
 create policy "quotes_select" on public.quotes
   for select to authenticated
-  using (private.is_admin() or created_by = (select auth.uid()));
+  using (private.is_admin() or (private.is_active_user() and created_by = (select auth.uid())));
 
 create policy "quotes_insert" on public.quotes
   for insert to authenticated
   with check (
     private.is_admin()
-    or (created_by = (select auth.uid()) and status in ('borrador', 'en_revision'))
+    or (private.is_active_user() and created_by = (select auth.uid()) and status in ('borrador', 'en_revision'))
   );
 
 create policy "quotes_update" on public.quotes
   for update to authenticated
-  using (private.is_admin() or (created_by = (select auth.uid()) and status = 'borrador'))
+  using (private.is_admin() or (private.is_active_user() and created_by = (select auth.uid()) and status = 'borrador'))
   with check (
     private.is_admin()
-    or (created_by = (select auth.uid()) and status in ('borrador', 'en_revision'))
+    or (private.is_active_user() and created_by = (select auth.uid()) and status in ('borrador', 'en_revision'))
   );
 
 create policy "quotes_delete_admin" on public.quotes
@@ -637,7 +691,7 @@ create policy "quote_items_select" on public.quote_items
   using (
     exists (
       select 1 from public.quotes q
-      where q.id = quote_id and (private.is_admin() or q.created_by = (select auth.uid()))
+      where q.id = quote_id and (private.is_admin() or (private.is_active_user() and q.created_by = (select auth.uid())))
     )
   );
 
@@ -646,7 +700,7 @@ create policy "quote_items_insert" on public.quote_items
   with check (
     exists (
       select 1 from public.quotes q
-      where q.id = quote_id and (private.is_admin() or (q.created_by = (select auth.uid()) and q.status = 'borrador'))
+      where q.id = quote_id and (private.is_admin() or (private.is_active_user() and q.created_by = (select auth.uid()) and q.status = 'borrador'))
     )
   );
 
@@ -655,13 +709,13 @@ create policy "quote_items_update" on public.quote_items
   using (
     exists (
       select 1 from public.quotes q
-      where q.id = quote_id and (private.is_admin() or (q.created_by = (select auth.uid()) and q.status = 'borrador'))
+      where q.id = quote_id and (private.is_admin() or (private.is_active_user() and q.created_by = (select auth.uid()) and q.status = 'borrador'))
     )
   )
   with check (
     exists (
       select 1 from public.quotes q
-      where q.id = quote_id and (private.is_admin() or (q.created_by = (select auth.uid()) and q.status = 'borrador'))
+      where q.id = quote_id and (private.is_admin() or (private.is_active_user() and q.created_by = (select auth.uid()) and q.status = 'borrador'))
     )
   );
 
@@ -670,7 +724,7 @@ create policy "quote_items_delete" on public.quote_items
   using (
     exists (
       select 1 from public.quotes q
-      where q.id = quote_id and (private.is_admin() or (q.created_by = (select auth.uid()) and q.status = 'borrador'))
+      where q.id = quote_id and (private.is_admin() or (private.is_active_user() and q.created_by = (select auth.uid()) and q.status = 'borrador'))
     )
   );
 
@@ -690,10 +744,13 @@ create policy "projects_update" on public.projects
 create policy "projects_delete_admin" on public.projects
   for delete to authenticated using (private.is_admin());
 
--- project_assignments: lectura para involucrados/admin; escritura solo admin
+-- project_assignments: lectura para involucrados activos/admin; escritura solo admin
 create policy "assignments_select" on public.project_assignments
   for select to authenticated
-  using (private.is_admin() or user_id = (select auth.uid()) or private.is_assigned_to_project(project_id));
+  using (
+    private.is_admin()
+    or (private.is_active_user() and (user_id = (select auth.uid()) or private.is_assigned_to_project(project_id)))
+  );
 
 create policy "assignments_admin_insert" on public.project_assignments
   for insert to authenticated with check (private.is_admin());
@@ -702,7 +759,7 @@ create policy "assignments_admin_update" on public.project_assignments
 create policy "assignments_admin_delete" on public.project_assignments
   for delete to authenticated using (private.is_admin());
 
--- project_tasks y project_notes: admin o empleados asignados al proyecto
+-- project_tasks y project_notes: admin o empleados asignados activos (delete tareas solo admin)
 create policy "tasks_select" on public.project_tasks
   for select to authenticated
   using (private.is_admin() or private.is_assigned_to_project(project_id));
@@ -718,7 +775,7 @@ create policy "tasks_update" on public.project_tasks
 
 create policy "tasks_delete" on public.project_tasks
   for delete to authenticated
-  using (private.is_admin() or private.is_assigned_to_project(project_id));
+  using (private.is_admin());
 
 create policy "notes_select" on public.project_notes
   for select to authenticated
@@ -726,7 +783,10 @@ create policy "notes_select" on public.project_notes
 
 create policy "notes_insert" on public.project_notes
   for insert to authenticated
-  with check (private.is_admin() or private.is_assigned_to_project(project_id));
+  with check (
+    private.is_admin()
+    or (private.is_assigned_to_project(project_id) and author_id = (select auth.uid()))
+  );
 
 -- project_expenses: admin todo; empleado asignado solo materiales y maq. y herram.
 create policy "expenses_select" on public.project_expenses
@@ -788,9 +848,9 @@ create policy "advances_update" on public.project_advances
 create policy "advances_delete" on public.project_advances
   for delete to authenticated using (private.is_admin());
 
--- apus y apu_resources: todos leen; solo admin crea, edita y elimina
+-- apus y apu_resources: todos los activos leen; solo admin crea, edita y elimina
 create policy "apus_read_all" on public.apus
-  for select to authenticated using (true);
+  for select to authenticated using (private.is_active_user());
 create policy "apus_admin_insert" on public.apus
   for insert to authenticated with check (private.is_admin());
 create policy "apus_admin_update" on public.apus
@@ -799,7 +859,7 @@ create policy "apus_admin_delete" on public.apus
   for delete to authenticated using (private.is_admin());
 
 create policy "apu_resources_read_all" on public.apu_resources
-  for select to authenticated using (true);
+  for select to authenticated using (private.is_active_user());
 create policy "apu_resources_admin_insert" on public.apu_resources
   for insert to authenticated with check (private.is_admin());
 create policy "apu_resources_admin_update" on public.apu_resources
@@ -807,9 +867,9 @@ create policy "apu_resources_admin_update" on public.apu_resources
 create policy "apu_resources_admin_delete" on public.apu_resources
   for delete to authenticated using (private.is_admin());
 
--- materials: todos leen; solo admin crea, edita y elimina
+-- materials: todos los activos leen; solo admin crea, edita y elimina
 create policy "materials_read_all" on public.materials
-  for select to authenticated using (true);
+  for select to authenticated using (private.is_active_user());
 create policy "materials_admin_insert" on public.materials
   for insert to authenticated with check (private.is_admin());
 create policy "materials_admin_update" on public.materials
@@ -817,9 +877,9 @@ create policy "materials_admin_update" on public.materials
 create policy "materials_admin_delete" on public.materials
   for delete to authenticated using (private.is_admin());
 
--- labor_items: todos leen; solo admin crea, edita y elimina
+-- labor_items: todos los activos leen; solo admin crea, edita y elimina
 create policy "labor_items_read_all" on public.labor_items
-  for select to authenticated using (true);
+  for select to authenticated using (private.is_active_user());
 create policy "labor_items_admin_insert" on public.labor_items
   for insert to authenticated with check (private.is_admin());
 create policy "labor_items_admin_update" on public.labor_items
@@ -827,9 +887,9 @@ create policy "labor_items_admin_update" on public.labor_items
 create policy "labor_items_admin_delete" on public.labor_items
   for delete to authenticated using (private.is_admin());
 
--- stock_items: todos leen; solo admin crea, edita y elimina
+-- stock_items: todos los activos leen; solo admin crea, edita y elimina
 create policy "stock_items_read_all" on public.stock_items
-  for select to authenticated using (true);
+  for select to authenticated using (private.is_active_user());
 create policy "stock_items_admin_insert" on public.stock_items
   for insert to authenticated with check (private.is_admin());
 create policy "stock_items_admin_update" on public.stock_items
@@ -837,14 +897,19 @@ create policy "stock_items_admin_update" on public.stock_items
 create policy "stock_items_admin_delete" on public.stock_items
   for delete to authenticated using (private.is_admin());
 
--- stock_movements: admin ve todo; empleado ve los suyos o los de proyectos asignados
+-- stock_movements: admin ve todo; empleado activo ve los suyos o los de proyectos asignados
 create policy "stock_movements_select" on public.stock_movements
   for select to authenticated
   using (
     private.is_admin()
-    or withdrawn_by_user_id = (select auth.uid())
-    or created_by = (select auth.uid())
-    or (project_id is not null and private.is_assigned_to_project(project_id))
+    or (
+      private.is_active_user()
+      and (
+        withdrawn_by_user_id = (select auth.uid())
+        or created_by = (select auth.uid())
+        or (project_id is not null and private.is_assigned_to_project(project_id))
+      )
+    )
   );
 create policy "stock_movements_admin_insert" on public.stock_movements
   for insert to authenticated with check (private.is_admin());
@@ -878,6 +943,10 @@ declare
 begin
   if v_uid is null then
     raise exception 'Debes iniciar sesión para registrar movimientos.';
+  end if;
+
+  if not private.is_active_user() then
+    raise exception 'Tu cuenta se encuentra desactivada.';
   end if;
 
   if p_movement_type not in ('retiro', 'devolucion', 'ingreso') then
@@ -1010,19 +1079,19 @@ grant execute on function public.record_stock_movement(uuid, uuid, text, numeric
 revoke all on function public.delete_stock_movement(uuid) from public, anon;
 grant execute on function public.delete_stock_movement(uuid) to authenticated;
 
--- logistics_purchases: bodega compartida; todos ven, crean sus compras; admin o autor edita/elimina
+-- logistics_purchases: bodega compartida; todos los activos ven, crean sus compras; admin o autor edita/elimina
 create policy "logistics_purchases_read_all" on public.logistics_purchases
-  for select to authenticated using (true);
+  for select to authenticated using (private.is_active_user());
 create policy "logistics_purchases_insert" on public.logistics_purchases
   for insert to authenticated
-  with check (private.is_admin() or created_by = (select auth.uid()));
+  with check (private.is_admin() or (private.is_active_user() and created_by = (select auth.uid())));
 create policy "logistics_purchases_update" on public.logistics_purchases
   for update to authenticated
-  using (private.is_admin() or created_by = (select auth.uid()))
-  with check (private.is_admin() or created_by = (select auth.uid()));
+  using (private.is_admin() or (private.is_active_user() and created_by = (select auth.uid())))
+  with check (private.is_admin() or (private.is_active_user() and created_by = (select auth.uid())));
 create policy "logistics_purchases_delete" on public.logistics_purchases
   for delete to authenticated
-  using (private.is_admin() or created_by = (select auth.uid()));
+  using (private.is_admin() or (private.is_active_user() and created_by = (select auth.uid())));
 
 grant select, insert, update, delete on public.logistics_purchases to authenticated;
 
@@ -1255,6 +1324,10 @@ begin
     raise exception 'Debes iniciar sesión.';
   end if;
 
+  if not private.is_active_user() then
+    raise exception 'Tu cuenta se encuentra desactivada.';
+  end if;
+
   select * into v_purchase
   from public.logistics_purchases
   where id = p_purchase_id
@@ -1394,7 +1467,7 @@ alter table public.user_active_sessions enable row level security;
 drop policy if exists "user_active_sessions_select" on public.user_active_sessions;
 create policy "user_active_sessions_select" on public.user_active_sessions
   for select to authenticated
-  using (user_id = (select auth.uid()) or private.is_admin());
+  using (private.is_admin() or (private.is_active_user() and user_id = (select auth.uid())));
 
 revoke all on table public.user_active_sessions from public, anon;
 grant select on table public.user_active_sessions to authenticated;
@@ -1423,6 +1496,10 @@ begin
   end if;
   if nullif(trim(coalesce(p_device_id, '')), '') is null or nullif(trim(coalesce(p_session_token, '')), '') is null then
     raise exception 'Identificador de dispositivo o sesión inválido.';
+  end if;
+
+  if not private.is_active_user() then
+    raise exception 'Tu cuenta se encuentra desactivada.';
   end if;
 
   perform 1 from public.profiles where id = v_uid for update;
@@ -1475,6 +1552,10 @@ declare
 begin
   if v_uid is null then
     return jsonb_build_object('valid', false, 'reason', 'unauthenticated');
+  end if;
+
+  if not private.is_active_user() then
+    return jsonb_build_object('valid', false, 'reason', 'inactive');
   end if;
 
   select * into v_existing
