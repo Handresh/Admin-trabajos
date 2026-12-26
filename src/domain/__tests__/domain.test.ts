@@ -2792,3 +2792,125 @@ describe('Cuentas desactivadas (S-04)', () => {
     }
   });
 });
+
+describe('Ocultamiento financiero a empleados (S-05)', () => {
+  it('sanitiza utilidades de cotizaciones, presupuestos de proyectos y finanzas para empleados', async () => {
+    const baseItems = [
+      {
+        id: 'qi-1',
+        description: 'Instalación tablero',
+        quantity: 1,
+        unitPrice: 100000,
+        subtotal: 100000,
+      },
+    ];
+    const totalsWithProfit = calculateQuoteTotals(baseItems, 0, 19, 25);
+    const quoteWithProfit = makeQuote({
+      id: 'q-profit',
+      createdBy: employeeA.id,
+      items: baseItems,
+      subtotal: totalsWithProfit.subtotal,
+      profitMarginPercent: totalsWithProfit.profitMarginPercent,
+      profitAmount: totalsWithProfit.profitAmount,
+      discountPercent: 0,
+      discountAmount: totalsWithProfit.discountAmount,
+      netTotal: totalsWithProfit.netTotal,
+      taxPercent: 19,
+      taxAmount: totalsWithProfit.taxAmount,
+      total: totalsWithProfit.total,
+    });
+    const projectWithBudget = makeProject({
+      id: 'p-budget',
+      assignedUserIds: [employeeA.id],
+      budgetAmount: 500000,
+      budgetEstimates: {
+        mano_obra: 100000,
+        materiales: 200000,
+        maquinarias_herramientas: 50000,
+        servicios: 50000,
+      },
+      expenses: [
+        {
+          id: 'e-1',
+          category: 'materiales',
+          description: 'Cables',
+          amount: 25000,
+          date: '2026-01-01',
+          documentRef: '123',
+          createdBy: employeeA.id,
+          createdAt: '2026-01-01T00:00:00Z',
+        },
+      ],
+      advances: [
+        {
+          id: 'a-1',
+          amount: 100000,
+          date: '2026-01-01',
+          description: 'Abono inicial',
+          method: 'transferencia',
+          bank: '',
+          senderName: '',
+          operationNumber: '',
+          receiptPath: '',
+          createdBy: adminUser.id,
+          createdAt: '2026-01-01T00:00:00Z',
+        },
+      ],
+    });
+    const snapshot = createCleanProductionSnapshot();
+    snapshot.quotes = [quoteWithProfit];
+    snapshot.projects = [projectWithBudget];
+    snapshot.financeTransactions = [
+      {
+        id: 'ft-1',
+        txType: 'ingreso',
+        category: 'pago_cliente',
+        description: 'Factura cliente',
+        amount: 500000,
+        txDate: '2026-01-01',
+        paymentMethod: 'transferencia',
+        documentType: 'factura',
+        documentRef: 'F-1',
+        netAmount: 420168,
+        taxAmount: 79832,
+        counterparty: 'Cliente SpA',
+        projectId: projectWithBudget.id,
+        obligationId: null,
+        recurringId: null,
+        receiptPath: '',
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z',
+      },
+    ];
+
+    const repo = {
+      environment: 'demo' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => snapshot,
+    } as unknown as DataRepository;
+
+    const useCases = new AppUseCases(repo);
+
+    const empView = await useCases.getVisibleWorkspace(employeeA);
+    expect(empView.quotes).toHaveLength(1);
+    expect(empView.quotes[0].profitMarginPercent).toBe(0);
+    expect(empView.quotes[0].profitAmount).toBe(0);
+    expect(empView.quotes[0].netTotal).toBe(100000);
+    expect(empView.quotes[0].taxAmount).toBe(19000);
+    expect(empView.quotes[0].total).toBe(119000);
+    expect(empView.projects[0].budgetAmount).toBeNull();
+    expect(empView.projects[0].budgetEstimates.materiales).toBe(0);
+    expect(empView.projects[0].expenses).toEqual([]);
+    expect(empView.projects[0].advances).toEqual([]);
+    expect(empView.financeTransactions).toEqual([]);
+
+    const adminView = await useCases.getVisibleWorkspace(adminUser);
+    expect(adminView.quotes[0].profitMarginPercent).toBe(25);
+    expect(adminView.quotes[0].profitAmount).toBe(25000);
+    expect(adminView.quotes[0].total).toBe(totalsWithProfit.total);
+    expect(adminView.projects[0].budgetAmount).toBe(500000);
+    expect(adminView.financeTransactions).toHaveLength(1);
+  });
+});

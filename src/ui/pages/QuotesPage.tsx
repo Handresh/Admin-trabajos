@@ -203,7 +203,7 @@ export const QuotesPage: React.FC = () => {
   const clientById = new Map(workspace.clients.map((c) => [c.id, c]));
   const profileById = new Map(workspace.profiles.map((p) => [p.id, p]));
 
-  const parsedProfit = Math.max(0, Number(form.profitMarginPercent) || 0);
+  const parsedProfit = admin ? Math.max(0, Number(form.profitMarginPercent) || 0) : 0;
   const parsedDiscount = Math.min(100, Math.max(0, Number(form.discountPercent) || 0));
 
   const liveTotals = calculateQuoteTotals(
@@ -255,7 +255,7 @@ export const QuotesPage: React.FC = () => {
       description: quote.description,
       validUntil: quote.validUntil ?? '',
       profitMarginPercent:
-        quote.profitMarginPercent && quote.profitMarginPercent > 0
+        admin && quote.profitMarginPercent && quote.profitMarginPercent > 0
           ? String(quote.profitMarginPercent)
           : '',
       discountPercent: quote.discountPercent > 0 ? String(quote.discountPercent) : '',
@@ -288,7 +288,7 @@ export const QuotesPage: React.FC = () => {
       description: sourceQuote.description,
       validUntil: sourceQuote.validUntil ?? '',
       profitMarginPercent:
-        sourceQuote.profitMarginPercent && sourceQuote.profitMarginPercent > 0
+        admin && sourceQuote.profitMarginPercent && sourceQuote.profitMarginPercent > 0
           ? String(sourceQuote.profitMarginPercent)
           : '',
       discountPercent: sourceQuote.discountPercent > 0 ? String(sourceQuote.discountPercent) : '',
@@ -1663,27 +1663,29 @@ export const QuotesPage: React.FC = () => {
           {/* Totales y notas */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
             <div className="space-y-3 sm:col-span-7">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#48484A]">
-                    Utilidades (%)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.5"
-                    disabled={isFormReadOnly || !admin}
-                    className="mac-input"
-                    placeholder=""
-                    value={form.profitMarginPercent}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        profitMarginPercent: e.target.value,
-                      })
-                    }
-                  />
-                </div>
+              <div className={`grid grid-cols-1 gap-3 ${admin ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+                {admin && (
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                      Utilidades (%)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.5"
+                      disabled={isFormReadOnly}
+                      className="mac-input"
+                      placeholder=""
+                      value={form.profitMarginPercent}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          profitMarginPercent: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                )}
                 <div>
                   <label className="mb-1 block text-xs font-medium text-[#48484A]">
                     Descuento (%)
@@ -1739,7 +1741,7 @@ export const QuotesPage: React.FC = () => {
                   <span>Subtotal</span>
                   <span>{formatCLP(liveTotals.subtotal)}</span>
                 </div>
-                {(admin || liveTotals.profitMarginPercent > 0) && (
+                {admin && (
                   <div className="flex justify-between text-[#1E7E34]">
                     <span>Utilidades ({liveTotals.profitMarginPercent}%)</span>
                     <span>+{formatCLP(liveTotals.profitAmount)}</span>

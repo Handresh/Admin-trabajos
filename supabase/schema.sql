@@ -1373,7 +1373,7 @@ create policy "finance_tx_select" on public.finance_transactions
     or (
       tx_type = 'ingreso'
       and project_id is not null
-      and category <> 'aporte_capital'
+      and category in ('abono_proyecto', 'anticipo')
       and private.is_assigned_to_project(project_id)
     )
   );

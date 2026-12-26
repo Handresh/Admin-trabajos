@@ -106,7 +106,8 @@ export const ProjectsPage: React.FC = () => {
         linkedQuote?.attachments ?? [],
       )
     : [];
-  const previewQuote = previewQuoteId ? quoteById.get(previewQuoteId) ?? null : null;
+  const previewQuote =
+    canSeeBudget && previewQuoteId ? quoteById.get(previewQuoteId) ?? null : null;
 
   const openCreateModal = () => {
     const due = new Date();
@@ -445,7 +446,7 @@ export const ProjectsPage: React.FC = () => {
             </div>
 
             {/* Cotización de origen vinculada */}
-            {linkedQuote ? (
+            {linkedQuote && canSeeBudget ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#007AFF]/20 bg-[#007AFF]/[0.05] px-4 py-3">
                 <div className="flex min-w-0 items-start gap-2.5">
                   <FileText className="mt-0.5 h-4 w-4 shrink-0 text-[#007AFF]" />

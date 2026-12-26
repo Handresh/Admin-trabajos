@@ -69,6 +69,7 @@ export class SupabaseDataRepository implements DataRepository {
   private readonly sessionTokenKey: string;
   private readonly authNoticeKey: string;
   private pendingAuthNotice: string | null = null;
+  private cachedProfile: Profile | null = null;
   private cachedSnapshot: WorkspaceSnapshot | null = null;
 
   constructor(environment: AppEnvironment = 'production') {
@@ -138,12 +139,18 @@ export class SupabaseDataRepository implements DataRepository {
     return mapProfile(data);
   }
 
+  private async resolveIsAdmin(): Promise<boolean> {
+    const user = this.cachedProfile ?? (await this.getCurrentUser());
+    return Boolean(user && user.role === 'admin' && user.active);
+  }
+
   async getCurrentUser(): Promise<Profile | null> {
     const {
       data: { session },
     } = await this.client.auth.getSession();
     const userId = session?.user?.id;
     if (!userId) {
+      this.cachedProfile = null;
       this.cachedSnapshot = null;
       return null;
     }
@@ -162,6 +169,7 @@ export class SupabaseDataRepository implements DataRepository {
       ]);
 
       if (!profile) {
+        this.cachedProfile = null;
         this.cachedSnapshot = null;
         return null;
       }
@@ -176,6 +184,7 @@ export class SupabaseDataRepository implements DataRepository {
           // Ignorar error de red al liberar sesión de cuenta desactivada
         }
         this.clearStoredSessionToken();
+        this.cachedProfile = null;
         this.cachedSnapshot = null;
         await this.client.auth.signOut({ scope: 'local' });
         this.setAuthNotice('Tu cuenta se encuentra desactivada.');
@@ -184,6 +193,7 @@ export class SupabaseDataRepository implements DataRepository {
 
       if (verifyRes.error) {
         // No cerrar sesión ante cortes temporales de red
+        this.cachedProfile = profile;
         return profile;
       }
 
@@ -194,6 +204,7 @@ export class SupabaseDataRepository implements DataRepository {
       } | null;
       if (result && result.valid === false) {
         this.clearStoredSessionToken();
+        this.cachedProfile = null;
         this.cachedSnapshot = null;
         await this.client.auth.signOut({ scope: 'local' });
         this.setAuthNotice(
@@ -204,11 +215,13 @@ export class SupabaseDataRepository implements DataRepository {
         return null;
       }
 
+      this.cachedProfile = profile;
       return profile;
     }
 
     const profile = await this.fetchProfileById(userId);
     if (!profile) {
+      this.cachedProfile = null;
       this.cachedSnapshot = null;
       return null;
     }
@@ -223,6 +236,7 @@ export class SupabaseDataRepository implements DataRepository {
         // Ignorar error de red al liberar sesión de cuenta desactivada
       }
       this.clearStoredSessionToken();
+      this.cachedProfile = null;
       this.cachedSnapshot = null;
       await this.client.auth.signOut({ scope: 'local' });
       this.setAuthNotice('Tu cuenta se encuentra desactivada.');
@@ -238,10 +252,12 @@ export class SupabaseDataRepository implements DataRepository {
       p_device_label: getCurrentDeviceLabel(),
     });
     if (error) {
+      this.cachedProfile = profile;
       return profile;
     }
     const result = data as { allowed?: boolean; device_label?: string } | null;
     if (result && result.allowed === false) {
+      this.cachedProfile = null;
       this.cachedSnapshot = null;
       await this.client.auth.signOut({ scope: 'local' });
       this.setAuthNotice(
@@ -253,6 +269,7 @@ export class SupabaseDataRepository implements DataRepository {
       this.setStoredSessionToken(newToken);
     }
 
+    this.cachedProfile = profile;
     return profile;
   }
 
@@ -301,6 +318,7 @@ export class SupabaseDataRepository implements DataRepository {
     }
 
     this.setStoredSessionToken(sessionToken);
+    this.cachedProfile = profile;
     this.setAuthNotice(null);
     return profile;
   }
@@ -347,6 +365,7 @@ export class SupabaseDataRepository implements DataRepository {
   }
 
   async signOut(): Promise<void> {
+    this.cachedProfile = null;
     try {
       await this.client.rpc('release_active_session', {
         p_app_name: this.appName,
@@ -453,9 +472,16 @@ export class SupabaseDataRepository implements DataRepository {
     return { clients };
   }
 
-  private async fetchQuotesSlice(): Promise<Pick<WorkspaceSnapshot, 'quotes'>> {
+  private async fetchQuotesSlice(isAdmin: boolean): Promise<Pick<WorkspaceSnapshot, 'quotes'>> {
     const [quotesRes, quoteItemsRes] = await Promise.all([
-      this.client.from('quotes').select('*').order('created_at', { ascending: false }),
+      isAdmin
+        ? this.client.from('quotes').select('*').order('created_at', { ascending: false })
+        : this.client
+            .from('quotes')
+            .select(
+              'id, quote_number, client_id, title, description, status, valid_until, currency, subtotal, discount_percent, discount_amount, net_total, tax_percent, tax_amount, total, notes, created_by, approved_by, converted_project_id, version_group_id, version_number, parent_quote_id, attachments, created_at, updated_at',
+            )
+            .order('created_at', { ascending: false }),
       this.client.from('quote_items').select('*').order('position'),
     ]);
     if (quotesRes.error) throw new Error(quotesRes.error.message);
@@ -474,64 +500,80 @@ export class SupabaseDataRepository implements DataRepository {
       });
       itemsByQuote.set(row.quote_id, list);
     }
-    const quotes: Quote[] = (quotesRes.data ?? []).map((row) => ({
-      id: row.id,
-      quoteNumber: normalizeQuoteNumberWithVersion(
-        row.quote_number,
-        row.version_number !== undefined && row.version_number !== null
-          ? Number(row.version_number)
-          : undefined,
-      ),
-      clientId: row.client_id,
-      title: row.title,
-      description: row.description ?? '',
-      status: row.status,
-      validUntil: row.valid_until,
-      currency: 'CLP',
-      items: itemsByQuote.get(row.id) ?? [],
-      subtotal: Number(row.subtotal),
-      profitMarginPercent: Number(row.profit_margin_percent ?? 0),
-      profitAmount: Number(row.profit_amount ?? 0),
-      discountPercent: Number(row.discount_percent),
-      discountAmount: Number(row.discount_amount),
-      netTotal: Number(row.net_total),
-      taxPercent: Number(row.tax_percent),
-      taxAmount: Number(row.tax_amount),
-      total: Number(row.total),
-      notes: row.notes ?? '',
-      createdBy: row.created_by,
-      approvedBy: row.approved_by,
-      convertedProjectId: row.converted_project_id,
-      versionGroupId: row.version_group_id ?? row.id,
-      versionNumber:
-        row.version_number !== undefined && row.version_number !== null
-          ? Number(row.version_number)
-          : parseQuoteNumber(row.quote_number).version,
-      parentQuoteId: row.parent_quote_id ?? null,
-      attachments: normalizeAttachments(row.attachments),
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    }));
+    const quotes: Quote[] = (quotesRes.data ?? []).map((rawRow) => {
+      const row = rawRow as Record<string, any>;
+      return {
+        id: row.id,
+        quoteNumber: normalizeQuoteNumberWithVersion(
+          row.quote_number,
+          row.version_number !== undefined && row.version_number !== null
+            ? Number(row.version_number)
+            : undefined,
+        ),
+        clientId: row.client_id,
+        title: row.title,
+        description: row.description ?? '',
+        status: row.status,
+        validUntil: row.valid_until,
+        currency: 'CLP',
+        items: itemsByQuote.get(row.id) ?? [],
+        subtotal: Number(row.subtotal),
+        profitMarginPercent: isAdmin ? Number(row.profit_margin_percent ?? 0) : 0,
+        profitAmount: isAdmin ? Number(row.profit_amount ?? 0) : 0,
+        discountPercent: Number(row.discount_percent),
+        discountAmount: Number(row.discount_amount),
+        netTotal: Number(row.net_total),
+        taxPercent: Number(row.tax_percent),
+        taxAmount: Number(row.tax_amount),
+        total: Number(row.total),
+        notes: row.notes ?? '',
+        createdBy: row.created_by,
+        approvedBy: row.approved_by,
+        convertedProjectId: row.converted_project_id,
+        versionGroupId: row.version_group_id ?? row.id,
+        versionNumber:
+          row.version_number !== undefined && row.version_number !== null
+            ? Number(row.version_number)
+            : parseQuoteNumber(row.quote_number).version,
+        parentQuoteId: row.parent_quote_id ?? null,
+        attachments: normalizeAttachments(row.attachments),
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      };
+    });
     return { quotes };
   }
 
-  private async fetchProjectsSlice(): Promise<Pick<WorkspaceSnapshot, 'projects'>> {
+  private async fetchProjectsSlice(isAdmin: boolean): Promise<Pick<WorkspaceSnapshot, 'projects'>> {
+    const projectsPromise = isAdmin
+      ? this.client.from('projects').select('*').order('created_at', { ascending: false })
+      : this.client
+          .from('projects')
+          .select(
+            'id, project_number, client_id, quote_id, title, description, address, status, priority, start_date, due_date, progress, attachments, created_by, created_at, updated_at',
+          )
+          .order('created_at', { ascending: false });
+
     const [projectsRes, assignmentsRes, tasksRes, notesRes, expensesRes, advancesRes] =
       await Promise.all([
-        this.client.from('projects').select('*').order('created_at', { ascending: false }),
+        projectsPromise,
         this.client.from('project_assignments').select('*'),
         this.client.from('project_tasks').select('*').order('created_at', { ascending: false }),
         this.client.from('project_notes').select('*').order('created_at', { ascending: false }),
-        this.client
-          .from('project_expenses')
-          .select('*')
-          .order('expense_date', { ascending: false })
-          .order('created_at', { ascending: false }),
-        this.client
-          .from('project_advances')
-          .select('*')
-          .order('advance_date', { ascending: false })
-          .order('created_at', { ascending: false }),
+        isAdmin
+          ? this.client
+              .from('project_expenses')
+              .select('*')
+              .order('expense_date', { ascending: false })
+              .order('created_at', { ascending: false })
+          : Promise.resolve({ data: [] as Record<string, any>[], error: null }),
+        isAdmin
+          ? this.client
+              .from('project_advances')
+              .select('*')
+              .order('advance_date', { ascending: false })
+              .order('created_at', { ascending: false })
+          : Promise.resolve({ data: [] as Record<string, any>[], error: null }),
       ]);
     if (projectsRes.error) throw new Error(projectsRes.error.message);
     const assignmentsByProject = new Map<string, string[]>();
@@ -606,36 +648,49 @@ export class SupabaseDataRepository implements DataRepository {
       });
       advancesByProject.set(row.project_id, list);
     }
-    const projects: Project[] = (projectsRes.data ?? []).map((row) => ({
-      id: row.id,
-      projectNumber: row.project_number,
-      clientId: row.client_id,
-      quoteId: row.quote_id,
-      title: row.title,
-      description: row.description ?? '',
-      address: row.address ?? '',
-      status: row.status,
-      priority: row.priority,
-      startDate: row.start_date,
-      dueDate: row.due_date,
-      budgetAmount: row.budget_amount !== null ? Number(row.budget_amount) : null,
-      budgetEstimates: {
-        mano_obra: Number(row.est_mano_obra ?? 0),
-        materiales: Number(row.est_materiales ?? 0),
-        maquinarias_herramientas: Number(row.est_maquinarias_herramientas ?? 0),
-        servicios: Number(row.est_servicios ?? 0),
-      },
-      expenses: expensesByProject.get(row.id) ?? [],
-      advances: advancesByProject.get(row.id) ?? [],
-      progress: Number(row.progress ?? 0),
-      assignedUserIds: assignmentsByProject.get(row.id) ?? [],
-      tasks: tasksByProject.get(row.id) ?? [],
-      notes: notesByProject.get(row.id) ?? [],
-      attachments: normalizeAttachments(row.attachments),
-      createdBy: row.created_by,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    }));
+    const projects: Project[] = (projectsRes.data ?? []).map((rawRow) => {
+      const row = rawRow as Record<string, any>;
+      return {
+        id: row.id,
+        projectNumber: row.project_number,
+        clientId: row.client_id,
+        quoteId: row.quote_id,
+        title: row.title,
+        description: row.description ?? '',
+        address: row.address ?? '',
+        status: row.status,
+        priority: row.priority,
+        startDate: row.start_date,
+        dueDate: row.due_date,
+        budgetAmount:
+          isAdmin && row.budget_amount !== null && row.budget_amount !== undefined
+            ? Number(row.budget_amount)
+            : null,
+        budgetEstimates: isAdmin
+          ? {
+              mano_obra: Number(row.est_mano_obra ?? 0),
+              materiales: Number(row.est_materiales ?? 0),
+              maquinarias_herramientas: Number(row.est_maquinarias_herramientas ?? 0),
+              servicios: Number(row.est_servicios ?? 0),
+            }
+          : {
+              mano_obra: 0,
+              materiales: 0,
+              maquinarias_herramientas: 0,
+              servicios: 0,
+            },
+        expenses: isAdmin ? expensesByProject.get(row.id) ?? [] : [],
+        advances: isAdmin ? advancesByProject.get(row.id) ?? [] : [],
+        progress: Number(row.progress ?? 0),
+        assignedUserIds: assignmentsByProject.get(row.id) ?? [],
+        tasks: tasksByProject.get(row.id) ?? [],
+        notes: notesByProject.get(row.id) ?? [],
+        attachments: normalizeAttachments(row.attachments),
+        createdBy: row.created_by,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      };
+    });
     return { projects };
   }
 
@@ -804,12 +859,19 @@ export class SupabaseDataRepository implements DataRepository {
     return { stockItems, stockMovements, logisticsPurchases };
   }
 
-  private async fetchFinanceSlice(): Promise<
+  private async fetchFinanceSlice(isAdmin: boolean): Promise<
     Pick<
       WorkspaceSnapshot,
       'financeTransactions' | 'financeObligations' | 'financeRecurringExpenses'
     >
   > {
+    if (!isAdmin) {
+      return {
+        financeTransactions: [],
+        financeObligations: [],
+        financeRecurringExpenses: [],
+      };
+    }
     const [financeTxRes, financeOblRes, financeRecRes] = await Promise.all([
       this.client
         .from('finance_transactions')
@@ -893,7 +955,10 @@ export class SupabaseDataRepository implements DataRepository {
     return { financeTransactions, financeObligations, financeRecurringExpenses };
   }
 
-  private fetchScopeSlice(scope: WorkspaceSyncScope): Promise<Partial<WorkspaceSnapshot>> {
+  private fetchScopeSlice(
+    scope: WorkspaceSyncScope,
+    isAdmin: boolean,
+  ): Promise<Partial<WorkspaceSnapshot>> {
     switch (scope) {
       case 'company':
         return this.fetchCompanySlice();
@@ -902,9 +967,9 @@ export class SupabaseDataRepository implements DataRepository {
       case 'clients':
         return this.fetchClientsSlice();
       case 'quotes':
-        return this.fetchQuotesSlice();
+        return this.fetchQuotesSlice(isAdmin);
       case 'projects':
-        return this.fetchProjectsSlice();
+        return this.fetchProjectsSlice(isAdmin);
       case 'apus':
         return this.fetchApusSlice();
       case 'materials':
@@ -914,11 +979,12 @@ export class SupabaseDataRepository implements DataRepository {
       case 'logistics':
         return this.fetchLogisticsSlice();
       case 'finance':
-        return this.fetchFinanceSlice();
+        return this.fetchFinanceSlice(isAdmin);
     }
   }
 
   async getSnapshot(): Promise<WorkspaceSnapshot> {
+    const isAdmin = await this.resolveIsAdmin();
     const [
       companySlice,
       teamSlice,
@@ -934,13 +1000,13 @@ export class SupabaseDataRepository implements DataRepository {
       this.fetchCompanySlice(),
       this.fetchTeamSlice(),
       this.fetchClientsSlice(),
-      this.fetchQuotesSlice(),
-      this.fetchProjectsSlice(),
+      this.fetchQuotesSlice(isAdmin),
+      this.fetchProjectsSlice(isAdmin),
       this.fetchApusSlice(),
       this.fetchMaterialsSlice(),
       this.fetchLaborSlice(),
       this.fetchLogisticsSlice(),
-      this.fetchFinanceSlice(),
+      this.fetchFinanceSlice(isAdmin),
     ]);
 
     const snapshot: WorkspaceSnapshot = {
@@ -963,8 +1029,11 @@ export class SupabaseDataRepository implements DataRepository {
     if (!this.cachedSnapshot || scopes.length === 0) {
       return this.getSnapshot();
     }
+    const isAdmin = await this.resolveIsAdmin();
     const uniqueScopes = Array.from(new Set(scopes));
-    const slices = await Promise.all(uniqueScopes.map((scope) => this.fetchScopeSlice(scope)));
+    const slices = await Promise.all(
+      uniqueScopes.map((scope) => this.fetchScopeSlice(scope, isAdmin)),
+    );
     const merged: WorkspaceSnapshot = Object.assign({}, this.cachedSnapshot, ...slices);
     this.cachedSnapshot = merged;
     return merged;

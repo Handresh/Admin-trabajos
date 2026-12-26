@@ -169,7 +169,32 @@ export class AppUseCases {
 
     const visibleQuotes = sortMostRecentFirst(
       snapshot.quotes.filter((quote) => canViewQuote(user, quote)),
-    );
+    ).map((quote) => {
+      if (canSeeBudgets) return quote;
+      if (quote.profitMarginPercent > 0 || quote.profitAmount > 0) {
+        const cleanTotals = calculateQuoteTotals(
+          quote.items,
+          quote.discountPercent,
+          quote.taxPercent,
+          0,
+        );
+        return {
+          ...quote,
+          subtotal: cleanTotals.subtotal,
+          profitMarginPercent: 0,
+          profitAmount: 0,
+          discountAmount: cleanTotals.discountAmount,
+          netTotal: cleanTotals.netTotal,
+          taxAmount: cleanTotals.taxAmount,
+          total: cleanTotals.total,
+        };
+      }
+      return {
+        ...quote,
+        profitMarginPercent: 0,
+        profitAmount: 0,
+      };
+    });
     const visibleProjects = sortMostRecentFirst(
       snapshot.projects.filter((project) => canViewProject(user, project)),
     ).map((project) => {
