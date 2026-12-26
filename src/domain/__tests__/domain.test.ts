@@ -625,8 +625,28 @@ describe('Catálogo de Materiales para APUs', () => {
         unitPrice: 950,
         materialId: 'm3',
       },
+      {
+        category: 'mano_obra',
+        description: 'Maestro eléctrico',
+        unit: 'hr',
+        quantity: 2,
+        unitPrice: 12000,
+        laborItemId: 'lab-1',
+      },
+      {
+        category: 'otros',
+        description: 'Fijaciones',
+        unit: 'GL',
+        quantity: 1,
+        unitPrice: 2500,
+      },
     ]);
     expect(apuTotals.resourcesWithSubtotal[0].materialId).toBe('m3');
+    expect(apuTotals.resourcesWithSubtotal[0].laborItemId).toBeNull();
+    expect(apuTotals.resourcesWithSubtotal[1].laborItemId).toBe('lab-1');
+    expect(apuTotals.resourcesWithSubtotal[1].materialId).toBeNull();
+    expect(apuTotals.resourcesWithSubtotal[2].materialId).toBeNull();
+    expect(apuTotals.resourcesWithSubtotal[2].laborItemId).toBeNull();
   });
 });
 
