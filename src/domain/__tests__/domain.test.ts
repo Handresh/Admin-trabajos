@@ -3732,3 +3732,149 @@ describe('Fechas locales sin desfase UTC (F-09)', () => {
     expect(isoTimestampToLocalDate('')).toBe('');
   });
 });
+
+describe('Creación directa y edición de detalles de proyecto (M-01)', () => {
+  it('guarda dirección, fechas, prioridad y presupuesto redondeado al crear proyecto directo', async () => {
+    const state = createCleanProductionSnapshot();
+    const repo = {
+      environment: 'demo' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => structuredClone(state),
+      saveProject: async (p: Project) => {
+        state.projects.push(p);
+        return p;
+      },
+    } as unknown as DataRepository;
+
+    const created = await new AppUseCases(repo).createDirectProject(adminUser, {
+      clientId: 'client-1',
+      title: '  Remodelación Oficina  ',
+      description: '  Instalación eléctrica y pintura  ',
+      address: '  Av. Providencia 1234  ',
+      status: 'pendiente',
+      priority: 'alta',
+      startDate: '2026-12-26',
+      dueDate: '2027-01-15',
+      budgetAmount: 150000.6,
+      assignedUserIds: [employeeA.id, employeeA.id],
+      tasks: [],
+    });
+
+    expect(created.title).toBe('Remodelación Oficina');
+    expect(created.description).toBe('Instalación eléctrica y pintura');
+    expect(created.address).toBe('Av. Providencia 1234');
+    expect(created.startDate).toBe('2026-12-26');
+    expect(created.dueDate).toBe('2027-01-15');
+    expect(created.priority).toBe('alta');
+    expect(created.budgetAmount).toBe(150001);
+    expect(created.assignedUserIds).toEqual([employeeA.id]);
+  });
+
+  it('edita detalles del proyecto preservando tareas, notas, gastos y adjuntos', async () => {
+    const existing = makeProject({
+      id: 'p-edit-1',
+      clientId: 'client-1',
+      title: 'Título original',
+      address: 'Calle Vieja 10',
+      startDate: '2026-12-01',
+      dueDate: '2026-12-20',
+      priority: 'media',
+      budgetAmount: 500000,
+      tasks: [{ id: 't-1', title: 'Mantener tarea', completed: true, createdAt: '' }],
+      notes: [
+        {
+          id: 'n-1',
+          authorId: adminUser.id,
+          authorName: adminUser.fullName,
+          content: 'Mantener nota',
+          createdAt: '',
+        },
+      ],
+      expenses: [
+        {
+          id: 'exp-1',
+          category: 'materiales',
+          description: 'Mantener gasto',
+          amount: 25000,
+          date: '2026-12-05',
+          documentRef: 'B-1',
+          createdBy: adminUser.id,
+          createdAt: '',
+        },
+      ],
+      attachments: [
+        {
+          id: 'att-1',
+          name: 'plano.pdf',
+          storagePath: 'projects/p-edit-1/plano.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 1234,
+          uploadedBy: adminUser.id,
+          uploadedAt: '2026-12-01T10:00:00Z',
+        },
+      ],
+    });
+    const state = createCleanProductionSnapshot();
+    state.projects = [existing];
+    const repo = {
+      environment: 'demo' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => structuredClone(state),
+      saveProject: async (p: Project) => {
+        state.projects = state.projects.map((item) => (item.id === p.id ? p : item));
+        return p;
+      },
+    } as unknown as DataRepository;
+
+    const updated = await new AppUseCases(repo).updateProjectDetails(adminUser, 'p-edit-1', {
+      clientId: 'client-2',
+      title: '  Título actualizado  ',
+      description: '  Nueva descripción  ',
+      address: '  Av. Apoquindo 999  ',
+      priority: 'urgente',
+      startDate: '2026-12-10',
+      dueDate: '2027-01-30',
+      budgetAmount: 750000.4,
+      assignedUserIds: [employeeA.id],
+    });
+
+    expect(updated.clientId).toBe('client-2');
+    expect(updated.title).toBe('Título actualizado');
+    expect(updated.description).toBe('Nueva descripción');
+    expect(updated.address).toBe('Av. Apoquindo 999');
+    expect(updated.priority).toBe('urgente');
+    expect(updated.startDate).toBe('2026-12-10');
+    expect(updated.dueDate).toBe('2027-01-30');
+    expect(updated.budgetAmount).toBe(750000);
+    expect(updated.assignedUserIds).toEqual([employeeA.id]);
+    expect(updated.tasks).toEqual(existing.tasks);
+    expect(updated.notes).toEqual(existing.notes);
+    expect(updated.expenses).toEqual(existing.expenses);
+    expect(updated.attachments).toEqual(existing.attachments);
+  });
+
+  it('rechaza título vacío, cliente vacío y edición por no Administrador', async () => {
+    const existing = makeProject({ id: 'p-edit-2' });
+    const state = createCleanProductionSnapshot();
+    state.projects = [existing];
+    const repo = {
+      environment: 'demo' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => structuredClone(state),
+      saveProject: async (p: Project) => p,
+    } as unknown as DataRepository;
+    const useCases = new AppUseCases(repo);
+
+    await expect(
+      useCases.updateProjectDetails(adminUser, 'p-edit-2', { title: '   ' }),
+    ).rejects.toThrow(/título del proyecto es obligatorio/i);
+
+    await expect(
+      useCases.updateProjectDetails(adminUser, 'p-edit-2', { clientId: '' }),
+    ).rejects.toThrow(/seleccionar un cliente/i);
+
+    await expect(
+      useCases.updateProjectDetails(employeeA, 'p-edit-2', { title: 'No permitido' }),
+    ).rejects.toThrow(/solo el administrador/i);
+  });
+});

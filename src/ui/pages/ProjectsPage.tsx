@@ -7,6 +7,7 @@ import {
   FolderKanban,
   MapPin,
   MessageSquare,
+  Pencil,
   Plus,
   Square,
   Trash2,
@@ -67,6 +68,7 @@ export const ProjectsPage: React.FC = () => {
   const [detailTab, setDetailTab] = useState<ProjectDetailTab>('progress');
   const [previewQuoteId, setPreviewQuoteId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newNoteText, setNewNoteText] = useState('');
   const [saving, setSaving] = useState(false);
@@ -80,6 +82,20 @@ export const ProjectsPage: React.FC = () => {
     priority: 'media',
     startDate: getTodayISO(),
     dueDate: '',
+    budgetAmount: null,
+    assignedUserIds: [],
+    tasks: [],
+  });
+
+  const [editForm, setEditForm] = useState<ProjectInput>({
+    clientId: '',
+    title: '',
+    description: '',
+    address: '',
+    status: 'pendiente',
+    priority: 'media',
+    startDate: null,
+    dueDate: null,
     budgetAmount: null,
     assignedUserIds: [],
     tasks: [],
@@ -132,6 +148,54 @@ export const ProjectsPage: React.FC = () => {
     try {
       await createDirectProject(createForm);
       setCreateOpen(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openEditModal = (project: Project) => {
+    setEditForm({
+      clientId: project.clientId,
+      title: project.title,
+      description: project.description,
+      address: project.address,
+      status: project.status,
+      priority: project.priority,
+      startDate: project.startDate,
+      dueDate: project.dueDate,
+      budgetAmount: project.budgetAmount,
+      assignedUserIds: [...project.assignedUserIds],
+      tasks: [],
+    });
+    setEditOpen(true);
+  };
+
+  const toggleEditAssignee = (userId: string) => {
+    setEditForm((prev) => ({
+      ...prev,
+      assignedUserIds: prev.assignedUserIds.includes(userId)
+        ? prev.assignedUserIds.filter((id) => id !== userId)
+        : [...prev.assignedUserIds, userId],
+    }));
+  };
+
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedProject) return;
+    setSaving(true);
+    try {
+      await updateProjectDetails(selectedProject.id, {
+        clientId: editForm.clientId,
+        title: editForm.title,
+        description: editForm.description,
+        address: editForm.address,
+        priority: editForm.priority,
+        startDate: editForm.startDate,
+        dueDate: editForm.dueDate,
+        budgetAmount: editForm.budgetAmount,
+        assignedUserIds: editForm.assignedUserIds,
+      });
+      setEditOpen(false);
     } finally {
       setSaving(false);
     }
@@ -411,6 +475,18 @@ export const ProjectsPage: React.FC = () => {
                   />
                 </div>
 
+                <div className="border-l border-black/10 pl-3">
+                  <span className="block text-[10px] font-semibold uppercase text-[#6E6E73]">
+                    Prioridad
+                  </span>
+                  <div className="mt-1">
+                    <StatusBadge
+                      label={PROJECT_PRIORITY_META[selectedProject.priority].label}
+                      tone={PROJECT_PRIORITY_META[selectedProject.priority].tone}
+                    />
+                  </div>
+                </div>
+
                 {canSeeBudget && selectedProject.budgetAmount !== null && (
                   <div className="border-l border-black/10 pl-3">
                     <span className="block text-[10px] font-semibold uppercase text-[#6E6E73]">
@@ -423,24 +499,37 @@ export const ProjectsPage: React.FC = () => {
                 )}
               </div>
 
-              {canDeleteProject(currentUser) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (
-                      window.confirm(`¿Eliminar el proyecto ${selectedProject.projectNumber}?`)
-                    ) {
-                      void deleteProject(selectedProject.id).then(() =>
-                        setSelectedProjectId(null),
-                      );
-                    }
-                  }}
-                  className="mac-btn-secondary !px-3 !py-1.5 text-xs text-[#FF3B30]"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>Eliminar proyecto</span>
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {canEditMeta && (
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(selectedProject)}
+                    className="mac-btn-secondary !px-3 !py-1.5 text-xs"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span>Editar proyecto</span>
+                  </button>
+                )}
+
+                {canDeleteProject(currentUser) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        window.confirm(`¿Eliminar el proyecto ${selectedProject.projectNumber}?`)
+                      ) {
+                        void deleteProject(selectedProject.id).then(() =>
+                          setSelectedProjectId(null),
+                        );
+                      }
+                    }}
+                    className="mac-btn-secondary !px-3 !py-1.5 text-xs text-[#FF3B30]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Eliminar proyecto</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Cotización de origen vinculada */}
@@ -737,6 +826,18 @@ export const ProjectsPage: React.FC = () => {
           </div>
 
           <div>
+            <label className="mb-1 block text-xs font-medium text-[#48484A]">
+              Dirección de obra
+            </label>
+            <input
+              className="mac-input"
+              placeholder="Ej. Av. Providencia 1234, Santiago"
+              value={createForm.address}
+              onChange={(e) => setCreateForm({ ...createForm, address: e.target.value })}
+            />
+          </div>
+
+          <div>
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Descripción</label>
             <textarea
               rows={2}
@@ -746,7 +847,36 @@ export const ProjectsPage: React.FC = () => {
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                Fecha de inicio
+              </label>
+              <input
+                type="date"
+                className="mac-input"
+                value={createForm.startDate ?? ''}
+                onChange={(e) =>
+                  setCreateForm({ ...createForm, startDate: e.target.value || null })
+                }
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                Fecha de entrega
+              </label>
+              <input
+                type="date"
+                className="mac-input"
+                value={createForm.dueDate ?? ''}
+                onChange={(e) =>
+                  setCreateForm({ ...createForm, dueDate: e.target.value || null })
+                }
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-[#48484A]">Prioridad</label>
               <MacSelect
@@ -763,19 +893,6 @@ export const ProjectsPage: React.FC = () => {
                   { value: 'alta', label: 'Alta' },
                   { value: 'urgente', label: 'Urgente' },
                 ]}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[#48484A]">
-                Fecha entrega
-              </label>
-              <input
-                type="date"
-                className="mac-input"
-                value={createForm.dueDate ?? ''}
-                onChange={(e) =>
-                  setCreateForm({ ...createForm, dueDate: e.target.value || null })
-                }
               />
             </div>
             <div>
@@ -834,6 +951,180 @@ export const ProjectsPage: React.FC = () => {
             </button>
             <button type="submit" disabled={saving} className="mac-btn-primary">
               {saving ? 'Creando…' : 'Crear Proyecto'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal Editar Proyecto (Solo Admin) */}
+      <Modal
+        open={editOpen && Boolean(selectedProject)}
+        onClose={() => setEditOpen(false)}
+        title="Editar proyecto"
+        subtitle={
+          selectedProject
+            ? `${selectedProject.projectNumber} — Modifica los datos generales del trabajo.`
+            : undefined
+        }
+        maxWidthClass="max-w-xl"
+      >
+        <form onSubmit={(e) => void handleEditSubmit(e)} className="space-y-3.5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                Nombre del proyecto *
+              </label>
+              <input
+                required
+                className="mac-input"
+                value={editForm.title}
+                onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#48484A]">Cliente *</label>
+              <MacSelect
+                required
+                value={editForm.clientId}
+                onChange={(val) => setEditForm({ ...editForm, clientId: val })}
+                options={[
+                  { value: '', label: 'Seleccionar cliente…' },
+                  ...workspace.clients.map((c) => ({
+                    value: c.id,
+                    label: getClientDisplayName(c),
+                  })),
+                ]}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[#48484A]">
+              Dirección de obra
+            </label>
+            <input
+              className="mac-input"
+              placeholder="Ej. Av. Providencia 1234, Santiago"
+              value={editForm.address}
+              onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[#48484A]">Descripción</label>
+            <textarea
+              rows={2}
+              className="mac-input"
+              value={editForm.description}
+              onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                Fecha de inicio
+              </label>
+              <input
+                type="date"
+                className="mac-input"
+                value={editForm.startDate ?? ''}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, startDate: e.target.value || null })
+                }
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                Fecha de entrega
+              </label>
+              <input
+                type="date"
+                className="mac-input"
+                value={editForm.dueDate ?? ''}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, dueDate: e.target.value || null })
+                }
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#48484A]">Prioridad</label>
+              <MacSelect
+                value={editForm.priority}
+                onChange={(val) =>
+                  setEditForm({
+                    ...editForm,
+                    priority: val as ProjectPriority,
+                  })
+                }
+                options={[
+                  { value: 'baja', label: 'Baja' },
+                  { value: 'media', label: 'Media' },
+                  { value: 'alta', label: 'Alta' },
+                  { value: 'urgente', label: 'Urgente' },
+                ]}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                Presupuesto CLP
+              </label>
+              <CurrencyInput
+                min={0}
+                className="mac-input text-right"
+                placeholder="Opcional"
+                value={editForm.budgetAmount}
+                onValueChange={(num) =>
+                  setEditForm({
+                    ...editForm,
+                    budgetAmount: num,
+                  })
+                }
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-[#48484A]">
+              Responsables asignados
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {workspace.profiles
+                .filter((p) => p.active || editForm.assignedUserIds.includes(p.id))
+                .map((member) => {
+                  const selected = editForm.assignedUserIds.includes(member.id);
+                  return (
+                    <button
+                      key={member.id}
+                      type="button"
+                      onClick={() => toggleEditAssignee(member.id)}
+                      className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+                        selected
+                          ? 'border-[#007AFF] bg-[#007AFF]/10 text-[#007AFF]'
+                          : 'border-black/10 bg-white text-[#48484A] hover:bg-black/5'
+                      }`}
+                    >
+                      {member.fullName}
+                      {member.active ? '' : ' (Inactivo)'}
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setEditOpen(false)}
+              className="mac-btn-secondary"
+            >
+              Cancelar
+            </button>
+            <button type="submit" disabled={saving} className="mac-btn-primary">
+              {saving ? 'Guardando…' : 'Guardar cambios'}
             </button>
           </div>
         </form>

@@ -840,7 +840,10 @@ export class AppUseCases {
       priority: input.priority,
       startDate: input.startDate,
       dueDate: input.dueDate,
-      budgetAmount: input.budgetAmount,
+      budgetAmount:
+        input.budgetAmount !== null && Number.isFinite(input.budgetAmount)
+          ? roundCLP(Math.max(0, input.budgetAmount))
+          : null,
       budgetEstimates: normalizeProjectEstimates(input.budgetEstimates),
       expenses: [],
       advances: [],
@@ -871,6 +874,13 @@ export class AppUseCases {
       throw new Error('Proyecto no encontrado.');
     }
 
+    if (input.title !== undefined && !input.title.trim()) {
+      throw new Error('El título del proyecto es obligatorio.');
+    }
+    if (input.clientId !== undefined && !input.clientId) {
+      throw new Error('Debes seleccionar un cliente.');
+    }
+
     const updated: Project = {
       ...existing,
       clientId: input.clientId ?? existing.clientId,
@@ -881,7 +891,12 @@ export class AppUseCases {
       priority: input.priority ?? existing.priority,
       startDate: input.startDate !== undefined ? input.startDate : existing.startDate,
       dueDate: input.dueDate !== undefined ? input.dueDate : existing.dueDate,
-      budgetAmount: input.budgetAmount !== undefined ? input.budgetAmount : existing.budgetAmount,
+      budgetAmount:
+        input.budgetAmount !== undefined
+          ? input.budgetAmount !== null && Number.isFinite(input.budgetAmount)
+            ? roundCLP(Math.max(0, input.budgetAmount))
+            : null
+          : existing.budgetAmount,
       assignedUserIds:
         input.assignedUserIds !== undefined
           ? [...new Set(input.assignedUserIds)]
