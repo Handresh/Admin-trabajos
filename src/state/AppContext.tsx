@@ -38,6 +38,7 @@ import type {
   WorkspaceSyncScope,
 } from '@/domain/types';
 import { MUTATION_SYNC_SCOPES } from '@/domain/realtimeScopes';
+import { SESSION_EXPIRED_MESSAGE } from '@/domain/sessionHelpers';
 import { getAppUseCases, getDataRepository } from '@/infrastructure/repositoryFactory';
 
 export type NavTab =
@@ -324,14 +325,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     });
 
+    const checkInactivity = async (): Promise<boolean> => {
+      if (repo.mode !== 'supabase' || !repo.checkSessionInactivity) return true;
+      const stillActive = await repo.checkSessionInactivity();
+      if (!stillActive) {
+        currentUserRef.current = null;
+        setCurrentUser(null);
+        setWorkspace(null);
+        const notice = repo.consumeAuthNotice?.() ?? SESSION_EXPIRED_MESSAGE;
+        setAuthNotice(notice);
+        notify(notice, 'info');
+      }
+      return stillActive;
+    };
+
+    const handleActivity = () => {
+      repo.recordUserActivity?.();
+    };
+
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          setRealtimeStatus('offline');
-          return;
-        }
-        void refreshWorkspace(true);
+        void (async () => {
+          const active = await checkInactivity();
+          if (!active) return;
+          if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            setRealtimeStatus('offline');
+            return;
+          }
+          void refreshWorkspace(true);
+        })();
       }
+    };
+    const handleFocus = () => {
+      void checkInactivity();
     };
     const handleOnline = () => {
       void refreshWorkspace(true);
@@ -340,13 +366,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setRealtimeStatus('offline');
     };
 
+    const activityEvents = ['pointerdown', 'keydown', 'touchstart', 'scroll'] as const;
+    if (repo.mode === 'supabase') {
+      for (const evt of activityEvents) {
+        window.addEventListener(evt, handleActivity, { passive: true });
+      }
+    }
+    const inactivityTimer =
+      repo.mode === 'supabase'
+        ? window.setInterval(() => {
+            void checkInactivity();
+          }, 60_000)
+        : undefined;
+
     document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleFocus);
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
 
     return () => {
       unsubscribe();
+      if (inactivityTimer !== undefined) {
+        window.clearInterval(inactivityTimer);
+      }
+      if (repo.mode === 'supabase') {
+        for (const evt of activityEvents) {
+          window.removeEventListener(evt, handleActivity);
+        }
+      }
       document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleFocus);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };

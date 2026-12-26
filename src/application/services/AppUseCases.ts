@@ -41,6 +41,7 @@ import {
   normalizeMaterialFields,
   validateMaterialInput,
 } from '@/domain/materialHelpers';
+import { isRemoteSessionExpired } from '@/domain/sessionHelpers';
 import { compareDescDate, sortMostRecentFirst } from '@/domain/sorting';
 import {
   canConvertQuoteToProject,
@@ -255,9 +256,9 @@ export class AppUseCases {
         ? sortMostRecentFirst(snapshot.financeRecurringExpenses)
         : [],
       activeSessions: canManageTeam(user)
-        ? [...(snapshot.activeSessions ?? [])].sort((a, b) =>
-            compareDescDate(a.startedAt, b.startedAt),
-          )
+        ? [...(snapshot.activeSessions ?? [])]
+            .filter((s) => !isRemoteSessionExpired(s.lastSeenAt))
+            .sort((a, b) => compareDescDate(a.startedAt, b.startedAt))
         : [],
     };
   }

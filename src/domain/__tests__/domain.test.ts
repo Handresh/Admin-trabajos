@@ -12,8 +12,12 @@ import {
 } from '../realtimeScopes';
 import {
   formatActiveSessionConflictMessage,
+  isRemoteSessionExpired,
   isSessionConflictMessage,
+  isSessionInactiveExpired,
   parseDeviceLabel,
+  SESSION_EXPIRED_MESSAGE,
+  SESSION_INACTIVITY_TIMEOUT_MS,
   SESSION_REVOKED_MESSAGE,
 } from '../sessionHelpers';
 import {
@@ -4203,5 +4207,55 @@ describe('Maquetación y paginación de PDF de cotización (M-06)', () => {
 
     const doc = buildQuotePdfDocument(quote, longClient, longCompany, 'Camila Rojas Valdivia');
     expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('Expiración automática de sesión por 10 horas de inactividad (M-09)', () => {
+  it('evalúa correctamente el límite de 10 horas en cliente y servidor', () => {
+    expect(SESSION_INACTIVITY_TIMEOUT_MS).toBe(10 * 60 * 60 * 1000);
+    const now = Date.parse('2026-12-26T18:00:00Z');
+    const nineHours59 = now - (10 * 60 * 60 * 1000 - 60_000);
+    const tenHours = now - 10 * 60 * 60 * 1000;
+
+    expect(isSessionInactiveExpired(nineHours59, now)).toBe(false);
+    expect(isSessionInactiveExpired(tenHours, now)).toBe(true);
+    expect(isSessionInactiveExpired(null, now)).toBe(false);
+
+    expect(isRemoteSessionExpired(new Date(nineHours59).toISOString(), now)).toBe(false);
+    expect(isRemoteSessionExpired(new Date(tenHours).toISOString(), now)).toBe(true);
+    expect(isRemoteSessionExpired('', now)).toBe(false);
+
+    expect(isSessionConflictMessage(SESSION_EXPIRED_MESSAGE)).toBe(true);
+  });
+
+  it('oculta sesiones activas expiradas en getVisibleWorkspace', async () => {
+    const state = createCleanProductionSnapshot();
+    const now = Date.now();
+    state.activeSessions = [
+      {
+        userId: adminUser.id,
+        appName: 'workdesk',
+        deviceId: 'd-live',
+        deviceLabel: 'Chrome en Windows',
+        startedAt: new Date(now - 60 * 60 * 1000).toISOString(),
+        lastSeenAt: new Date(now - 5 * 60 * 1000).toISOString(),
+      },
+      {
+        userId: employeeA.id,
+        appName: 'workdesk',
+        deviceId: 'd-expired',
+        deviceLabel: 'Safari en iPhone',
+        startedAt: new Date(now - 12 * 60 * 60 * 1000).toISOString(),
+        lastSeenAt: new Date(now - 11 * 60 * 60 * 1000).toISOString(),
+      },
+    ];
+    const repo = {
+      environment: 'demo' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => structuredClone(state),
+    } as unknown as DataRepository;
+
+    const visible = await new AppUseCases(repo).getVisibleWorkspace(adminUser);
+    expect(visible.activeSessions.map((s) => s.deviceId)).toEqual(['d-live']);
   });
 });

@@ -2010,12 +2010,13 @@ create or replace function public.claim_active_session(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 declare
   v_uid uuid := (select auth.uid());
   v_existing public.user_active_sessions%rowtype;
   v_clean_label text := left(coalesce(nullif(trim(p_device_label), ''), 'Otro dispositivo'), 120);
+  v_inactivity_limit interval := interval '10 hours';
 begin
   if v_uid is null then
     raise exception 'Debes iniciar sesión.';
@@ -2052,9 +2053,24 @@ begin
     update public.user_active_sessions
     set session_token = p_session_token,
         device_label = v_clean_label,
+        started_at = case
+          when v_existing.last_seen_at < now() - v_inactivity_limit then now()
+          else v_existing.started_at
+        end,
         last_seen_at = now()
     where user_id = v_uid and app_name = p_app_name;
     return jsonb_build_object('allowed', true);
+  end if;
+
+  if v_existing.last_seen_at < now() - v_inactivity_limit then
+    update public.user_active_sessions
+    set device_id = p_device_id,
+        session_token = p_session_token,
+        device_label = v_clean_label,
+        started_at = now(),
+        last_seen_at = now()
+    where user_id = v_uid and app_name = p_app_name;
+    return jsonb_build_object('allowed', true, 'expired_previous', true);
   end if;
 
   return jsonb_build_object(
@@ -2065,19 +2081,23 @@ begin
 end;
 $$;
 
+drop function if exists public.verify_active_session(text, text, text);
+
 create or replace function public.verify_active_session(
   p_app_name text,
   p_device_id text,
-  p_session_token text
+  p_session_token text,
+  p_touch boolean default true
 )
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 declare
   v_uid uuid := (select auth.uid());
   v_existing public.user_active_sessions%rowtype;
+  v_inactivity_limit interval := interval '10 hours';
 begin
   if v_uid is null then
     return jsonb_build_object('valid', false, 'reason', 'unauthenticated');
@@ -2089,7 +2109,8 @@ begin
 
   select * into v_existing
   from public.user_active_sessions
-  where user_id = v_uid and app_name = p_app_name;
+  where user_id = v_uid and app_name = p_app_name
+  for update;
 
   if not found then
     return jsonb_build_object('valid', false, 'reason', 'revoked');
@@ -2103,7 +2124,13 @@ begin
     );
   end if;
 
-  if v_existing.last_seen_at < now() - interval '5 minutes' then
+  if v_existing.last_seen_at < now() - v_inactivity_limit then
+    delete from public.user_active_sessions
+    where user_id = v_uid and app_name = p_app_name;
+    return jsonb_build_object('valid', false, 'reason', 'expired');
+  end if;
+
+  if coalesce(p_touch, true) and v_existing.last_seen_at < now() - interval '5 minutes' then
     update public.user_active_sessions
     set last_seen_at = now()
     where user_id = v_uid and app_name = p_app_name;
@@ -2112,6 +2139,12 @@ begin
   return jsonb_build_object('valid', true);
 end;
 $$;
+
+revoke all on function public.claim_active_session(text, text, text, text) from public, anon;
+grant execute on function public.claim_active_session(text, text, text, text) to authenticated;
+
+revoke all on function public.verify_active_session(text, text, text, boolean) from public, anon;
+grant execute on function public.verify_active_session(text, text, text, boolean) to authenticated;
 
 create or replace function public.release_active_session(
   p_app_name text,
