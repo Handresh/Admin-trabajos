@@ -63,7 +63,11 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
         setUrl(viewUrl);
         setDownloadUrl(dlUrl ?? viewUrl);
 
-        if (kind === 'text' && viewUrl) {
+        if (
+          kind === 'text' &&
+          viewUrl &&
+          (viewUrl.startsWith('https://') || viewUrl.startsWith('data:text/'))
+        ) {
           try {
             const response = await fetch(viewUrl);
             const rawText = await response.text();
@@ -183,13 +187,19 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
         {loading && <p className="text-xs text-[#6E6E73]">Cargando documento…</p>}
         {error && <p className="text-xs text-[#FF3B30]">{error}</p>}
 
-        {!loading && !error && url && kind === 'pdf' && (
-          <iframe
-            src={url}
-            title={doc.name}
-            className="h-full w-full flex-1 rounded-lg border-0 bg-white"
-          />
-        )}
+        {!loading &&
+          !error &&
+          url &&
+          kind === 'pdf' &&
+          (url.startsWith('https://') || url.startsWith('data:application/pdf;base64,')) && (
+            <iframe
+              src={url}
+              title={doc.name}
+              sandbox="allow-scripts allow-same-origin allow-downloads"
+              referrerPolicy="no-referrer"
+              className="h-full w-full flex-1 rounded-lg border-0 bg-white"
+            />
+          )}
 
         {!loading && !error && url && kind === 'image' && (
           <img

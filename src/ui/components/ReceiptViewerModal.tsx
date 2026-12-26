@@ -130,6 +130,8 @@ export const ReceiptViewerModal: React.FC<ReceiptViewerModalProps> = ({
             <iframe
               src={imageUrl}
               title={title}
+              sandbox="allow-scripts allow-same-origin allow-downloads"
+              referrerPolicy="no-referrer"
               className="h-full w-full flex-1 rounded-lg border-0 bg-white"
             />
           ) : (

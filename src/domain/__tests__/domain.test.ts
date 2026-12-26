@@ -53,6 +53,8 @@ import {
 import {
   formatFileSize,
   getDocumentKind,
+  isSafeLocalDataUrl,
+  isSafeStoragePath,
   mergeUniqueAttachments,
   validateDocumentFile,
 } from '../documentHelpers';
@@ -2912,5 +2914,77 @@ describe('Ocultamiento financiero a empleados (S-05)', () => {
     expect(adminView.quotes[0].total).toBe(totalsWithProfit.total);
     expect(adminView.projects[0].budgetAmount).toBe(500000);
     expect(adminView.financeTransactions).toHaveLength(1);
+  });
+});
+
+describe('Seguridad de adjuntos y CSV (S-07)', () => {
+  it('bloquea extensiones y MIME peligrosos y solo acepta extensiones en lista blanca', () => {
+    for (const bad of [
+      { name: 'evil.html', size: 100, type: 'text/html' },
+      { name: 'evil.htm', size: 100, type: 'text/html' },
+      { name: 'vector.svg', size: 100, type: 'image/svg+xml' },
+      { name: 'doc.xhtml', size: 100, type: 'application/xhtml+xml' },
+      { name: 'run.js', size: 100, type: 'text/javascript' },
+      { name: 'disguised.pdf', size: 100, type: 'text/html' },
+      { name: 'unknown.bin', size: 100, type: 'application/octet-stream' },
+    ]) {
+      expect(validateDocumentFile(bad)).not.toBeNull();
+    }
+
+    for (const ok of [
+      { name: 'presupuesto.pdf', size: 1024, type: 'application/pdf' },
+      { name: 'plano.dwg', size: 2048, type: 'application/octet-stream' },
+      { name: 'especificaciones.docx', size: 2048 },
+      { name: 'cubicación.xlsx', size: 2048 },
+      { name: 'foto.jpg', size: 2048, type: 'image/jpeg' },
+    ]) {
+      expect(validateDocumentFile(ok)).toBeNull();
+    }
+
+    expect(getDocumentKind('evil.svg', 'image/svg+xml')).toBe('other');
+    expect(getDocumentKind('page.html', 'text/html')).toBe('other');
+    expect(getDocumentKind('plano.pdf', 'text/html')).toBe('other');
+  });
+
+  it('valida rutas de Storage y data URLs locales', () => {
+    expect(isSafeStoragePath('user-1/quotes/123-plano.dwg')).toBe(true);
+    expect(isSafeStoragePath('data:text/html;base64,PHNjcmlwdD4=')).toBe(false);
+    expect(isSafeStoragePath('https://evil.com/a.pdf')).toBe(false);
+    expect(isSafeStoragePath('../escape.pdf')).toBe(false);
+    expect(isSafeStoragePath('/abs/file.pdf')).toBe(false);
+
+    expect(isSafeLocalDataUrl('data:application/pdf;base64,JVBERi0=')).toBe(true);
+    expect(isSafeLocalDataUrl('data:text/html;base64,PHNjcmlwdD4=')).toBe(false);
+    expect(isSafeLocalDataUrl('data:image/svg+xml;base64,PHN2Zz4=')).toBe(false);
+  });
+
+  it('neutraliza CSV Formula Injection conservando montos numéricos negativos', () => {
+    const csv = buildFinanceLedgerCsv(
+      [
+        {
+          id: 'mov-1',
+          source: 'empresa',
+          sourceId: 'src-1',
+          txType: 'egreso',
+          category: 'otros_gastos',
+          description: '=CMD|"/C calc"!A0',
+          amount: 50000,
+          date: '2026-01-01',
+          paymentMethod: 'transferencia',
+          documentType: 'boleta',
+          documentRef: '@SUM(A1)',
+          counterparty: '+56912345678',
+          projectLabel: '- Obra Norte',
+          createdAt: '2026-01-01T00:00:00Z',
+        },
+      ],
+      'Enero 2026',
+    );
+
+    expect(csv).toContain(`"'=CMD|""/C calc""!A0"`);
+    expect(csv).toContain(`'+56912345678`);
+    expect(csv).toContain(`'- Obra Norte`);
+    expect(csv).toContain(`'@SUM(A1)`);
+    expect(csv).toContain(';-50000');
   });
 });

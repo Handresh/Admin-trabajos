@@ -1,5 +1,7 @@
 import {
   getDocumentExtension,
+  isSafeLocalDataUrl,
+  isSafeStoragePath,
   validateDocumentFile,
 } from '@/domain/documentHelpers';
 import { getAppConfig } from '@/infrastructure/config';
@@ -79,12 +81,15 @@ export async function resolveDocumentUrl(
 ): Promise<string | null> {
   const clean = (storagePath || '').trim();
   if (!clean) return null;
-  if (clean.startsWith('data:') || clean.startsWith('http://') || clean.startsWith('https://')) {
-    return clean;
+
+  const { mode, supabaseUrl } = getAppConfig();
+  if (mode !== 'supabase') {
+    return isSafeLocalDataUrl(clean) ? clean : null;
   }
 
-  const { mode } = getAppConfig();
-  if (mode !== 'supabase') return null;
+  if (!isSafeStoragePath(clean)) {
+    throw new Error('Ruta de documento no válida.');
+  }
 
   const client = getSupabaseClient();
   const options = downloadFilename ? { download: downloadFilename } : undefined;
@@ -95,5 +100,15 @@ export async function resolveDocumentUrl(
   if (error || !data?.signedUrl) {
     throw new Error('No se pudo generar el enlace del documento.');
   }
+
+  const expectedOrigin = supabaseUrl ? new URL(supabaseUrl).origin : '';
+  const parsedSigned = new URL(data.signedUrl);
+  if (
+    parsedSigned.protocol !== 'https:' ||
+    (expectedOrigin && parsedSigned.origin !== expectedOrigin)
+  ) {
+    throw new Error('Enlace de documento no válido.');
+  }
+
   return data.signedUrl;
 }

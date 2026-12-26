@@ -1,3 +1,4 @@
+import { isSafeLocalDataUrl, isSafeStoragePath } from '@/domain/documentHelpers';
 import { getAppConfig } from '@/infrastructure/config';
 import { getSupabaseClient } from './client';
 
@@ -70,12 +71,15 @@ export async function uploadReceiptFile(file: File, prefix = 'fin'): Promise<str
 export async function resolveReceiptImageUrl(receiptPath: string): Promise<string | null> {
   const clean = (receiptPath || '').trim();
   if (!clean) return null;
-  if (clean.startsWith('data:') || clean.startsWith('http://') || clean.startsWith('https://')) {
-    return clean;
+
+  const { mode, supabaseUrl } = getAppConfig();
+  if (mode !== 'supabase') {
+    return isSafeLocalDataUrl(clean, ALLOWED_RECEIPT_TYPES) ? clean : null;
   }
 
-  const { mode } = getAppConfig();
-  if (mode !== 'supabase') return null;
+  if (!isSafeStoragePath(clean)) {
+    throw new Error('Ruta de comprobante no válida.');
+  }
 
   const client = getSupabaseClient();
   const { data, error } = await client.storage
@@ -85,5 +89,15 @@ export async function resolveReceiptImageUrl(receiptPath: string): Promise<strin
   if (error || !data?.signedUrl) {
     throw new Error('No se pudo cargar el comprobante.');
   }
+
+  const expectedOrigin = supabaseUrl ? new URL(supabaseUrl).origin : '';
+  const parsedSigned = new URL(data.signedUrl);
+  if (
+    parsedSigned.protocol !== 'https:' ||
+    (expectedOrigin && parsedSigned.origin !== expectedOrigin)
+  ) {
+    throw new Error('Enlace de comprobante no válido.');
+  }
+
   return data.signedUrl;
 }

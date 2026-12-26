@@ -680,11 +680,15 @@ export function calculateBreakEvenRevenue(
 }
 
 function escapeCsvCell(value: unknown): string {
-  const str = String(value ?? '');
-  if (/[;"\n\r]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return String(value);
   }
-  return str;
+  const raw = String(value ?? '');
+  const safe = /^[=+\-@\t\r]/.test(raw.trimStart()) ? `'${raw}` : raw;
+  if (/[;"\n\r]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
 }
 
 export function buildFinanceLedgerCsv(

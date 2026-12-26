@@ -3,7 +3,33 @@ import type { DocumentAttachment } from './types';
 export const MAX_DOCUMENT_BYTES = 25 * 1024 * 1024; // 25 MB
 
 export const DOCUMENT_ACCEPT_ATTR =
-  '.pdf,.doc,.docx,.odt,.rtf,.txt,.md,.xls,.xlsx,.csv,.ppt,.pptx,.dwg,.dxf,.jpg,.jpeg,.png,.webp,.zip,.rar';
+  '.pdf,.doc,.docx,.odt,.rtf,.txt,.md,.xls,.xlsx,.ods,.csv,.ppt,.pptx,.dwg,.dxf,.jpg,.jpeg,.png,.webp,.gif,.zip,.rar,.7z';
+
+export const ALLOWED_DOCUMENT_EXTENSIONS = new Set([
+  'pdf',
+  'doc',
+  'docx',
+  'odt',
+  'rtf',
+  'txt',
+  'md',
+  'xls',
+  'xlsx',
+  'ods',
+  'csv',
+  'ppt',
+  'pptx',
+  'dwg',
+  'dxf',
+  'jpg',
+  'jpeg',
+  'png',
+  'webp',
+  'gif',
+  'zip',
+  'rar',
+  '7z',
+]);
 
 const BLOCKED_EXTENSIONS = new Set([
   'exe',
@@ -13,10 +39,55 @@ const BLOCKED_EXTENSIONS = new Set([
   'msi',
   'ps1',
   'js',
+  'mjs',
+  'cjs',
   'vbs',
   'com',
   'scr',
+  'html',
+  'htm',
+  'xhtml',
+  'svg',
+  'svgz',
+  'xml',
+  'xsl',
+  'mht',
+  'mhtml',
 ]);
+
+export const BLOCKED_MIME_TYPES = new Set([
+  'text/html',
+  'application/xhtml+xml',
+  'image/svg+xml',
+  'text/javascript',
+  'application/javascript',
+  'application/x-javascript',
+  'text/xml',
+  'application/xml',
+]);
+
+const SAFE_STORAGE_PATH_RE = /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9._-]+)+$/;
+const DATA_URL_BASE64_RE = /^data:([a-z0-9.+-]+\/[a-z0-9.+-]+);base64,[a-z0-9+/=]+$/i;
+
+export function isSafeStoragePath(path: string): boolean {
+  const clean = (path || '').trim();
+  if (!clean) return false;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(clean)) return false;
+  if (clean.startsWith('/') || clean.includes('//') || clean.includes('\\') || clean.includes('..')) {
+    return false;
+  }
+  return SAFE_STORAGE_PATH_RE.test(clean);
+}
+
+export function isSafeLocalDataUrl(url: string, allowedMimes?: ReadonlySet<string>): boolean {
+  const clean = (url || '').trim();
+  const match = DATA_URL_BASE64_RE.exec(clean);
+  if (!match) return false;
+  const mime = match[1].toLowerCase();
+  if (BLOCKED_MIME_TYPES.has(mime)) return false;
+  if (allowedMimes && !allowedMimes.has(mime)) return false;
+  return true;
+}
 
 export type DocumentKind =
   | 'pdf'
@@ -42,7 +113,11 @@ export function getDocumentExtension(filename: string): string {
 
 export function getDocumentKind(filename: string, mimeType = ''): DocumentKind {
   const ext = getDocumentExtension(filename);
-  const mime = (mimeType || '').toLowerCase();
+  const mime = (mimeType || '').toLowerCase().trim();
+
+  if (BLOCKED_MIME_TYPES.has(mime) || (ext && BLOCKED_EXTENSIONS.has(ext))) {
+    return 'other';
+  }
 
   if (ext === 'pdf' || mime === 'application/pdf') return 'pdf';
   if (
@@ -126,10 +201,21 @@ export function formatFileSize(bytes: number): string {
   return `${mb.toFixed(mb >= 10 ? 1 : 2)} MB`;
 }
 
-export function validateDocumentFile(file: { name: string; size: number }): string | null {
+export function validateDocumentFile(file: {
+  name: string;
+  size: number;
+  type?: string;
+}): string | null {
   const ext = getDocumentExtension(file.name);
+  const mime = (file.type || '').toLowerCase().trim();
   if (ext && BLOCKED_EXTENSIONS.has(ext)) {
     return `Por seguridad no se permite subir archivos .${ext}.`;
+  }
+  if (mime && BLOCKED_MIME_TYPES.has(mime)) {
+    return 'Por seguridad no se permite subir este tipo de archivo.';
+  }
+  if (!ext || !ALLOWED_DOCUMENT_EXTENSIONS.has(ext)) {
+    return 'Tipo de archivo no permitido. Usa PDF, Word, Excel, PowerPoint, CAD (DWG/DXF), texto, imagen o comprimidos (ZIP/RAR/7z).';
   }
   if (!Number.isFinite(file.size) || file.size <= 0) {
     return 'El archivo está vacío.';
