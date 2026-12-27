@@ -308,7 +308,6 @@ export function buildUnifiedLedger(
     const linkedProject = tx.projectId ? projectById.get(tx.projectId) : undefined;
     const isDuplicateOfExpenseInvoice =
       tx.txType === 'egreso' &&
-      Boolean(tx.obligationId) &&
       tx.documentType === 'factura' &&
       (() => {
         const normRef = normalizeInvoiceRef(tx.documentRef);
@@ -593,6 +592,13 @@ export function calculateMonthlyIvaReport(
       debitItems.push(row);
     } else if (tx.txType === 'egreso') {
       creditItems.push(row);
+      const normRef = normalizeInvoiceRef(tx.documentRef);
+      if (normRef) {
+        payableInvoiceRefs.push({
+          ref: normRef,
+          vendorNorm: tx.counterparty.trim().toLowerCase(),
+        });
+      }
     }
   }
 

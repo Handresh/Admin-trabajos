@@ -2439,6 +2439,11 @@ export class AppUseCases {
       DEFAULT_TAX_PERCENT,
       false,
     );
+    if (tax.totalAmount < existing.paidAmount) {
+      throw new Error(
+        `El monto total no puede ser menor al monto ya pagado ($${roundCLP(existing.paidAmount).toLocaleString('es-CL')}).`,
+      );
+    }
     const nextStatus: FinanceObligationStatus =
       existing.status === 'anulada'
         ? 'anulada'

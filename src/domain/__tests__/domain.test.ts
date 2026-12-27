@@ -4454,4 +4454,132 @@ describe('Limpieza segura de archivos huérfanos en Storage (M-11)', () => {
       { projectId: project.id, status: 'completado', progress: 100 },
     ]);
   });
+
+  it('impide rebajar totalAmount bajo paidAmount y mantiene deduplicación de facturas sin obligationId (P-03)', async () => {
+    const state = createCleanProductionSnapshot();
+    const existingObl = {
+      id: 'obl-p03',
+      direction: 'por_pagar' as const,
+      title: 'Factura proveedor acero',
+      counterparty: 'Aceros Chile',
+      clientId: null,
+      projectId: 'p-p03',
+      category: 'materiales',
+      documentType: 'factura' as const,
+      documentRef: 'FE-900',
+      totalAmount: 119000,
+      paidAmount: 60000,
+      netAmount: 100000,
+      taxAmount: 19000,
+      issueDate: '2026-12-10',
+      dueDate: '2026-12-30',
+      status: 'parcial' as const,
+      notes: '',
+      createdBy: adminUser.id,
+      createdAt: '2026-12-10T10:00:00Z',
+      updatedAt: '2026-12-10T10:00:00Z',
+    };
+    state.financeObligations = [existingObl];
+
+    const repo = {
+      environment: 'production' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => structuredClone(state),
+      saveFinanceObligation: async (obl: typeof existingObl) => {
+        state.financeObligations = state.financeObligations.map((o) =>
+          o.id === obl.id ? obl : o,
+        );
+        return obl;
+      },
+    } as unknown as DataRepository;
+
+    const useCases = new AppUseCases(repo);
+
+    await expect(
+      useCases.updateFinanceObligation(adminUser, existingObl.id, {
+        direction: 'por_pagar',
+        title: existingObl.title,
+        counterparty: existingObl.counterparty,
+        clientId: '',
+        projectId: 'p-p03',
+        category: 'materiales',
+        documentType: 'factura',
+        documentRef: 'FE-900',
+        totalAmount: 50000,
+        issueDate: '2026-12-10',
+        dueDate: '2026-12-30',
+        notes: '',
+      }),
+    ).rejects.toThrow(/menor al monto ya pagado/i);
+
+    const updated = await useCases.updateFinanceObligation(adminUser, existingObl.id, {
+      direction: 'por_pagar',
+      title: existingObl.title,
+      counterparty: existingObl.counterparty,
+      clientId: '',
+      projectId: 'p-p03',
+      category: 'materiales',
+      documentType: 'factura',
+      documentRef: 'FE-900',
+      totalAmount: 119000,
+      issueDate: '2026-12-10',
+      dueDate: '2026-12-30',
+      notes: 'OK',
+    });
+    expect(updated.totalAmount).toBe(119000);
+    expect(updated.status).toBe('parcial');
+
+    const project = makeProject({
+      id: 'p-p03',
+      expenses: [
+        {
+          id: 'exp-p03',
+          category: 'materiales',
+          description: 'Acero factura FE-900',
+          amount: 119000,
+          date: '2026-12-10',
+          documentRef: 'FE-900',
+          documentType: 'factura',
+          vendor: 'Aceros Chile',
+          netAmount: 100000,
+          taxAmount: 19000,
+          createdBy: adminUser.id,
+          createdAt: '2026-12-10T10:00:00Z',
+        },
+      ],
+    });
+    const orphanTx = {
+      id: 'tx-p03',
+      txType: 'egreso' as const,
+      category: 'pago_proveedor',
+      description: 'Pago total factura FE-900',
+      amount: 119000,
+      txDate: '2026-12-12',
+      paymentMethod: 'transferencia' as const,
+      documentType: 'factura' as const,
+      documentRef: 'FE-900',
+      netAmount: 100000,
+      taxAmount: 19000,
+      counterparty: 'Aceros Chile',
+      projectId: 'p-p03',
+      obligationId: null,
+      recurringId: null,
+      receiptPath: '',
+      notes: '',
+      createdBy: adminUser.id,
+      createdAt: '2026-12-12T10:00:00Z',
+      updatedAt: '2026-12-12T10:00:00Z',
+    };
+
+    const ledger = buildUnifiedLedger([project], [], [orphanTx], []);
+    const txEntry = ledger.find((m) => m.id === 'ftx-tx-p03');
+    expect(txEntry?.duplicateOfExpenseInvoice).toBe(true);
+
+    const summary = calculateFinanceSummary(ledger, [], '2026-12');
+    expect(summary.totalOperatingExpenses).toBe(119000);
+
+    const iva = calculateMonthlyIvaReport('2026-12', [project], [], [orphanTx], []);
+    expect(iva.deduplicatedCreditCount).toBe(1);
+    expect(iva.totalCreditIva).toBe(19000);
+  });
 });
