@@ -18,9 +18,13 @@ Aplicación web responsiva / PWA con estética inspirada en **macOS** para gesti
 
 ```bash
 npm install
-npm run dev       # Producción limpia (0 datos ficticios)
-npm run dev:demo  # Entorno de prueba con datos de ejemplo
+npm run dev        # Seguro: conecta al entorno Demo (igual que dev:demo)
+npm run dev:local  # Modo local sin Supabase (sin cargar .env.demo ni .env.production)
+npm run dev:demo   # Entorno de prueba conectado a Supabase Demo
+npm run dev:prod   # Precaución: conecta el servidor local contra Supabase Producción
 ```
+
+> **Importante:** usa `npm run dev:prod` únicamente cuando necesites verificar un problema real en Producción; para desarrollo y pruebas diarias utiliza `npm run dev` o `npm run dev:local`.
 
 Para probar la sincronización en tiempo real en local:
 1. Abre `http://localhost:5173` en una pestaña (por defecto entra como **Camila Rojas — Administrador**).
