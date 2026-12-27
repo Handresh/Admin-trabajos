@@ -11,6 +11,7 @@ import {
   validateClientInput,
 } from '@/domain/clientHelpers';
 import {
+  collectUnreferencedPaths,
   mergeUniqueAttachments,
   normalizeAttachments,
 } from '@/domain/documentHelpers';
@@ -166,6 +167,83 @@ function nextCorrelativeNumber(prefix: string, existingNumbers: string[]): strin
 
 export class AppUseCases {
   constructor(private readonly repo: DataRepository) {}
+
+  private collectRemainingDocumentPaths(
+    snapshot: WorkspaceSnapshot,
+    opts?: {
+      excludeQuoteIds?: Set<string>;
+      excludeProjectIds?: Set<string>;
+      extraPaths?: string[];
+    },
+  ): string[] {
+    const paths: string[] = [];
+    for (const q of snapshot.quotes) {
+      if (opts?.excludeQuoteIds?.has(q.id)) continue;
+      for (const a of q.attachments ?? []) {
+        if (a.storagePath) paths.push(a.storagePath);
+      }
+    }
+    for (const p of snapshot.projects) {
+      if (opts?.excludeProjectIds?.has(p.id)) continue;
+      for (const a of p.attachments ?? []) {
+        if (a.storagePath) paths.push(a.storagePath);
+      }
+    }
+    if (opts?.extraPaths) {
+      paths.push(...opts.extraPaths);
+    }
+    return paths;
+  }
+
+  private collectRemainingReceiptPaths(
+    snapshot: WorkspaceSnapshot,
+    opts?: {
+      excludeProjectIds?: Set<string>;
+      excludeExpenseIds?: Set<string>;
+      excludeAdvanceIds?: Set<string>;
+      excludeFinanceTxIds?: Set<string>;
+      extraPaths?: string[];
+    },
+  ): string[] {
+    const paths: string[] = [];
+    for (const p of snapshot.projects) {
+      if (opts?.excludeProjectIds?.has(p.id)) continue;
+      for (const exp of p.expenses ?? []) {
+        if (opts?.excludeExpenseIds?.has(exp.id)) continue;
+        if (exp.receiptPath) paths.push(exp.receiptPath);
+      }
+      for (const adv of p.advances ?? []) {
+        if (opts?.excludeAdvanceIds?.has(adv.id)) continue;
+        if (adv.receiptPath) paths.push(adv.receiptPath);
+      }
+    }
+    for (const lp of snapshot.logisticsPurchases ?? []) {
+      if (lp.receiptPath) paths.push(lp.receiptPath);
+    }
+    for (const tx of snapshot.financeTransactions ?? []) {
+      if (opts?.excludeFinanceTxIds?.has(tx.id)) continue;
+      if (tx.receiptPath) paths.push(tx.receiptPath);
+    }
+    if (opts?.extraPaths) {
+      paths.push(...opts.extraPaths);
+    }
+    return paths;
+  }
+
+  private async cleanupOrphanedStorageFiles(
+    bucket: 'documents' | 'receipts',
+    candidatePaths: string[],
+    remainingPaths: string[],
+  ): Promise<void> {
+    if (!this.repo.deleteStorageFiles || candidatePaths.length === 0) return;
+    const toRemove = collectUnreferencedPaths(candidatePaths, remainingPaths);
+    if (toRemove.length === 0) return;
+    try {
+      await this.repo.deleteStorageFiles(bucket, toRemove);
+    } catch {
+      // Limpieza best-effort para no afectar el flujo principal
+    }
+  }
 
   private projectVisibleWorkspace(user: Profile, snapshot: WorkspaceSnapshot): WorkspaceSnapshot {
     const canSeeBudgets = canViewProjectBudget(user);
@@ -583,11 +661,17 @@ export class AppUseCases {
       `Presupuesto ${updated.quoteNumber} actualizado`,
     );
 
+    const extraDocPaths: string[] = (savedQuote.attachments ?? [])
+      .map((a) => a.storagePath)
+      .filter(Boolean);
+    let linkedProjectIdToExclude: string | undefined;
+
     if (savedQuote.convertedProjectId) {
       const linkedProject = snapshot.projects.find(
         (p) => p.id === savedQuote.convertedProjectId,
       );
       if (linkedProject) {
+        linkedProjectIdToExclude = linkedProject.id;
         const resolved = resolveProjectEstimates(linkedProject, savedQuote, snapshot.apus);
         const previousQuoteKeys = new Set(
           (existing.attachments ?? []).map((a) => a.storagePath || a.id),
@@ -604,6 +688,9 @@ export class AppUseCases {
             : linkedProject.attachments ?? [];
         const attachmentsChanged =
           mergedAttachments.length !== (linkedProject.attachments ?? []).length;
+        for (const a of mergedAttachments) {
+          if (a.storagePath) extraDocPaths.push(a.storagePath);
+        }
         if (resolved.source === 'quote_apus' || attachmentsChanged) {
           await this.repo.saveProject(
             {
@@ -621,6 +708,22 @@ export class AppUseCases {
           );
         }
       }
+    }
+
+    if (input.attachments !== undefined) {
+      const oldDocPaths = (existing.attachments ?? []).map((a) => a.storagePath);
+      const excludeProjectIds = linkedProjectIdToExclude
+        ? new Set([linkedProjectIdToExclude])
+        : undefined;
+      await this.cleanupOrphanedStorageFiles(
+        'documents',
+        oldDocPaths,
+        this.collectRemainingDocumentPaths(snapshot, {
+          excludeQuoteIds: new Set([quoteId]),
+          excludeProjectIds,
+          extraPaths: extraDocPaths,
+        }),
+      );
     }
 
     return savedQuote;
@@ -675,12 +778,35 @@ export class AppUseCases {
         throw new Error('No puedes eliminar un presupuesto con proyecto asociado.');
       }
       await this.repo.deleteQuote(quoteId, `Presupuesto ${existing.quoteNumber} eliminado`);
+      await this.cleanupOrphanedStorageFiles(
+        'documents',
+        (existing.attachments ?? []).map((a) => a.storagePath),
+        this.collectRemainingDocumentPaths(snapshot, {
+          excludeQuoteIds: new Set([quoteId]),
+        }),
+      );
       return;
     }
 
     let deletedTxCount = 0;
     let deletedOblCount = 0;
+    const deletedProjectIds = new Set<string>();
+    const deletedFinanceTxIds = new Set<string>();
+    const candidateDocPaths: string[] = (existing.attachments ?? []).map((a) => a.storagePath);
+    const candidateReceiptPaths: string[] = [];
+
     for (const project of linkedProjects) {
+      deletedProjectIds.add(project.id);
+      for (const a of project.attachments ?? []) {
+        if (a.storagePath) candidateDocPaths.push(a.storagePath);
+      }
+      for (const exp of project.expenses ?? []) {
+        if (exp.receiptPath) candidateReceiptPaths.push(exp.receiptPath);
+      }
+      for (const adv of project.advances ?? []) {
+        if (adv.receiptPath) candidateReceiptPaths.push(adv.receiptPath);
+      }
+
       const projectObligations = (snapshot.financeObligations ?? []).filter(
         (o) => o.projectId === project.id,
       );
@@ -692,6 +818,8 @@ export class AppUseCases {
       );
 
       for (const tx of projectTransactions) {
+        deletedFinanceTxIds.add(tx.id);
+        if (tx.receiptPath) candidateReceiptPaths.push(tx.receiptPath);
         await this.repo.deleteFinanceTransaction(
           tx.id,
           `Movimiento financiero eliminado junto a ${project.projectNumber}`,
@@ -729,6 +857,23 @@ export class AppUseCases {
         : `Presupuesto ${existing.quoteNumber} eliminado`;
 
     await this.repo.deleteQuote(quoteId, summary);
+
+    await this.cleanupOrphanedStorageFiles(
+      'documents',
+      candidateDocPaths,
+      this.collectRemainingDocumentPaths(snapshot, {
+        excludeQuoteIds: new Set([quoteId]),
+        excludeProjectIds: deletedProjectIds,
+      }),
+    );
+    await this.cleanupOrphanedStorageFiles(
+      'receipts',
+      candidateReceiptPaths,
+      this.collectRemainingReceiptPaths(snapshot, {
+        excludeProjectIds: deletedProjectIds,
+        excludeFinanceTxIds: deletedFinanceTxIds,
+      }),
+    );
   }
 
   async convertQuoteToProject(
@@ -924,7 +1069,23 @@ export class AppUseCases {
       updatedAt: nowIso(),
     };
 
-    return this.repo.saveProject(updated, `Proyecto ${updated.projectNumber} actualizado`);
+    const savedProject = await this.repo.saveProject(
+      updated,
+      `Proyecto ${updated.projectNumber} actualizado`,
+    );
+
+    if (input.attachments !== undefined) {
+      await this.cleanupOrphanedStorageFiles(
+        'documents',
+        (existing.attachments ?? []).map((a) => a.storagePath),
+        this.collectRemainingDocumentPaths(snapshot, {
+          excludeProjectIds: new Set([projectId]),
+          extraPaths: (savedProject.attachments ?? []).map((a) => a.storagePath),
+        }),
+      );
+    }
+
+    return savedProject;
   }
 
   async updateProjectEconomy(
@@ -1020,6 +1181,7 @@ export class AppUseCases {
       throw new Error('Proyecto no encontrado.');
     }
 
+    const targetExpense = (existing.expenses ?? []).find((e) => e.id === expenseId);
     const updatedAt = nowIso();
     const updated: Project = {
       ...existing,
@@ -1027,15 +1189,21 @@ export class AppUseCases {
       updatedAt,
     };
 
-    if (this.repo.deleteProjectExpense) {
-      await this.repo.deleteProjectExpense(projectId, expenseId, updatedAt);
-      return updated;
+    const result = this.repo.deleteProjectExpense
+      ? (await this.repo.deleteProjectExpense(projectId, expenseId, updatedAt), updated)
+      : await this.repo.saveProject(updated, `Gasto eliminado en ${updated.projectNumber}`);
+
+    if (targetExpense?.receiptPath) {
+      await this.cleanupOrphanedStorageFiles(
+        'receipts',
+        [targetExpense.receiptPath],
+        this.collectRemainingReceiptPaths(snapshot, {
+          excludeExpenseIds: new Set([expenseId]),
+        }),
+      );
     }
 
-    return this.repo.saveProject(
-      updated,
-      `Gasto eliminado en ${updated.projectNumber}`,
-    );
+    return result;
   }
 
   async addProjectAdvance(
@@ -1103,6 +1271,7 @@ export class AppUseCases {
       throw new Error('Proyecto no encontrado.');
     }
 
+    const targetAdvance = (existing.advances ?? []).find((a) => a.id === advanceId);
     const updatedAt = nowIso();
     const updated: Project = {
       ...existing,
@@ -1110,15 +1279,21 @@ export class AppUseCases {
       updatedAt,
     };
 
-    if (this.repo.deleteProjectAdvance) {
-      await this.repo.deleteProjectAdvance(projectId, advanceId, updatedAt);
-      return updated;
+    const result = this.repo.deleteProjectAdvance
+      ? (await this.repo.deleteProjectAdvance(projectId, advanceId, updatedAt), updated)
+      : await this.repo.saveProject(updated, `Abono eliminado en ${updated.projectNumber}`);
+
+    if (targetAdvance?.receiptPath) {
+      await this.cleanupOrphanedStorageFiles(
+        'receipts',
+        [targetAdvance.receiptPath],
+        this.collectRemainingReceiptPaths(snapshot, {
+          excludeAdvanceIds: new Set([advanceId]),
+        }),
+      );
     }
 
-    return this.repo.saveProject(
-      updated,
-      `Abono eliminado en ${updated.projectNumber}`,
-    );
+    return result;
   }
 
   async updateProjectStatus(
@@ -1320,6 +1495,24 @@ export class AppUseCases {
     }
 
     await this.repo.deleteProject(projectId, `Proyecto ${existing.projectNumber} eliminado`);
+
+    await this.cleanupOrphanedStorageFiles(
+      'documents',
+      (existing.attachments ?? []).map((a) => a.storagePath),
+      this.collectRemainingDocumentPaths(snapshot, {
+        excludeProjectIds: new Set([projectId]),
+      }),
+    );
+    await this.cleanupOrphanedStorageFiles(
+      'receipts',
+      [
+        ...(existing.expenses ?? []).map((e) => e.receiptPath ?? ''),
+        ...(existing.advances ?? []).map((a) => a.receiptPath ?? ''),
+      ],
+      this.collectRemainingReceiptPaths(snapshot, {
+        excludeProjectIds: new Set([projectId]),
+      }),
+    );
   }
 
   async createTeamMember(user: Profile, input: CreateProfileInput): Promise<Profile> {
@@ -2134,10 +2327,34 @@ export class AppUseCases {
         },
         `Saldo recalculado en ${linkedObligation.title}`,
       );
+      if (existing.receiptPath && existing.receiptPath !== savedTx.receiptPath) {
+        await this.cleanupOrphanedStorageFiles(
+          'receipts',
+          [existing.receiptPath],
+          this.collectRemainingReceiptPaths(snapshot, {
+            excludeFinanceTxIds: new Set([txId]),
+            extraPaths: savedTx.receiptPath ? [savedTx.receiptPath] : [],
+          }),
+        );
+      }
       return savedTx;
     }
 
-    return this.repo.saveFinanceTransaction(updated, `Movimiento actualizado: ${updated.description}`);
+    const savedTx = await this.repo.saveFinanceTransaction(
+      updated,
+      `Movimiento actualizado: ${updated.description}`,
+    );
+    if (existing.receiptPath && existing.receiptPath !== savedTx.receiptPath) {
+      await this.cleanupOrphanedStorageFiles(
+        'receipts',
+        [existing.receiptPath],
+        this.collectRemainingReceiptPaths(snapshot, {
+          excludeFinanceTxIds: new Set([txId]),
+          extraPaths: savedTx.receiptPath ? [savedTx.receiptPath] : [],
+        }),
+      );
+    }
+    return savedTx;
   }
 
   async deleteFinanceTransaction(user: Profile, txId: string): Promise<void> {
@@ -2147,6 +2364,16 @@ export class AppUseCases {
     const snapshot = await this.repo.getSnapshot();
     const existing = snapshot.financeTransactions.find((t) => t.id === txId);
     await this.repo.deleteFinanceTransaction(txId, 'Movimiento financiero eliminado');
+
+    if (existing?.receiptPath) {
+      await this.cleanupOrphanedStorageFiles(
+        'receipts',
+        [existing.receiptPath],
+        this.collectRemainingReceiptPaths(snapshot, {
+          excludeFinanceTxIds: new Set([txId]),
+        }),
+      );
+    }
 
     if (existing?.obligationId) {
       const linkedObligation = snapshot.financeObligations.find(
@@ -2595,9 +2822,22 @@ export class AppUseCases {
       updatedAt: nowIso(),
     };
 
-    return this.repo.saveFinanceTransaction(
+    const savedTx = await this.repo.saveFinanceTransaction(
       updated,
       `Comprobante adjuntado: ${existing.description}`,
     );
+
+    if (existing.receiptPath && existing.receiptPath !== cleanReceipt) {
+      await this.cleanupOrphanedStorageFiles(
+        'receipts',
+        [existing.receiptPath],
+        this.collectRemainingReceiptPaths(snapshot, {
+          excludeFinanceTxIds: new Set([txId]),
+          extraPaths: [cleanReceipt],
+        }),
+      );
+    }
+
+    return savedTx;
   }
 }

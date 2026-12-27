@@ -114,4 +114,5 @@ export interface DataRepository {
   saveCompanySettings(settings: CompanySettings, summary?: string): Promise<CompanySettings>;
 
   subscribe(listener: (event: RealtimeNotification) => void): () => void;
+  deleteStorageFiles?(bucket: 'documents' | 'receipts', paths: string[]): Promise<void>;
 }

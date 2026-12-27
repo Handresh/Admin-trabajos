@@ -261,3 +261,27 @@ export function mergeUniqueAttachments(
   }
   return merged;
 }
+
+export function collectUnreferencedPaths(
+  candidatePaths: Iterable<string>,
+  remainingReferencePaths: Iterable<string>,
+): string[] {
+  const remaining = new Set<string>();
+  for (const raw of remainingReferencePaths) {
+    const clean = (raw || '').trim();
+    if (clean) remaining.add(clean);
+  }
+
+  const seen = new Set<string>();
+  const toRemove: string[] = [];
+  for (const raw of candidatePaths) {
+    const clean = (raw || '').trim();
+    if (!clean || !isSafeStoragePath(clean) || remaining.has(clean) || seen.has(clean)) {
+      continue;
+    }
+    seen.add(clean);
+    toRemove.push(clean);
+  }
+
+  return toRemove;
+}

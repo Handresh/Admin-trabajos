@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   CopyPlus,
@@ -63,6 +63,7 @@ import type {
 } from '@/domain/types';
 import { QUOTE_STATUS_META } from '@/domain/workflows';
 import { useApp } from '@/state/AppContext';
+import { removeDocumentFiles } from '@/infrastructure/supabase/documentStorage';
 import { ApuEditorModal } from '@/ui/components/ApuEditorModal';
 import { ApuPickerModal } from '@/ui/components/ApuPickerModal';
 import { CurrencyInput } from '@/ui/components/CurrencyInput';
@@ -133,6 +134,7 @@ export const QuotesPage: React.FC = () => {
   const [versionSourceQuote, setVersionSourceQuote] = useState<Quote | null>(null);
   const [previewQuote, setPreviewQuote] = useState<Quote | null>(null);
   const [saving, setSaving] = useState(false);
+  const sessionUploadedPathsRef = useRef<string[]>([]);
 
   const [convertModalQuote, setConvertModalQuote] = useState<Quote | null>(null);
   const [convertForm, setConvertForm] = useState<ConvertQuoteToProjectInput>({
@@ -227,6 +229,7 @@ export const QuotesPage: React.FC = () => {
     : null;
 
   const openCreate = () => {
+    sessionUploadedPathsRef.current = [];
     setEditingQuote(null);
     setVersionSourceQuote(null);
     setForm({
@@ -245,6 +248,7 @@ export const QuotesPage: React.FC = () => {
   };
 
   const openQuote = (quote: Quote) => {
+    sessionUploadedPathsRef.current = [];
     setVersionSourceQuote(null);
     setEditingQuote(quote);
     setForm({
@@ -278,6 +282,7 @@ export const QuotesPage: React.FC = () => {
 
   const openCreateVersion = (sourceQuote: Quote) => {
     if (!canCreateQuoteVersion(currentUser, sourceQuote)) return;
+    sessionUploadedPathsRef.current = [];
     setEditingQuote(null);
     setVersionSourceQuote(sourceQuote);
     setForm({
@@ -448,11 +453,26 @@ export const QuotesPage: React.FC = () => {
       } else {
         await createQuote(payload, submitForReview);
       }
+      const savedSet = new Set(payload.attachments.map((a) => a.storagePath));
+      const abandoned = sessionUploadedPathsRef.current.filter((p) => !savedSet.has(p));
+      if (abandoned.length > 0) {
+        void removeDocumentFiles(abandoned);
+      }
+      sessionUploadedPathsRef.current = [];
       setVersionSourceQuote(null);
       setEditorOpen(false);
     } finally {
       setSaving(false);
     }
+  };
+
+  const closeQuoteEditor = () => {
+    if (sessionUploadedPathsRef.current.length > 0) {
+      void removeDocumentFiles(sessionUploadedPathsRef.current);
+      sessionUploadedPathsRef.current = [];
+    }
+    setVersionSourceQuote(null);
+    setEditorOpen(false);
   };
 
   const handleDeleteQuote = (quote: Quote, closeEditorAfter = false) => {
@@ -1302,10 +1322,7 @@ export const QuotesPage: React.FC = () => {
       {/* Modal Editor / Detalle de Presupuesto */}
       <Modal
         open={editorOpen}
-        onClose={() => {
-          setVersionSourceQuote(null);
-          setEditorOpen(false);
-        }}
+        onClose={closeQuoteEditor}
         title={
           versionSourceQuote && pendingNextVersion
             ? `Nueva Versión — ${pendingNextVersion.quoteNumber}`
@@ -1779,13 +1796,16 @@ export const QuotesPage: React.FC = () => {
             subtitle="Planos DWG, especificaciones Word, PDF, Excel o imágenes asociadas a la cotización."
             emptyText="Aún no has adjuntado documentos. Si esta cotización se aprueba y se convierte en proyecto, los archivos estarán disponibles allí."
             onChange={(next) => setForm((prev) => ({ ...prev, attachments: next }))}
+            onUploaded={(added) => {
+              sessionUploadedPathsRef.current.push(...added.map((a) => a.storagePath));
+            }}
             onError={(msg) => notify(msg, 'error')}
           />
 
           <div className="flex flex-wrap justify-end gap-2 border-t border-black/[0.07] pt-3">
             <button
               type="button"
-              onClick={() => setEditorOpen(false)}
+              onClick={closeQuoteEditor}
               className="mac-btn-secondary"
             >
               Cerrar

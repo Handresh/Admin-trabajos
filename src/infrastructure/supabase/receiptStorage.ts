@@ -101,3 +101,23 @@ export async function resolveReceiptImageUrl(receiptPath: string): Promise<strin
 
   return data.signedUrl;
 }
+
+export async function removeReceiptFiles(receiptPaths: string[]): Promise<void> {
+  const { mode } = getAppConfig();
+  if (mode !== 'supabase') return;
+
+  const uniquePaths = Array.from(
+    new Set(
+      receiptPaths
+        .map((p) => (p || '').trim())
+        .filter((p) => isSafeStoragePath(p)),
+    ),
+  );
+  if (uniquePaths.length === 0) return;
+
+  try {
+    await getSupabaseClient().storage.from('receipts').remove(uniquePaths);
+  } catch {
+    // Limpieza best-effort para no bloquear la operación principal
+  }
+}

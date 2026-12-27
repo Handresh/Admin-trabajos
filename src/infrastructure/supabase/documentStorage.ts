@@ -112,3 +112,23 @@ export async function resolveDocumentUrl(
 
   return data.signedUrl;
 }
+
+export async function removeDocumentFiles(storagePaths: string[]): Promise<void> {
+  const { mode } = getAppConfig();
+  if (mode !== 'supabase') return;
+
+  const uniquePaths = Array.from(
+    new Set(
+      storagePaths
+        .map((p) => (p || '').trim())
+        .filter((p) => isSafeStoragePath(p)),
+    ),
+  );
+  if (uniquePaths.length === 0) return;
+
+  try {
+    await getSupabaseClient().storage.from('documents').remove(uniquePaths);
+  } catch {
+    // Limpieza best-effort para no bloquear la operación principal
+  }
+}

@@ -65,6 +65,7 @@ import {
   parseQuoteNumber,
 } from '../quoteVersioning';
 import {
+  collectUnreferencedPaths,
   formatFileSize,
   getDocumentKind,
   isSafeLocalDataUrl,
@@ -4257,5 +4258,129 @@ describe('Expiración automática de sesión por 10 horas de inactividad (M-09)'
 
     const visible = await new AppUseCases(repo).getVisibleWorkspace(adminUser);
     expect(visible.activeSessions.map((s) => s.deviceId)).toEqual(['d-live']);
+  });
+});
+
+describe('Limpieza segura de archivos huérfanos en Storage (M-11)', () => {
+  it('collectUnreferencedPaths filtra rutas inseguras, deduplica y omite rutas aún referenciadas', () => {
+    const result = collectUnreferencedPaths(
+      [
+        'u1/quotes/shared.pdf',
+        'u1/quotes/only-old.pdf',
+        'u1/quotes/only-old.pdf',
+        'data:application/pdf;base64,AAAA',
+        '../escape.pdf',
+        '',
+      ],
+      ['u1/quotes/shared.pdf'],
+    );
+    expect(result).toEqual(['u1/quotes/only-old.pdf']);
+  });
+
+  it('elimina documentos solo cuando no quedan referenciados en otras cotizaciones o proyectos', async () => {
+    const sharedDoc = {
+      id: 'd-shared',
+      name: 'shared.pdf',
+      storagePath: 'u1/quotes/shared.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 100,
+      uploadedBy: adminUser.id,
+      uploadedAt: '2026-12-20T10:00:00Z',
+    };
+    const exclusiveDoc = {
+      id: 'd-excl',
+      name: 'excl.pdf',
+      storagePath: 'u1/projects/excl.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 200,
+      uploadedBy: adminUser.id,
+      uploadedAt: '2026-12-21T10:00:00Z',
+    };
+    const state = createCleanProductionSnapshot();
+    state.quotes = [makeQuote({ id: 'q-keep', attachments: [sharedDoc] })];
+    state.projects = [makeProject({ id: 'p-clean', attachments: [sharedDoc, exclusiveDoc] })];
+
+    const removed: Array<{ bucket: string; paths: string[] }> = [];
+    const repo = {
+      environment: 'demo' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => structuredClone(state),
+      saveProject: async (p: Project) => {
+        state.projects = state.projects.map((item) => (item.id === p.id ? p : item));
+        return p;
+      },
+      deleteQuote: async (id: string) => {
+        state.quotes = state.quotes.filter((q) => q.id !== id);
+      },
+      deleteStorageFiles: async (bucket: 'documents' | 'receipts', paths: string[]) => {
+        removed.push({ bucket, paths });
+      },
+    } as unknown as DataRepository;
+
+    const useCases = new AppUseCases(repo);
+    await useCases.updateProjectDetails(adminUser, 'p-clean', { attachments: [] });
+    expect(removed).toEqual([{ bucket: 'documents', paths: ['u1/projects/excl.pdf'] }]);
+
+    removed.length = 0;
+    await useCases.deleteQuote(adminUser, 'q-keep');
+    expect(removed).toEqual([{ bucket: 'documents', paths: ['u1/quotes/shared.pdf'] }]);
+  });
+
+  it('elimina comprobantes de receipts solo cuando ningún otro gasto o movimiento los comparte', async () => {
+    const sharedReceipt = 'u1/exp-shared-boleta.jpg';
+    const state = createCleanProductionSnapshot();
+    state.projects = [
+      makeProject({
+        id: 'p-rcpt',
+        expenses: [
+          {
+            id: 'exp-1',
+            category: 'materiales',
+            description: 'Ítem 1',
+            amount: 5000,
+            date: '2026-12-26',
+            documentRef: 'B-1',
+            receiptPath: sharedReceipt,
+            createdBy: adminUser.id,
+            createdAt: '',
+          },
+          {
+            id: 'exp-2',
+            category: 'materiales',
+            description: 'Ítem 2',
+            amount: 7000,
+            date: '2026-12-26',
+            documentRef: 'B-1',
+            receiptPath: sharedReceipt,
+            createdBy: adminUser.id,
+            createdAt: '',
+          },
+        ],
+      }),
+    ];
+
+    const removed: Array<{ bucket: string; paths: string[] }> = [];
+    const repo = {
+      environment: 'demo' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => structuredClone(state),
+      deleteProjectExpense: async (projectId: string, expenseId: string) => {
+        state.projects = state.projects.map((p) =>
+          p.id === projectId
+            ? { ...p, expenses: p.expenses.filter((e) => e.id !== expenseId) }
+            : p,
+        );
+      },
+      deleteStorageFiles: async (bucket: 'documents' | 'receipts', paths: string[]) => {
+        removed.push({ bucket, paths });
+      },
+    } as unknown as DataRepository;
+
+    const useCases = new AppUseCases(repo);
+    await useCases.deleteProjectExpense(adminUser, 'p-rcpt', 'exp-1');
+    expect(removed).toEqual([]);
+
+    await useCases.deleteProjectExpense(adminUser, 'p-rcpt', 'exp-2');
+    expect(removed).toEqual([{ bucket: 'receipts', paths: [sharedReceipt] }]);
   });
 });

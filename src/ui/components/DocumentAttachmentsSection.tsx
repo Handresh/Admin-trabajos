@@ -22,6 +22,7 @@ interface DocumentAttachmentsSectionProps {
   subtitle?: string;
   emptyText?: string;
   onChange?: (next: DocumentAttachment[]) => void | Promise<void>;
+  onUploaded?: (added: DocumentAttachment[]) => void;
   onError?: (message: string) => void;
 }
 
@@ -41,6 +42,7 @@ export const DocumentAttachmentsSection: React.FC<DocumentAttachmentsSectionProp
   subtitle = 'Planos DWG, documentos Word, PDF, planillas Excel o imágenes (máx. 25 MB c/u).',
   emptyText = 'No hay documentos adjuntos.',
   onChange,
+  onUploaded,
   onError,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -68,6 +70,7 @@ export const DocumentAttachmentsSection: React.FC<DocumentAttachmentsSectionProp
         });
       }
       if (added.length > 0) {
+        onUploaded?.(added);
         await onChange([...attachments, ...added]);
       }
     } catch (err) {

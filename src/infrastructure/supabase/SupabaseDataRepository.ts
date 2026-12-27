@@ -1,6 +1,8 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import type { DataRepository } from '@/application/ports/DataRepository';
 import { normalizeAttachments } from '@/domain/documentHelpers';
+import { removeDocumentFiles } from './documentStorage';
+import { removeReceiptFiles } from './receiptStorage';
 import {
   normalizeQuoteNumberWithVersion,
   parseQuoteNumber,
@@ -1217,6 +1219,14 @@ export class SupabaseDataRepository implements DataRepository {
     });
     if (error) throw new Error(error.message);
     return client;
+  }
+
+  async deleteStorageFiles(bucket: 'documents' | 'receipts', paths: string[]): Promise<void> {
+    if (bucket === 'documents') {
+      await removeDocumentFiles(paths);
+      return;
+    }
+    await removeReceiptFiles(paths);
   }
 
   async deleteClient(clientId: string): Promise<void> {
