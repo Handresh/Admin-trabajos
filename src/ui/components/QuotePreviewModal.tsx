@@ -1,10 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Download, ExternalLink } from 'lucide-react';
 import type { Client, CompanySettings, Quote } from '@/domain/types';
-import {
-  createQuotePdfBlobUrl,
-  downloadQuotePdf,
-} from '@/infrastructure/pdf/quotePdfGenerator';
 import { Modal } from './Modal';
 
 interface QuotePreviewModalProps {
@@ -23,20 +19,64 @@ export const QuotePreviewModal: React.FC<QuotePreviewModalProps> = ({
   onClose,
 }) => {
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState(false);
 
   useEffect(() => {
     if (!quote) {
       setPdfUrl(null);
+      setPdfError(null);
       return;
     }
 
-    const url = createQuotePdfBlobUrl(quote, client, company, creatorName);
-    setPdfUrl(url);
+    let cancelled = false;
+    let createdUrl: string | null = null;
+    setPdfUrl(null);
+    setPdfError(null);
+
+    void (async () => {
+      try {
+        const { createQuotePdfBlobUrl } = await import(
+          '@/infrastructure/pdf/quotePdfGenerator'
+        );
+        const url = createQuotePdfBlobUrl(quote, client, company, creatorName);
+        if (cancelled) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        createdUrl = url;
+        setPdfUrl(url);
+      } catch (err) {
+        if (!cancelled) {
+          setPdfError(
+            err instanceof Error
+              ? err.message
+              : 'No se pudo generar la vista previa del PDF.',
+          );
+        }
+      }
+    })();
 
     return () => {
-      URL.revokeObjectURL(url);
+      cancelled = true;
+      if (createdUrl) {
+        URL.revokeObjectURL(createdUrl);
+      }
     };
   }, [quote, client, company, creatorName]);
+
+  const handleDownload = async () => {
+    if (!quote) return;
+    setDownloading(true);
+    try {
+      const { downloadQuotePdf } = await import('@/infrastructure/pdf/quotePdfGenerator');
+      downloadQuotePdf(quote, client, company, creatorName);
+    } catch (err) {
+      setPdfError(err instanceof Error ? err.message : 'No se pudo descargar el PDF.');
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   if (!quote) return null;
 
@@ -66,16 +106,21 @@ export const QuotePreviewModal: React.FC<QuotePreviewModalProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => downloadQuotePdf(quote, client, company, creatorName)}
+            disabled={downloading}
+            onClick={() => void handleDownload()}
             className="mac-btn-primary"
           >
             <Download className="h-4 w-4" />
-            <span>Descargar PDF</span>
+            <span>{downloading ? 'Generando PDF…' : 'Descargar PDF'}</span>
           </button>
         </div>
       }
     >
-      {pdfUrl ? (
+      {pdfError ? (
+        <div className="flex h-full flex-1 items-center justify-center rounded-xl border border-[#FF3B30]/25 bg-[#FF3B30]/5 p-6 text-center text-xs text-[#C92A22]">
+          {pdfError}
+        </div>
+      ) : pdfUrl ? (
         <iframe
           src={pdfUrl}
           title={`Vista previa PDF ${quote.quoteNumber}`}

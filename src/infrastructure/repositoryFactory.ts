@@ -1,26 +1,48 @@
 import type { DataRepository } from '@/application/ports/DataRepository';
 import { AppUseCases } from '@/application/services/AppUseCases';
 import { getAppConfig } from './config';
-import { LocalDataRepository } from './local/LocalDataRepository';
 import { SupabaseDataRepository } from './supabase/SupabaseDataRepository';
+
+export interface AppDependencies {
+  repo: DataRepository;
+  useCases: AppUseCases;
+}
 
 let cachedRepository: DataRepository | null = null;
 let cachedUseCases: AppUseCases | null = null;
+let pendingLoad: Promise<AppDependencies> | null = null;
 
-export function getDataRepository(): DataRepository {
-  if (cachedRepository) return cachedRepository;
+export function getCachedAppDependencies(): AppDependencies | null {
+  if (cachedRepository && cachedUseCases) {
+    return { repo: cachedRepository, useCases: cachedUseCases };
+  }
 
   const config = getAppConfig();
-  cachedRepository =
-    config.mode === 'supabase'
-      ? new SupabaseDataRepository(config.environment)
-      : new LocalDataRepository(config.environment);
+  if (config.mode === 'supabase') {
+    cachedRepository = new SupabaseDataRepository(config.environment);
+    cachedUseCases = new AppUseCases(cachedRepository);
+    return { repo: cachedRepository, useCases: cachedUseCases };
+  }
 
-  return cachedRepository;
+  return null;
 }
 
-export function getAppUseCases(): AppUseCases {
-  if (cachedUseCases) return cachedUseCases;
-  cachedUseCases = new AppUseCases(getDataRepository());
-  return cachedUseCases;
+export async function loadAppDependencies(): Promise<AppDependencies> {
+  const existing = getCachedAppDependencies();
+  if (existing) return existing;
+
+  if (!pendingLoad) {
+    const config = getAppConfig();
+    pendingLoad = import('./local/LocalDataRepository')
+      .then(({ LocalDataRepository }) => {
+        cachedRepository = new LocalDataRepository(config.environment);
+        cachedUseCases = new AppUseCases(cachedRepository);
+        return { repo: cachedRepository, useCases: cachedUseCases };
+      })
+      .finally(() => {
+        pendingLoad = null;
+      });
+  }
+
+  return pendingLoad;
 }

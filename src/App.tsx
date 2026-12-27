@@ -1,17 +1,40 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { AppProvider, useApp } from '@/state/AppContext';
 import { Sidebar } from '@/ui/components/Sidebar';
 import { ToastContainer } from '@/ui/components/ToastContainer';
 import { TopBar } from '@/ui/components/TopBar';
 import { UpdateBanner } from '@/ui/components/UpdateBanner';
-import { ClientsPage } from '@/ui/pages/ClientsPage';
-import { DashboardPage } from '@/ui/pages/DashboardPage';
-import { FinancePage } from '@/ui/pages/FinancePage';
 import { LoginPage } from '@/ui/pages/LoginPage';
-import { LogisticsPage } from '@/ui/pages/LogisticsPage';
-import { ProjectsPage } from '@/ui/pages/ProjectsPage';
-import { QuotesPage } from '@/ui/pages/QuotesPage';
-import { TeamPage } from '@/ui/pages/TeamPage';
+
+const DashboardPage = lazy(() =>
+  import('@/ui/pages/DashboardPage').then((m) => ({ default: m.DashboardPage })),
+);
+const ClientsPage = lazy(() =>
+  import('@/ui/pages/ClientsPage').then((m) => ({ default: m.ClientsPage })),
+);
+const QuotesPage = lazy(() =>
+  import('@/ui/pages/QuotesPage').then((m) => ({ default: m.QuotesPage })),
+);
+const ProjectsPage = lazy(() =>
+  import('@/ui/pages/ProjectsPage').then((m) => ({ default: m.ProjectsPage })),
+);
+const LogisticsPage = lazy(() =>
+  import('@/ui/pages/LogisticsPage').then((m) => ({ default: m.LogisticsPage })),
+);
+const FinancePage = lazy(() =>
+  import('@/ui/pages/FinancePage').then((m) => ({ default: m.FinancePage })),
+);
+const TeamPage = lazy(() =>
+  import('@/ui/pages/TeamPage').then((m) => ({ default: m.TeamPage })),
+);
+
+const ModuleFallback: React.FC = () => (
+  <div className="flex min-h-[240px] items-center justify-center">
+    <div className="mac-surface px-5 py-3 text-xs font-medium text-[#6E6E73]">
+      Cargando módulo…
+    </div>
+  </div>
+);
 
 const MainShell: React.FC = () => {
   const { loading, currentUser, activeTab } = useApp();
@@ -42,13 +65,15 @@ const MainShell: React.FC = () => {
       <div className="flex min-w-0 flex-1 flex-col pb-16 md:pb-0">
         <TopBar />
         <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">
-          {activeTab === 'dashboard' && <DashboardPage />}
-          {activeTab === 'clients' && <ClientsPage />}
-          {activeTab === 'quotes' && <QuotesPage />}
-          {activeTab === 'projects' && <ProjectsPage />}
-          {activeTab === 'logistics' && <LogisticsPage />}
-          {activeTab === 'finance' && <FinancePage />}
-          {activeTab === 'team' && <TeamPage />}
+          <Suspense fallback={<ModuleFallback />}>
+            {activeTab === 'dashboard' && <DashboardPage />}
+            {activeTab === 'clients' && <ClientsPage />}
+            {activeTab === 'quotes' && <QuotesPage />}
+            {activeTab === 'projects' && <ProjectsPage />}
+            {activeTab === 'logistics' && <LogisticsPage />}
+            {activeTab === 'finance' && <FinancePage />}
+            {activeTab === 'team' && <TeamPage />}
+          </Suspense>
         </main>
       </div>
       <ToastContainer />

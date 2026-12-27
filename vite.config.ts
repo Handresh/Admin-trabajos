@@ -44,7 +44,7 @@ export default defineConfig(({ mode }) => {
         workbox: {
           cacheId,
           cleanupOutdatedCaches: true,
-          globIgnores: ['**/version.json'],
+          globIgnores: ['**/version.json', '**/LocalDataRepository-*.js'],
           ...(isDemo
             ? {}
             : {
@@ -78,6 +78,36 @@ export default defineConfig(({ mode }) => {
         },
       }),
     ],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            const normalized = id.replace(/\\/g, '/');
+            if (!normalized.includes('/node_modules/')) return undefined;
+            if (
+              normalized.includes('/node_modules/jspdf/') ||
+              normalized.includes('/node_modules/jspdf-autotable/')
+            ) {
+              return 'vendor-pdf';
+            }
+            if (normalized.includes('/node_modules/@supabase/')) {
+              return 'vendor-supabase';
+            }
+            if (normalized.includes('/node_modules/lucide-react/')) {
+              return 'vendor-icons';
+            }
+            if (
+              normalized.includes('/node_modules/react/') ||
+              normalized.includes('/node_modules/react-dom/') ||
+              normalized.includes('/node_modules/scheduler/')
+            ) {
+              return 'vendor-react';
+            }
+            return undefined;
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, 'src'),

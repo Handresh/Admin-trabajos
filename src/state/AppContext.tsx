@@ -3,7 +3,6 @@ import React, {
   useCallback,
   useContext,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -38,7 +37,13 @@ import type {
 } from '@/domain/types';
 import { MUTATION_SYNC_SCOPES } from '@/domain/realtimeScopes';
 import { SESSION_EXPIRED_MESSAGE } from '@/domain/sessionHelpers';
-import { getAppUseCases, getDataRepository } from '@/infrastructure/repositoryFactory';
+import type { DataRepository } from '@/application/ports/DataRepository';
+import type { AppUseCases } from '@/application/services/AppUseCases';
+import {
+  getCachedAppDependencies,
+  loadAppDependencies,
+  type AppDependencies,
+} from '@/infrastructure/repositoryFactory';
 
 export type NavTab =
   | 'dashboard'
@@ -149,9 +154,11 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const repo = useMemo(() => getDataRepository(), []);
-  const useCases = useMemo(() => getAppUseCases(), []);
+const AppProviderInner: React.FC<{
+  repo: DataRepository;
+  useCases: AppUseCases;
+  children: React.ReactNode;
+}> = ({ repo, useCases, children }) => {
 
   const [loading, setLoading] = useState(true);
   const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatus>(() =>
@@ -739,6 +746,54 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+};
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [deps, setDeps] = useState<AppDependencies | null>(() => getCachedAppDependencies());
+  const [initError, setInitError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (deps) return;
+    let active = true;
+    loadAppDependencies()
+      .then((loaded) => {
+        if (active) setDeps(loaded);
+      })
+      .catch((err) => {
+        if (active) {
+          setInitError(err instanceof Error ? err.message : 'Error inicializando WorkDesk.');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [deps]);
+
+  if (initError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F5F5F7] p-4">
+        <div className="mac-surface px-6 py-4 text-sm font-medium text-[#C92A22]">
+          {initError}
+        </div>
+      </div>
+    );
+  }
+
+  if (!deps) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F5F5F7]">
+        <div className="mac-surface px-6 py-4 text-sm font-medium text-[#6E6E73]">
+          Cargando WorkDesk…
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <AppProviderInner repo={deps.repo} useCases={deps.useCases}>
+      {children}
+    </AppProviderInner>
+  );
 };
 
 export function useApp(): AppContextValue {
