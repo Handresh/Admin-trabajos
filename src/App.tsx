@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useEffect } from 'react';
 import { AppProvider, useApp } from '@/state/AppContext';
+import { ThemeProvider } from '@/state/ThemeContext';
 import { Sidebar } from '@/ui/components/Sidebar';
 import { ToastContainer } from '@/ui/components/ToastContainer';
 import { TopBar } from '@/ui/components/TopBar';
@@ -149,9 +150,11 @@ export function App() {
   }, []);
 
   return (
-    <AppProvider>
-      <MainShell />
-    </AppProvider>
+    <ThemeProvider>
+      <AppProvider>
+        <MainShell />
+      </AppProvider>
+    </ThemeProvider>
   );
 }
 

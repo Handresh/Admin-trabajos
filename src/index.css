@@ -10,6 +10,16 @@ body,
   height: 100%;
 }
 
+html.dark {
+  color-scheme: dark;
+}
+
+html.dark,
+html.dark body {
+  background-color: #141416;
+  color: #f5f5f7;
+}
+
 /* Barra de desplazamiento sutil estilo macOS */
 ::-webkit-scrollbar {
   width: 8px;
@@ -27,4 +37,12 @@ body,
 
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(0, 0, 0, 0.28);
+}
+
+html.dark ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.3);
 }

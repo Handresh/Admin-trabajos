@@ -8,6 +8,17 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <title>WorkDesk — Gestión de Trabajos</title>
+    <script>
+      (function () {
+        try {
+          if (localStorage.getItem('workdesk_theme_v1') === 'dark') {
+            document.documentElement.classList.add('dark');
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', '#141416');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="bg-[#F5F5F7] text-[#1D1D1F] antialiased selection:bg-[#007AFF]/20 selection:text-[#007AFF]">
     <div id="root"></div>

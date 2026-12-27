@@ -1,7 +1,8 @@
 import React from 'react';
-import { ExternalLink, LogOut, RefreshCw, ShieldCheck, UserCheck } from 'lucide-react';
+import { ExternalLink, LogOut, Moon, RefreshCw, ShieldCheck, Sun, UserCheck } from 'lucide-react';
 import type { RealtimeStatus } from '@/domain/types';
 import { useApp, type NavTab } from '@/state/AppContext';
+import { useTheme } from '@/state/ThemeContext';
 import { MacSelect } from './MacSelect';
 
 const REALTIME_STATUS_UI: Record<
@@ -71,6 +72,7 @@ export const TopBar: React.FC = () => {
     signOut,
     refreshWorkspace,
   } = useApp();
+  const { isDark, toggleTheme } = useTheme();
 
   if (!currentUser || !workspace) return null;
 
@@ -164,6 +166,20 @@ export const TopBar: React.FC = () => {
             </button>
           </div>
         )}
+
+        <button
+          type="button"
+          onClick={toggleTheme}
+          className="mac-btn-secondary !px-2.5"
+          title={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+          aria-label={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+        >
+          {isDark ? (
+            <Sun className="h-3.5 w-3.5 text-[#FFB340]" />
+          ) : (
+            <Moon className="h-3.5 w-3.5" />
+          )}
+        </button>
 
         <button
           type="button"

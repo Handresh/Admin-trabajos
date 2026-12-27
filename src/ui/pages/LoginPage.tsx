@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { AlertTriangle, Briefcase, Lock } from 'lucide-react';
+import { AlertTriangle, Briefcase, Lock, Moon, Sun } from 'lucide-react';
 import { isSessionConflictMessage } from '@/domain/sessionHelpers';
 import { useApp } from '@/state/AppContext';
+import { useTheme } from '@/state/ThemeContext';
 
 export const LoginPage: React.FC = () => {
   const { signIn, environment, authNotice, clearAuthNotice } = useApp();
+  const { isDark, toggleTheme } = useTheme();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -34,7 +36,20 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#F5F5F7] p-4">
+    <div className="relative flex min-h-screen items-center justify-center bg-[#F5F5F7] p-4">
+      <button
+        type="button"
+        onClick={toggleTheme}
+        className="mac-btn-secondary fixed right-4 top-4 !px-2.5 !py-2"
+        title={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+        aria-label={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+      >
+        {isDark ? (
+          <Sun className="h-4 w-4 text-[#FFB340]" />
+        ) : (
+          <Moon className="h-4 w-4" />
+        )}
+      </button>
       <div className="mac-surface w-full max-w-sm p-6">
         <div className="mb-5 flex flex-col items-center text-center">
           <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#007AFF] text-white shadow-sm">

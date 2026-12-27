@@ -131,6 +131,13 @@ import type { Apu, Profile, Project, Quote } from '../types';
 import { canTransitionQuoteStatus, getAllowedQuoteTransitions } from '../workflows';
 import { AppUseCases } from '../../application/services/AppUseCases';
 import type { DataRepository } from '../../application/ports/DataRepository';
+import {
+  getStoredTheme,
+  normalizeThemeMode,
+  THEME_COLORS,
+  THEME_STORAGE_KEY,
+  toggleThemeMode,
+} from '../theme';
 import { createCleanProductionSnapshot } from '../../infrastructure/local/cleanData';
 import {
   formatChileanRut,
@@ -4581,5 +4588,36 @@ describe('Limpieza segura de archivos huérfanos en Storage (M-11)', () => {
     const iva = calculateMonthlyIvaReport('2026-12', [project], [], [orphanTx], []);
     expect(iva.deduplicatedCreditCount).toBe(1);
     expect(iva.totalCreditIva).toBe(19000);
+  });
+
+  it('normaliza, alterna y lee el tema claro/oscuro de forma segura', () => {
+    expect(normalizeThemeMode(null)).toBe('light');
+    expect(normalizeThemeMode(undefined)).toBe('light');
+    expect(normalizeThemeMode('unknown')).toBe('light');
+    expect(normalizeThemeMode('light')).toBe('light');
+    expect(normalizeThemeMode('dark')).toBe('dark');
+
+    expect(toggleThemeMode('light')).toBe('dark');
+    expect(toggleThemeMode('dark')).toBe('light');
+    expect(THEME_COLORS.light).toBe('#F5F5F7');
+    expect(THEME_COLORS.dark).toBe('#141416');
+
+    expect(getStoredTheme()).toBe('light');
+    const store = new Map<string, string>([[THEME_STORAGE_KEY, 'dark']]);
+    const original = (globalThis as { localStorage?: unknown }).localStorage;
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (key: string) => store.get(key) ?? null,
+      },
+    });
+    try {
+      expect(getStoredTheme()).toBe('dark');
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: original,
+      });
+    }
   });
 });
