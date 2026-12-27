@@ -33,7 +33,7 @@ export interface DataRepository {
   signIn(email: string, password: string): Promise<Profile>;
   signOut(): Promise<void>;
   consumeAuthNotice?(): string | null;
-  recordUserActivity?(): void;
+  recordUserActivity?(onSessionInvalid?: () => void): void;
   checkSessionInactivity?(): Promise<boolean>;
   forceReleaseUserSession?(targetUserId: string, appName?: SessionAppName): Promise<void>;
   switchDemoUser?(userId: string): Promise<Profile>;

@@ -330,22 +330,27 @@ const AppProviderInner: React.FC<{
       }
     });
 
+    const handleSessionInvalidated = () => {
+      if (!currentUserRef.current) return;
+      currentUserRef.current = null;
+      setCurrentUser(null);
+      setWorkspace(null);
+      const notice = repo.consumeAuthNotice?.() ?? SESSION_EXPIRED_MESSAGE;
+      setAuthNotice(notice);
+      notify(notice, 'info');
+    };
+
     const checkInactivity = async (): Promise<boolean> => {
       if (repo.mode !== 'supabase' || !repo.checkSessionInactivity) return true;
       const stillActive = await repo.checkSessionInactivity();
       if (!stillActive) {
-        currentUserRef.current = null;
-        setCurrentUser(null);
-        setWorkspace(null);
-        const notice = repo.consumeAuthNotice?.() ?? SESSION_EXPIRED_MESSAGE;
-        setAuthNotice(notice);
-        notify(notice, 'info');
+        handleSessionInvalidated();
       }
       return stillActive;
     };
 
     const handleActivity = () => {
-      repo.recordUserActivity?.();
+      repo.recordUserActivity?.(handleSessionInvalidated);
     };
 
     const handleVisibility = () => {

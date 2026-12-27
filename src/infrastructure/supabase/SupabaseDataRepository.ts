@@ -140,7 +140,27 @@ export class SupabaseDataRepository implements DataRepository {
     localStorage.removeItem(this.lastActivityKey);
   }
 
-  recordUserActivity(): void {
+  private resolveInvalidSessionMessage(result: {
+    reason?: string;
+    device_label?: string;
+  }): string {
+    return result.reason === 'expired'
+      ? SESSION_EXPIRED_MESSAGE
+      : result.reason === 'replaced'
+        ? formatActiveSessionConflictMessage(this.appName, result.device_label)
+        : SESSION_REVOKED_MESSAGE;
+  }
+
+  private async invalidateLocalSession(notice: string): Promise<void> {
+    this.clearStoredSessionToken();
+    this.clearStoredLastActivityAt();
+    this.cachedProfile = null;
+    this.cachedSnapshot = null;
+    await this.client.auth.signOut({ scope: 'local' });
+    this.setAuthNotice(notice);
+  }
+
+  recordUserActivity(onSessionInvalid?: () => void): void {
     const token = this.getStoredSessionToken();
     if (!token) return;
     const now = Date.now();
@@ -150,13 +170,33 @@ export class SupabaseDataRepository implements DataRepository {
     }
     if (now - this.lastServerTouchAtMs >= SESSION_TOUCH_INTERVAL_MS) {
       this.lastServerTouchAtMs = now;
-      this.lastServerCheckAtMs = now;
-      void this.client.rpc('verify_active_session', {
-        p_app_name: this.appName,
-        p_device_id: this.getOrCreateDeviceId(),
-        p_session_token: token,
-        p_touch: true,
-      });
+      void (async () => {
+        try {
+          const { data, error } = await this.client.rpc('verify_active_session', {
+            p_app_name: this.appName,
+            p_device_id: this.getOrCreateDeviceId(),
+            p_session_token: token,
+            p_touch: true,
+          });
+          if (error) return;
+          if (this.getStoredSessionToken() !== token) return;
+          const result = data as {
+            valid?: boolean;
+            reason?: string;
+            device_label?: string;
+          } | null;
+          if (result && result.valid === false) {
+            await this.invalidateLocalSession(this.resolveInvalidSessionMessage(result));
+            onSessionInvalid?.();
+            return;
+          }
+          if (result?.valid === true) {
+            this.lastServerCheckAtMs = Date.now();
+          }
+        } catch {
+          // Ignorar error de red temporal; el siguiente chequeo periódico reintentará
+        }
+      })();
     }
   }
 
@@ -175,12 +215,7 @@ export class SupabaseDataRepository implements DataRepository {
       } catch {
         // Ignorar errores de red al expirar localmente
       }
-      this.clearStoredSessionToken();
-      this.clearStoredLastActivityAt();
-      this.cachedProfile = null;
-      this.cachedSnapshot = null;
-      await this.client.auth.signOut({ scope: 'local' });
-      this.setAuthNotice(SESSION_EXPIRED_MESSAGE);
+      await this.invalidateLocalSession(SESSION_EXPIRED_MESSAGE);
       return false;
     }
 
@@ -188,7 +223,6 @@ export class SupabaseDataRepository implements DataRepository {
     if (now - this.lastServerCheckAtMs < SESSION_TOUCH_INTERVAL_MS) {
       return true;
     }
-    this.lastServerCheckAtMs = now;
 
     const verifyRes = await this.client.rpc('verify_active_session', {
       p_app_name: this.appName,
@@ -205,20 +239,11 @@ export class SupabaseDataRepository implements DataRepository {
       device_label?: string;
     } | null;
     if (result && result.valid === false) {
-      this.clearStoredSessionToken();
-      this.clearStoredLastActivityAt();
-      this.cachedProfile = null;
-      this.cachedSnapshot = null;
-      await this.client.auth.signOut({ scope: 'local' });
-      this.setAuthNotice(
-        result.reason === 'expired'
-          ? SESSION_EXPIRED_MESSAGE
-          : result.reason === 'replaced'
-            ? formatActiveSessionConflictMessage(this.appName, result.device_label)
-            : SESSION_REVOKED_MESSAGE,
-      );
+      if (this.getStoredSessionToken() !== token) return false;
+      await this.invalidateLocalSession(this.resolveInvalidSessionMessage(result));
       return false;
     }
+    this.lastServerCheckAtMs = Date.now();
     return true;
   }
 
