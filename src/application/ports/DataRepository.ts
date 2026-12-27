@@ -13,6 +13,7 @@ import type {
   Project,
   ProjectExpense,
   ProjectNote,
+  ProjectStatus,
   ProjectTask,
   Quote,
   RealtimeNotification,
@@ -46,6 +47,12 @@ export interface DataRepository {
 
   saveProject(project: Project, summary?: string): Promise<Project>;
   deleteProject(projectId: string, summary?: string): Promise<void>;
+  updateProjectStatus?(
+    projectId: string,
+    status: ProjectStatus,
+    progress: number,
+    updatedAt: string,
+  ): Promise<void>;
   addProjectExpense?(projectId: string, expense: ProjectExpense, updatedAt: string): Promise<void>;
   deleteProjectExpense?(projectId: string, expenseId: string, updatedAt: string): Promise<void>;
   deleteProjectAdvance?(projectId: string, advanceId: string, updatedAt: string): Promise<void>;

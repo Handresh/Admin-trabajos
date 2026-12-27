@@ -45,6 +45,7 @@ import type {
   ProjectEconomyCategory,
   ProjectExpense,
   ProjectNote,
+  ProjectStatus,
   ProjectTask,
   Quote,
   QuoteItem,
@@ -1318,8 +1319,17 @@ export class SupabaseDataRepository implements DataRepository {
     const isAdminUser = current?.role === 'admin';
 
     let savedProjectNumber = project.projectNumber;
+    let isNewProject = false;
 
     if (isAdminUser) {
+      const { data: existingRow, error: lookupError } = await this.client
+        .from('projects')
+        .select('id')
+        .eq('id', project.id)
+        .maybeSingle();
+      if (lookupError) throw new Error(lookupError.message);
+      isNewProject = !existingRow;
+
       const { data: savedRow, error } = await this.client
         .from('projects')
         .upsert({
@@ -1386,7 +1396,7 @@ export class SupabaseDataRepository implements DataRepository {
       if (error) throw new Error(error.message);
     }
 
-    if (project.tasks.length > 0) {
+    if (isAdminUser && isNewProject && project.tasks.length > 0) {
       const { error: tasksUpsertError } = await this.client.from('project_tasks').upsert(
         project.tasks.map((task) => ({
           id: task.id,
@@ -1400,12 +1410,9 @@ export class SupabaseDataRepository implements DataRepository {
       if (tasksUpsertError) throw new Error(tasksUpsertError.message);
     }
 
-    const notesToSave = isAdminUser
-      ? project.notes
-      : project.notes.filter((note) => note.authorId === current?.id);
-    if (notesToSave.length > 0) {
+    if (isAdminUser && isNewProject && project.notes.length > 0) {
       const { error: notesError } = await this.client.from('project_notes').upsert(
-        notesToSave.map((note) => ({
+        project.notes.map((note) => ({
           id: note.id,
           project_id: project.id,
           author_id: note.authorId,
@@ -1422,6 +1429,23 @@ export class SupabaseDataRepository implements DataRepository {
       ...project,
       projectNumber: savedProjectNumber,
     };
+  }
+
+  async updateProjectStatus(
+    projectId: string,
+    status: ProjectStatus,
+    progress: number,
+    updatedAt: string,
+  ): Promise<void> {
+    const { error } = await this.client
+      .from('projects')
+      .update({
+        status,
+        progress,
+        updated_at: updatedAt,
+      })
+      .eq('id', projectId);
+    if (error) throw new Error(error.message);
   }
 
   async addProjectExpense(

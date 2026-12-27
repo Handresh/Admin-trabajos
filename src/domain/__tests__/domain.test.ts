@@ -4415,4 +4415,43 @@ describe('Limpieza segura de archivos huérfanos en Storage (M-11)', () => {
       total: 139230,
     });
   });
+
+  it('usa updateProjectStatus quirúrgico sin invocar saveProject para admin y empleado asignado (P-01)', async () => {
+    const state = createCleanProductionSnapshot();
+    const project = makeProject({
+      id: 'p-p01',
+      status: 'pendiente',
+      progress: 0,
+      tasks: [],
+      assignedUserIds: [employeeA.id],
+    });
+    state.projects = [project];
+
+    let saveProjectCalls = 0;
+    const updates: Array<{ projectId: string; status: string; progress: number }> = [];
+
+    const repo = {
+      environment: 'production' as const,
+      mode: 'supabase' as const,
+      getSnapshot: async () => structuredClone(state),
+      saveProject: async (p: Project) => {
+        saveProjectCalls += 1;
+        return p;
+      },
+      updateProjectStatus: async (projectId: string, status: string, progress: number) => {
+        updates.push({ projectId, status, progress });
+      },
+    } as unknown as DataRepository;
+
+    const useCases = new AppUseCases(repo);
+
+    await useCases.updateProjectStatus(adminUser, project.id, 'en_curso');
+    await useCases.updateProjectStatus(employeeA, project.id, 'completado');
+
+    expect(saveProjectCalls).toBe(0);
+    expect(updates).toEqual([
+      { projectId: project.id, status: 'en_curso', progress: 0 },
+      { projectId: project.id, status: 'completado', progress: 100 },
+    ]);
+  });
 });

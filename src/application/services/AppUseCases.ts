@@ -1256,6 +1256,16 @@ export class AppUseCases {
       updatedAt: nowIso(),
     };
 
+    if (this.repo.updateProjectStatus) {
+      await this.repo.updateProjectStatus(
+        projectId,
+        status,
+        updated.progress,
+        updated.updatedAt,
+      );
+      return updated;
+    }
+
     return this.repo.saveProject(
       updated,
       `${user.fullName} actualizó estado de ${updated.projectNumber}`,
