@@ -4358,4 +4358,61 @@ describe('Limpieza segura de archivos huérfanos en Storage (M-11)', () => {
     await useCases.deleteProjectExpense(adminUser, 'p-rcpt', 'exp-2');
     expect(removed).toEqual([{ bucket: 'receipts', paths: [sharedReceipt] }]);
   });
+
+  it('recalcula siempre los totales sin utilidad para empleados incluso si profitMarginPercent viene en 0 (R-02)', async () => {
+    const state = createCleanProductionSnapshot();
+    const quote = makeQuote({
+      id: 'q-r02',
+      createdBy: employeeA.id,
+      items: [
+        {
+          id: 'qi-1',
+          description: 'Instalación tablero',
+          quantity: 1,
+          unitPrice: 100000,
+          subtotal: 100000,
+          apuId: null,
+          apuCode: null,
+        },
+      ],
+      subtotal: 100000,
+      // Simula payload Supabase de empleado donde se omitió la utilidad pero quedaron totales inflados (30%)
+      profitMarginPercent: 0,
+      profitAmount: 0,
+      discountPercent: 10,
+      discountAmount: 13000,
+      netTotal: 117000,
+      taxPercent: 19,
+      taxAmount: 22230,
+      total: 139230,
+    });
+    state.quotes = [quote];
+
+    const repo = {
+      environment: 'production' as const,
+      mode: 'supabase' as const,
+      getSnapshot: async () => structuredClone(state),
+    } as unknown as DataRepository;
+
+    const useCases = new AppUseCases(repo);
+
+    const employeeWorkspace = await useCases.getVisibleWorkspace(employeeA);
+    expect(employeeWorkspace.quotes[0]).toMatchObject({
+      subtotal: 100000,
+      profitMarginPercent: 0,
+      profitAmount: 0,
+      discountAmount: 10000,
+      netTotal: 90000,
+      taxAmount: 17100,
+      total: 107100,
+    });
+
+    const adminWorkspace = await useCases.getVisibleWorkspace(adminUser);
+    expect(adminWorkspace.quotes[0]).toMatchObject({
+      discountAmount: 13000,
+      netTotal: 117000,
+      taxAmount: 22230,
+      total: 139230,
+    });
+  });
 });

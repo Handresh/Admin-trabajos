@@ -1,6 +1,7 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import type { DataRepository } from '@/application/ports/DataRepository';
 import { normalizeAttachments } from '@/domain/documentHelpers';
+import { calculateQuoteTotals } from '@/domain/quoteCalculator';
 import { removeDocumentFiles } from './documentStorage';
 import { removeReceiptFiles } from './receiptStorage';
 import {
@@ -639,7 +640,7 @@ export class SupabaseDataRepository implements DataRepository {
         : this.client
             .from('quotes')
             .select(
-              'id, quote_number, client_id, title, description, status, valid_until, currency, subtotal, discount_percent, discount_amount, net_total, tax_percent, tax_amount, total, notes, created_by, approved_by, converted_project_id, version_group_id, version_number, parent_quote_id, attachments, created_at, updated_at',
+              'id, quote_number, client_id, title, description, status, valid_until, currency, subtotal, discount_percent, tax_percent, notes, created_by, approved_by, converted_project_id, version_group_id, version_number, parent_quote_id, attachments, created_at, updated_at',
             )
             .order('created_at', { ascending: false }),
       this.client.from('quote_items').select('*').order('position'),
@@ -662,6 +663,15 @@ export class SupabaseDataRepository implements DataRepository {
     }
     const quotes: Quote[] = (quotesRes.data ?? []).map((rawRow) => {
       const row = rawRow as Record<string, any>;
+      const items = itemsByQuote.get(row.id) ?? [];
+      const cleanTotals = isAdmin
+        ? null
+        : calculateQuoteTotals(
+            items,
+            Number(row.discount_percent ?? 0),
+            Number(row.tax_percent ?? 19),
+            0,
+          );
       return {
         id: row.id,
         quoteNumber: normalizeQuoteNumberWithVersion(
@@ -676,16 +686,20 @@ export class SupabaseDataRepository implements DataRepository {
         status: row.status,
         validUntil: row.valid_until,
         currency: 'CLP',
-        items: itemsByQuote.get(row.id) ?? [],
-        subtotal: Number(row.subtotal),
+        items,
+        subtotal: cleanTotals ? cleanTotals.subtotal : Number(row.subtotal),
         profitMarginPercent: isAdmin ? Number(row.profit_margin_percent ?? 0) : 0,
         profitAmount: isAdmin ? Number(row.profit_amount ?? 0) : 0,
-        discountPercent: Number(row.discount_percent),
-        discountAmount: Number(row.discount_amount),
-        netTotal: Number(row.net_total),
-        taxPercent: Number(row.tax_percent),
-        taxAmount: Number(row.tax_amount),
-        total: Number(row.total),
+        discountPercent: cleanTotals
+          ? cleanTotals.discountPercent
+          : Number(row.discount_percent),
+        discountAmount: cleanTotals
+          ? cleanTotals.discountAmount
+          : Number(row.discount_amount),
+        netTotal: cleanTotals ? cleanTotals.netTotal : Number(row.net_total),
+        taxPercent: cleanTotals ? cleanTotals.taxPercent : Number(row.tax_percent),
+        taxAmount: cleanTotals ? cleanTotals.taxAmount : Number(row.tax_amount),
+        total: cleanTotals ? cleanTotals.total : Number(row.total),
         notes: row.notes ?? '',
         createdBy: row.created_by,
         approvedBy: row.approved_by,
