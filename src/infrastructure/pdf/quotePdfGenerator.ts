@@ -116,6 +116,102 @@ type IconKind =
   | 'account'
   | 'mail';
 
+function sampleArcPoints(
+  x1: number,
+  y1: number,
+  rx: number,
+  ry: number,
+  xAxisRotationDeg: number,
+  largeArcFlag: 0 | 1,
+  sweepFlag: 0 | 1,
+  x2: number,
+  y2: number,
+  steps = 8,
+): Array<[number, number]> {
+  const phi = (xAxisRotationDeg * Math.PI) / 180;
+  const cosPhi = Math.cos(phi);
+  const sinPhi = Math.sin(phi);
+  const dx = (x1 - x2) / 2;
+  const dy = (y1 - y2) / 2;
+  const x1p = cosPhi * dx + sinPhi * dy;
+  const y1p = -sinPhi * dx + cosPhi * dy;
+
+  let rX = Math.abs(rx);
+  let rY = Math.abs(ry);
+  const lambda = (x1p * x1p) / (rX * rX) + (y1p * y1p) / (rY * rY);
+  if (lambda > 1) {
+    const s = Math.sqrt(lambda);
+    rX *= s;
+    rY *= s;
+  }
+
+  const rX2 = rX * rX;
+  const rY2 = rY * rY;
+  const x1p2 = x1p * x1p;
+  const y1p2 = y1p * y1p;
+  const sign = largeArcFlag === sweepFlag ? -1 : 1;
+  const num = Math.max(0, rX2 * rY2 - rX2 * y1p2 - rY2 * x1p2);
+  const den = rX2 * y1p2 + rY2 * x1p2;
+  const factor = den === 0 ? 0 : sign * Math.sqrt(num / den);
+  const cxp = factor * ((rX * y1p) / rY);
+  const cyp = factor * (-(rY * x1p) / rX);
+
+  const cx = cosPhi * cxp - sinPhi * cyp + (x1 + x2) / 2;
+  const cy = sinPhi * cxp + cosPhi * cyp + (y1 + y2) / 2;
+
+  const angle = (ux: number, uy: number, vx: number, vy: number) => {
+    const dot = ux * vx + uy * vy;
+    const len = Math.hypot(ux, uy) * Math.hypot(vx, vy);
+    const val = len === 0 ? 1 : Math.min(1, Math.max(-1, dot / len));
+    return (ux * vy - uy * vx < 0 ? -1 : 1) * Math.acos(val);
+  };
+
+  const theta1 = angle(1, 0, (x1p - cxp) / rX, (y1p - cyp) / rY);
+  let dTheta = angle(
+    (x1p - cxp) / rX,
+    (y1p - cyp) / rY,
+    (-x1p - cxp) / rX,
+    (-y1p - cyp) / rY,
+  );
+  if (sweepFlag === 0 && dTheta > 0) dTheta -= 2 * Math.PI;
+  if (sweepFlag === 1 && dTheta < 0) dTheta += 2 * Math.PI;
+
+  const pts: Array<[number, number]> = [];
+  for (let i = 1; i <= steps; i++) {
+    const t = theta1 + (dTheta * i) / steps;
+    const px = rX * Math.cos(t);
+    const py = rY * Math.sin(t);
+    pts.push([cosPhi * px - sinPhi * py + cx, sinPhi * px + cosPhi * py + cy]);
+  }
+  return pts;
+}
+
+function strokeNormalizedPaths(
+  doc: jsPDF,
+  paths: Array<Array<[number, number]>>,
+  x: number,
+  y: number,
+  size: number,
+  viewBox = 24,
+): void {
+  const scale = size / viewBox;
+  doc.setLineCap('round');
+  doc.setLineJoin('round');
+  for (const pts of paths) {
+    if (pts.length < 2) continue;
+    const segments: Array<[number, number]> = [];
+    for (let i = 1; i < pts.length; i++) {
+      segments.push([
+        (pts[i][0] - pts[i - 1][0]) * scale,
+        (pts[i][1] - pts[i - 1][1]) * scale,
+      ]);
+    }
+    doc.lines(segments, x + pts[0][0] * scale, y + pts[0][1] * scale, [1, 1], 'S', false);
+  }
+  doc.setLineCap('butt');
+  doc.setLineJoin('miter');
+}
+
 function drawIcon(
   doc: jsPDF,
   kind: IconKind,
@@ -219,28 +315,42 @@ function drawIcon(
       break;
     }
     case 'handshake': {
-      doc.roundedRect(
-        x + size * 0.08,
-        y + size * 0.36,
-        size * 0.44,
-        size * 0.26,
-        size * 0.09,
-        size * 0.09,
-        'S',
-      );
-      doc.roundedRect(
-        x + size * 0.48,
-        y + size * 0.36,
-        size * 0.44,
-        size * 0.26,
-        size * 0.09,
-        size * 0.09,
-        'S',
-      );
-      doc.line(x + size * 0.3, y + size * 0.62, x + size * 0.7, y + size * 0.62);
-      doc.line(x + size * 0.36, y + size * 0.74, x + size * 0.64, y + size * 0.74);
-      doc.line(x + size * 0.26, y + size * 0.36, x + size * 0.5, y + size * 0.2);
-      doc.line(x + size * 0.74, y + size * 0.36, x + size * 0.5, y + size * 0.2);
+      doc.setLineWidth(Math.max(0.28, size * 0.082));
+      const p1: Array<[number, number]> = [
+        [11, 17],
+        [13, 19],
+        ...sampleArcPoints(13, 19, 1, 1, 0, 1, 0, 16, 16, 8),
+      ];
+      const p2: Array<[number, number]> = [
+        [14, 14],
+        [16.5, 16.5],
+        ...sampleArcPoints(16.5, 16.5, 1, 1, 0, 1, 0, 19.5, 13.5, 8),
+        [15.62, 9.62],
+        ...sampleArcPoints(15.62, 9.62, 3, 3, 0, 0, 0, 11.38, 9.62, 6),
+        [10.5, 10.5],
+        ...sampleArcPoints(10.5, 10.5, 1, 1, 0, 1, 1, 7.5, 7.5, 8),
+        [10.31, 4.69],
+        ...sampleArcPoints(10.31, 4.69, 5.79, 5.79, 0, 0, 1, 17.37, 3.82, 6),
+        [17.84, 4.1],
+        ...sampleArcPoints(17.84, 4.1, 2, 2, 0, 0, 0, 19.26, 4.35, 4),
+        [21, 4],
+      ];
+      const p3: Array<[number, number]> = [
+        [21, 3],
+        [22, 14],
+        [20, 14],
+      ];
+      const p4: Array<[number, number]> = [
+        [3, 3],
+        [2, 14],
+        [8.5, 20.5],
+        ...sampleArcPoints(8.5, 20.5, 1, 1, 0, 1, 0, 11.5, 17.5, 8),
+      ];
+      const p5: Array<[number, number]> = [
+        [3, 4],
+        [11, 4],
+      ];
+      strokeNormalizedPaths(doc, [p1, p2, p3, p4, p5], x, y, size, 24);
       break;
     }
     case 'clock': {
@@ -482,7 +592,7 @@ function buildRightSideCards(
 
         doc.setFillColor(...SECTION_BG);
         doc.circle(x + 9.5, y + 10.5, 5.4, 'F');
-        drawIcon(doc, 'handshake', x + 6.4, y + 7.4, 6.2, NAVY);
+        drawIcon(doc, 'handshake', x + 6.1, y + 7.1, 6.8, NAVY);
 
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(8.2);
