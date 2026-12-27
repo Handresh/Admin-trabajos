@@ -468,6 +468,24 @@ $$;
 revoke all on function private.is_admin() from public, anon;
 grant execute on function private.is_admin() to authenticated;
 
+create or replace function private.is_active_user()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where id = (select auth.uid())
+      and active = true
+  );
+$$;
+
+revoke all on function private.is_active_user() from public, anon;
+grant execute on function private.is_active_user() to authenticated;
+
 create or replace function private.is_assigned_to_project(target_project_id uuid)
 returns boolean
 language sql
@@ -2198,12 +2216,6 @@ begin
 end;
 $$;
 
-revoke all on function public.claim_active_session(text, text, text, text) from public, anon;
-grant execute on function public.claim_active_session(text, text, text, text) to authenticated;
-
-revoke all on function public.verify_active_session(text, text, text) from public, anon;
-grant execute on function public.verify_active_session(text, text, text) to authenticated;
-
 revoke all on function public.release_active_session(text, text) from public, anon;
 grant execute on function public.release_active_session(text, text) to authenticated;
 
@@ -2229,9 +2241,6 @@ alter table public.user_active_sessions replica identity full;
 -- -----------------------------------------------------------------------------
 -- 6. Supabase Storage (buckets documents y receipts + políticas RLS)
 -- -----------------------------------------------------------------------------
-create schema if not exists private;
-revoke all on schema private from public, anon;
-grant usage on schema private to authenticated;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (
@@ -2300,21 +2309,6 @@ on conflict (id) do update set
   public = excluded.public,
   file_size_limit = excluded.file_size_limit,
   allowed_mime_types = excluded.allowed_mime_types;
-
-create or replace function private.is_active_user()
-returns boolean
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select exists (
-    select 1
-    from public.profiles
-    where id = (select auth.uid())
-      and active = true
-  );
-$$;
 
 create or replace function private.is_allowed_document_name(object_name text)
 returns boolean
@@ -2529,9 +2523,6 @@ as $$
     )
   end;
 $$;
-
-revoke all on function private.is_active_user() from public, anon;
-grant execute on function private.is_active_user() to authenticated;
 
 revoke all on function private.is_allowed_document_name(text) from public, anon;
 grant execute on function private.is_allowed_document_name(text) to authenticated;
