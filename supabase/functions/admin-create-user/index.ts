@@ -5,6 +5,8 @@ const ALLOWED_ORIGINS = new Set([
   "https://handresh.github.io",
   "http://localhost:5173",
   "http://127.0.0.1:5173",
+  "http://localhost:5174",
+  "http://127.0.0.1:5174",
 ]);
 
 function getCorsHeaders(req: Request): Record<string, string> {
@@ -125,6 +127,11 @@ Deno.serve(async (req: Request) => {
       .single();
 
     if (upsertError || !upserted) {
+      try {
+        await adminClient.auth.admin.deleteUser(created.user.id);
+      } catch {
+        // Best-effort rollback si falla la limpieza del usuario huérfano en Auth
+      }
       return jsonResponse(
         req,
         { error: upsertError?.message ?? "No se pudo guardar el perfil del usuario." },
@@ -146,6 +153,7 @@ Deno.serve(async (req: Request) => {
     });
   } catch (err) {
     return jsonResponse(
+      req,
       { error: err instanceof Error ? err.message : "Error interno al crear usuario." },
       500,
     );
