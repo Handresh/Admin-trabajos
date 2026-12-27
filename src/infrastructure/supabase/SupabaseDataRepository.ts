@@ -591,6 +591,20 @@ export class SupabaseDataRepository implements DataRepository {
           address: companyRes.data.address ?? '',
           phone: companyRes.data.phone ?? '',
           email: companyRes.data.email ?? '',
+          logoDataUrl: companyRes.data.logo_data_url ?? '',
+          transferHolder: companyRes.data.transfer_holder ?? '',
+          transferRut: companyRes.data.transfer_rut ?? '',
+          transferBank: companyRes.data.transfer_bank ?? '',
+          transferAccountType: companyRes.data.transfer_account_type ?? '',
+          transferAccountNumber: companyRes.data.transfer_account_number ?? '',
+          transferEmail: companyRes.data.transfer_email ?? '',
+          defaultAdvancePercent:
+            companyRes.data.default_advance_percent !== undefined &&
+            companyRes.data.default_advance_percent !== null
+              ? Number(companyRes.data.default_advance_percent)
+              : 40,
+          defaultEstimatedDuration:
+            companyRes.data.default_estimated_duration ?? '2 días hábiles',
           defaultTaxPercent: Number(companyRes.data.default_tax_percent ?? 19),
           defaultQuoteNotes: companyRes.data.default_quote_notes ?? '',
           updatedAt: companyRes.data.updated_at,
@@ -602,6 +616,15 @@ export class SupabaseDataRepository implements DataRepository {
           address: '',
           phone: '',
           email: '',
+          logoDataUrl: '',
+          transferHolder: '',
+          transferRut: '',
+          transferBank: '',
+          transferAccountType: '',
+          transferAccountNumber: '',
+          transferEmail: '',
+          defaultAdvancePercent: 40,
+          defaultEstimatedDuration: '2 días hábiles',
           defaultTaxPercent: 19,
           defaultQuoteNotes: '',
           updatedAt: new Date().toISOString(),
@@ -666,7 +689,7 @@ export class SupabaseDataRepository implements DataRepository {
         : this.client
             .from('quotes')
             .select(
-              'id, quote_number, client_id, title, description, status, valid_until, currency, subtotal, discount_percent, tax_percent, notes, created_by, approved_by, converted_project_id, version_group_id, version_number, parent_quote_id, attachments, created_at, updated_at',
+              'id, quote_number, client_id, title, description, status, valid_until, currency, subtotal, discount_percent, tax_percent, advance_percent, estimated_duration, notes, created_by, approved_by, converted_project_id, version_group_id, version_number, parent_quote_id, attachments, created_at, updated_at',
             )
             .order('created_at', { ascending: false }),
       this.client.from('quote_items').select('*').order('position'),
@@ -684,6 +707,7 @@ export class SupabaseDataRepository implements DataRepository {
         apuId: row.apu_id ?? null,
         apuCode: row.apu_code ?? null,
         unit: row.unit ?? undefined,
+        sectionTitle: row.section_title ?? undefined,
       });
       itemsByQuote.set(row.quote_id, list);
     }
@@ -726,6 +750,11 @@ export class SupabaseDataRepository implements DataRepository {
         taxPercent: cleanTotals ? cleanTotals.taxPercent : Number(row.tax_percent),
         taxAmount: cleanTotals ? cleanTotals.taxAmount : Number(row.tax_amount),
         total: cleanTotals ? cleanTotals.total : Number(row.total),
+        advancePercent:
+          row.advance_percent !== undefined && row.advance_percent !== null
+            ? Number(row.advance_percent)
+            : 40,
+        estimatedDuration: row.estimated_duration ?? '',
         notes: row.notes ?? '',
         createdBy: row.created_by,
         approvedBy: row.approved_by,
@@ -1294,6 +1323,8 @@ export class SupabaseDataRepository implements DataRepository {
         tax_percent: quote.taxPercent,
         tax_amount: quote.taxAmount,
         total: quote.total,
+        advance_percent: quote.advancePercent ?? 40,
+        estimated_duration: quote.estimatedDuration ?? '',
         notes: quote.notes,
         created_by: quote.createdBy,
         approved_by: quote.approvedBy,
@@ -1313,6 +1344,7 @@ export class SupabaseDataRepository implements DataRepository {
         apu_id: item.apuId ?? null,
         apu_code: item.apuCode ?? null,
         unit: item.unit ?? null,
+        section_title: item.sectionTitle ?? '',
         position: idx,
       })),
     });
@@ -1893,6 +1925,15 @@ export class SupabaseDataRepository implements DataRepository {
       address: settings.address,
       phone: settings.phone,
       email: settings.email,
+      logo_data_url: settings.logoDataUrl ?? '',
+      transfer_holder: settings.transferHolder ?? '',
+      transfer_rut: settings.transferRut ?? '',
+      transfer_bank: settings.transferBank ?? '',
+      transfer_account_type: settings.transferAccountType ?? '',
+      transfer_account_number: settings.transferAccountNumber ?? '',
+      transfer_email: settings.transferEmail ?? '',
+      default_advance_percent: settings.defaultAdvancePercent ?? 40,
+      default_estimated_duration: settings.defaultEstimatedDuration ?? '2 días hábiles',
       default_tax_percent: settings.defaultTaxPercent,
       default_quote_notes: settings.defaultQuoteNotes,
       updated_at: settings.updatedAt,

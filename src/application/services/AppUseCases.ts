@@ -468,6 +468,18 @@ export class AppUseCases {
       taxPercent: totals.taxPercent,
       taxAmount: totals.taxAmount,
       total: totals.total,
+      advancePercent: Math.min(
+        100,
+        Math.max(
+          0,
+          input.advancePercent !== undefined && Number.isFinite(Number(input.advancePercent))
+            ? Number(input.advancePercent)
+            : snapshot.company.defaultAdvancePercent ?? 40,
+        ),
+      ),
+      estimatedDuration: (
+        input.estimatedDuration ?? snapshot.company.defaultEstimatedDuration ?? ''
+      ).trim(),
       notes: input.notes.trim(),
       createdBy: user.id,
       approvedBy: null,
@@ -565,6 +577,18 @@ export class AppUseCases {
       taxPercent: totals.taxPercent,
       taxAmount: totals.taxAmount,
       total: totals.total,
+      advancePercent: Math.min(
+        100,
+        Math.max(
+          0,
+          input.advancePercent !== undefined && Number.isFinite(Number(input.advancePercent))
+            ? Number(input.advancePercent)
+            : sourceQuote.advancePercent ?? snapshot.company.defaultAdvancePercent ?? 40,
+        ),
+      ),
+      estimatedDuration: (
+        input.estimatedDuration ?? sourceQuote.estimatedDuration ?? snapshot.company.defaultEstimatedDuration ?? ''
+      ).trim(),
       notes: input.notes.trim(),
       createdBy: user.id,
       approvedBy: null,
@@ -638,6 +662,16 @@ export class AppUseCases {
       taxPercent: totals.taxPercent,
       taxAmount: totals.taxAmount,
       total: totals.total,
+      advancePercent: Math.min(
+        100,
+        Math.max(
+          0,
+          input.advancePercent !== undefined && Number.isFinite(Number(input.advancePercent))
+            ? Number(input.advancePercent)
+            : existing.advancePercent ?? 40,
+        ),
+      ),
+      estimatedDuration: (input.estimatedDuration ?? existing.estimatedDuration ?? '').trim(),
       notes: input.notes.trim(),
       attachments:
         input.attachments !== undefined

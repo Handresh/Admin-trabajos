@@ -1,6 +1,12 @@
 import { calculateApuTotals } from '@/domain/apuCalculator';
 import { getTodayISO } from '@/domain/currency';
 import { calculateQuoteTotals } from '@/domain/quoteCalculator';
+import {
+  DEFAULT_ADVANCE_PERCENT,
+  DEFAULT_ESTIMATED_DURATION,
+  DEFAULT_QUOTE_TERMS_TEMPLATE,
+  DEFAULT_TRANSFER_INFO,
+} from '@/domain/quotePdfHelpers';
 import type { WorkspaceSnapshot } from '@/domain/types';
 
 export function createSeedSnapshot(): WorkspaceSnapshot {
@@ -91,9 +97,27 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
 
   const q1Totals = calculateQuoteTotals(
     [
-      { description: 'Levantamiento técnico y plano unilineal', quantity: 1, unitPrice: 380000 },
-      { description: 'Tablero eléctrico trifásico certificado SEC', quantity: 1, unitPrice: 950000 },
-      { description: 'Cableado e instalación en faena (jornadas)', quantity: 4, unitPrice: 185000 },
+      {
+        description: 'Levantamiento técnico y plano unilineal',
+        quantity: 1,
+        unitPrice: 380000,
+        unit: 'GL',
+        sectionTitle: 'Ingeniería y planificación',
+      },
+      {
+        description: 'Tablero eléctrico trifásico certificado SEC',
+        quantity: 1,
+        unitPrice: 950000,
+        unit: 'Unid',
+        sectionTitle: 'Ejecución eléctrica',
+      },
+      {
+        description: 'Cableado e instalación en faena (jornadas)',
+        quantity: 4,
+        unitPrice: 185000,
+        unit: 'día',
+        sectionTitle: 'Ejecución eléctrica',
+      },
     ],
     5,
     19,
@@ -149,9 +173,12 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
       address: 'Av. Apoquindo 4700, Of. 802, Las Condes, Santiago',
       phone: '+56 2 2480 9100',
       email: 'contacto@andesingenieria.cl',
+      logoDataUrl: '',
+      ...DEFAULT_TRANSFER_INFO,
+      defaultAdvancePercent: DEFAULT_ADVANCE_PERCENT,
+      defaultEstimatedDuration: DEFAULT_ESTIMATED_DURATION,
       defaultTaxPercent: 19,
-      defaultQuoteNotes:
-        'Valores expresados en pesos chilenos (CLP). Validez de la oferta: 15 días corridos. Forma de pago: 50% al aprobar y 50% contra entrega conforme.',
+      defaultQuoteNotes: DEFAULT_QUOTE_TERMS_TEMPLATE,
       updatedAt: iso(-5),
     },
     profiles: [
@@ -277,7 +304,9 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
         taxPercent: q1Totals.taxPercent,
         taxAmount: q1Totals.taxAmount,
         total: q1Totals.total,
-        notes: 'Incluye certificación TE1 y pruebas de carga.',
+        advancePercent: 40,
+        estimatedDuration: '2 días hábiles',
+        notes: DEFAULT_QUOTE_TERMS_TEMPLATE,
         createdBy: adminId,
         approvedBy: adminId,
         convertedProjectId: 'proj-1',
@@ -307,6 +336,8 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
         taxPercent: q2Totals.taxPercent,
         taxAmount: q2Totals.taxAmount,
         total: q2Totals.total,
+        advancePercent: 40,
+        estimatedDuration: '2 días hábiles',
         notes: 'Listo para convertir en proyecto con 1 clic.',
         createdBy: adminId,
         approvedBy: adminId,

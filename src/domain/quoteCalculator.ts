@@ -53,7 +53,8 @@ export function calculateQuoteTotals(
       subtotal,
       apuId: item.apuId ?? null,
       apuCode: item.apuCode ?? null,
-      unit: item.unit,
+      unit: item.unit?.trim() || undefined,
+      sectionTitle: item.sectionTitle?.trim() || undefined,
     };
   });
 
@@ -103,6 +104,8 @@ export function getClientFacingQuoteItems(
       ...item,
       unitPrice,
       subtotal,
+      unit: item.unit?.trim() || undefined,
+      sectionTitle: item.sectionTitle?.trim() || undefined,
     };
   });
 }

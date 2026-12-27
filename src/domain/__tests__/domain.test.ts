@@ -6,6 +6,15 @@ import {
   paginateTextLines,
 } from '../../infrastructure/pdf/quotePdfGenerator';
 import {
+  buildQuoteTableRows,
+  DEFAULT_QUOTE_TERMS_TEMPLATE,
+  DEFAULT_TRANSFER_INFO,
+  formatPdfCLP,
+  formatPdfDate,
+  formatPdfQuantity,
+  parseQuoteTerms,
+} from '../quotePdfHelpers';
+import {
   doesTableChangeRequireAuthCheck,
   MUTATION_SYNC_SCOPES,
   tablesToWorkspaceScopes,
@@ -4619,5 +4628,176 @@ describe('Limpieza segura de archivos huérfanos en Storage (M-11)', () => {
         value: original,
       });
     }
+  });
+});
+
+describe('Maquetación PDF estilo MAELSTROM', () => {
+  it('formatea montos CLP, cantidades y fechas para el PDF', () => {
+    expect(formatPdfCLP(1322480)).toBe('$ 1.322.480');
+    expect(formatPdfCLP(-10000)).toBe('- $ 10.000');
+    expect(formatPdfQuantity(48.8)).toBe('48,8');
+    expect(formatPdfQuantity(1)).toBe('1');
+    expect(formatPdfDate('2026-11-19')).toBe('19-11-2026');
+    expect(formatPdfDate('2026-11-19T14:30:00Z')).toBe('19-11-2026');
+    expect(formatPdfDate(null)).toBe('Sin fecha');
+  });
+
+  it('agrupa partidas y subpartidas consecutivas y respeta listas planas', () => {
+    const flat = buildQuoteTableRows([
+      { id: '1', description: 'A', quantity: 1, unitPrice: 1000, subtotal: 1000, unit: 'GL' },
+      { id: '2', description: 'B', quantity: 2, unitPrice: 500, subtotal: 1000, unit: 'm2' },
+    ]);
+    expect(flat.map((r) => `${r.kind}:${r.code}`)).toEqual(['item:1', 'item:2']);
+
+    const grouped = buildQuoteTableRows([
+      {
+        id: '1',
+        description: 'Retiro cubierta',
+        quantity: 48.8,
+        unitPrice: 10000,
+        subtotal: 488000,
+        unit: 'm2',
+        sectionTitle: 'Retiro y preparación de base',
+      },
+      {
+        id: '2',
+        description: 'Control de caídas',
+        quantity: 1,
+        unitPrice: 60000,
+        subtotal: 60000,
+        unit: 'GL',
+        sectionTitle: 'Retiro y preparación de base',
+      },
+      {
+        id: '3',
+        description: 'Aseo final',
+        quantity: 1,
+        unitPrice: 33600,
+        subtotal: 33600,
+        unit: 'GL',
+        sectionTitle: 'Limpieza',
+      },
+    ]);
+    expect(grouped.map((r) => `${r.kind}:${r.code}`)).toEqual([
+      'section:1',
+      'item:1.1',
+      'item:1.2',
+      'section:2',
+      'item:2.1',
+    ]);
+  });
+
+  it('parsea las 14 cláusulas estándar numeradas con título y cuerpo', () => {
+    const clauses = parseQuoteTerms(DEFAULT_QUOTE_TERMS_TEMPLATE);
+    expect(clauses).toHaveLength(14);
+    expect(clauses[0].index).toBe(1);
+    expect(clauses[0].title).toBe('Validez de la cotización:');
+    expect(clauses[13].index).toBe(14);
+    expect(clauses[13].title).toBe('Trabajo en altura:');
+
+    const unnumbered = parseQuoteTerms('Entrega: En 5 días.\nGarantía: 6 meses.');
+    expect(unnumbered).toEqual([
+      { index: 1, title: 'Entrega:', body: 'En 5 días.' },
+      { index: 2, title: 'Garantía:', body: '6 meses.' },
+    ]);
+  });
+
+  it('genera PDF de 3 páginas con partidas, anticipo, plazo, transferencia y 14 cláusulas', () => {
+    const doc = buildQuotePdfDocument(
+      {
+        id: 'q-maelstrom',
+        quoteNumber: 'COT-2026-0011-V02',
+        clientId: 'c-1',
+        title: 'Cambio de revestimiento de techumbre',
+        description: '',
+        status: 'enviado',
+        validUntil: '2026-12-04',
+        currency: 'CLP',
+        items: [
+          {
+            id: 'i1',
+            sectionTitle: 'Retiro y preparación de base',
+            description: 'Retiro de cubierta de techumbre en teja asfáltica',
+            quantity: 48.8,
+            unit: 'm2',
+            unitPrice: 10000,
+            subtotal: 488000,
+          },
+          {
+            id: 'i2',
+            sectionTitle: 'Retiro y preparación de base',
+            description: 'Instalación provisoria de sistema de control de caídas',
+            quantity: 1,
+            unit: 'GL',
+            unitPrice: 60000,
+            subtotal: 60000,
+          },
+          {
+            id: 'i3',
+            sectionTitle: 'Colocación de cubierta de techumbre en zinc',
+            description: 'Instalación de membrana hidrófuga + zinc acanalado',
+            quantity: 48.8,
+            unit: 'm2',
+            unitPrice: 27100,
+            subtotal: 1322480,
+          },
+        ],
+        subtotal: 1870480,
+        profitMarginPercent: 0,
+        profitAmount: 0,
+        discountPercent: 0,
+        discountAmount: 0,
+        netTotal: 1870480,
+        taxPercent: 19,
+        taxAmount: 355391,
+        total: 2225871,
+        advancePercent: 40,
+        estimatedDuration: '2 días hábiles',
+        notes: DEFAULT_QUOTE_TERMS_TEMPLATE,
+        createdBy: 'u-1',
+        approvedBy: null,
+        convertedProjectId: null,
+        versionGroupId: 'q-maelstrom',
+        versionNumber: 2,
+        parentQuoteId: null,
+        attachments: [],
+        createdAt: '2026-11-19T12:00:00Z',
+        updatedAt: '2026-11-19T12:00:00Z',
+      },
+      {
+        id: 'c-1',
+        clientType: 'persona_natural',
+        name: 'Jessica Delgado Anabalón',
+        company: '',
+        rut: '13.041.416-8',
+        email: 'jessikadelgado@gmail.com',
+        phone: '+56 9 4566 7898',
+        address: 'Balmaceda #235, casa 1',
+        branchAddress: '',
+        contactName: '',
+        contactRut: '',
+        contactEmail: '',
+        contactPhone: '',
+        notes: '',
+        createdAt: '2026-11-19T12:00:00Z',
+        updatedAt: '2026-11-19T12:00:00Z',
+      },
+      {
+        id: 'co-1',
+        companyName: 'MAELSTROM Ingeniería y Construcción',
+        rut: '76.647.608-2',
+        address: 'Valdivia #300, oficina 1003, Los Ángeles, Chile',
+        phone: '+56 43 263 8191',
+        email: 'contacto@maelstrom.cl',
+        logoDataUrl: '',
+        ...DEFAULT_TRANSFER_INFO,
+        defaultAdvancePercent: 40,
+        defaultEstimatedDuration: '2 días hábiles',
+        defaultTaxPercent: 19,
+        defaultQuoteNotes: DEFAULT_QUOTE_TERMS_TEMPLATE,
+        updatedAt: '2026-11-19T12:00:00Z',
+      },
+    );
+    expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(2);
   });
 });

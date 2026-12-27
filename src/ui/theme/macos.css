@@ -442,3 +442,17 @@ html.dark .text-white,
 html.dark .hover\:text-white:hover {
   color: #ffffff;
 }
+
+html.dark .bg-\[\#DDE7F5\]\/75 {
+  background-color: rgba(27, 54, 93, 0.48) !important;
+  border-color: rgba(96, 165, 250, 0.25) !important;
+}
+
+html.dark .bg-\[\#EEF2F7\] {
+  background-color: rgba(27, 54, 93, 0.35) !important;
+  border-color: rgba(96, 165, 250, 0.22) !important;
+}
+
+html.dark .text-\[\#1B365D\] {
+  color: #93C5FD !important;
+}

@@ -1,10 +1,17 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import type { RowInput } from 'jspdf-autotable';
 import { getClientDisplayName } from '@/domain/clientHelpers';
-import { formatCLP, formatDateCL } from '@/domain/currency';
 import { getClientFacingQuoteItems } from '@/domain/quoteCalculator';
+import {
+  buildQuoteTableRows,
+  formatPdfCLP,
+  formatPdfDate,
+  formatPdfQuantity,
+  parseQuoteTerms,
+  type QuoteTermClause,
+} from '@/domain/quotePdfHelpers';
 import type { Client, CompanySettings, Quote } from '@/domain/types';
-import { QUOTE_STATUS_META } from '@/domain/workflows';
 
 export interface PaginatedTextChunk {
   pageOffset: number;
@@ -81,11 +88,570 @@ export function paginateTextLines(
   return chunks;
 }
 
+type RGB = [number, number, number];
+
+const NAVY: RGB = [27, 54, 93];
+const NAVY_MID: RGB = [36, 67, 110];
+const NAVY_LINE: RGB = [43, 70, 107];
+const SECTION_BG: RGB = [221, 231, 245];
+const HEADER_BG: RGB = [238, 242, 247];
+const SOFT_BG: RGB = [248, 250, 252];
+const BORDER: RGB = [208, 216, 228];
+const TABLE_LINE: RGB = [216, 224, 234];
+const TEXT_DARK: RGB = [30, 41, 59];
+const TEXT_MUTED: RGB = [71, 85, 105];
+const WEDGE_BG: RGB = [232, 240, 250];
+const WHITE: RGB = [255, 255, 255];
+
+type IconKind =
+  | 'idCard'
+  | 'pin'
+  | 'phone'
+  | 'doc'
+  | 'user'
+  | 'folder'
+  | 'handshake'
+  | 'clock'
+  | 'bank'
+  | 'account'
+  | 'mail';
+
+function drawIcon(
+  doc: jsPDF,
+  kind: IconKind,
+  x: number,
+  y: number,
+  size: number,
+  color: RGB = NAVY,
+): void {
+  const [r, g, b] = color;
+  doc.setDrawColor(r, g, b);
+  doc.setFillColor(r, g, b);
+  doc.setLineWidth(Math.max(0.22, size * 0.075));
+
+  switch (kind) {
+    case 'idCard': {
+      doc.roundedRect(x, y + size * 0.14, size, size * 0.72, size * 0.09, size * 0.09, 'S');
+      doc.rect(x + size * 0.15, y + size * 0.34, size * 0.24, size * 0.3, 'F');
+      doc.line(x + size * 0.48, y + size * 0.38, x + size * 0.84, y + size * 0.38);
+      doc.line(x + size * 0.48, y + size * 0.56, x + size * 0.78, y + size * 0.56);
+      break;
+    }
+    case 'pin': {
+      const cx = x + size * 0.5;
+      const cy = y + size * 0.38;
+      doc.circle(cx, cy, size * 0.24, 'F');
+      doc.triangle(
+        cx - size * 0.22,
+        cy + size * 0.08,
+        cx + size * 0.22,
+        cy + size * 0.08,
+        cx,
+        y + size * 0.92,
+        'F',
+      );
+      doc.setFillColor(255, 255, 255);
+      doc.circle(cx, cy, size * 0.09, 'F');
+      break;
+    }
+    case 'phone': {
+      doc.roundedRect(
+        x + size * 0.24,
+        y + size * 0.08,
+        size * 0.52,
+        size * 0.84,
+        size * 0.1,
+        size * 0.1,
+        'S',
+      );
+      doc.line(x + size * 0.4, y + size * 0.22, x + size * 0.6, y + size * 0.22);
+      doc.circle(x + size * 0.5, y + size * 0.78, size * 0.05, 'F');
+      break;
+    }
+    case 'doc': {
+      doc.roundedRect(
+        x + size * 0.14,
+        y + size * 0.06,
+        size * 0.72,
+        size * 0.88,
+        size * 0.08,
+        size * 0.08,
+        'S',
+      );
+      doc.line(x + size * 0.3, y + size * 0.32, x + size * 0.7, y + size * 0.32);
+      doc.line(x + size * 0.3, y + size * 0.5, x + size * 0.7, y + size * 0.5);
+      doc.line(x + size * 0.3, y + size * 0.68, x + size * 0.56, y + size * 0.68);
+      break;
+    }
+    case 'user': {
+      const cx = x + size * 0.5;
+      doc.circle(cx, y + size * 0.3, size * 0.2, 'F');
+      doc.roundedRect(
+        x + size * 0.16,
+        y + size * 0.56,
+        size * 0.68,
+        size * 0.34,
+        size * 0.16,
+        size * 0.16,
+        'F',
+      );
+      break;
+    }
+    case 'folder': {
+      doc.roundedRect(
+        x + size * 0.08,
+        y + size * 0.26,
+        size * 0.84,
+        size * 0.6,
+        size * 0.09,
+        size * 0.09,
+        'F',
+      );
+      doc.roundedRect(
+        x + size * 0.08,
+        y + size * 0.14,
+        size * 0.38,
+        size * 0.24,
+        size * 0.06,
+        size * 0.06,
+        'F',
+      );
+      break;
+    }
+    case 'handshake': {
+      doc.roundedRect(
+        x + size * 0.08,
+        y + size * 0.36,
+        size * 0.44,
+        size * 0.26,
+        size * 0.09,
+        size * 0.09,
+        'S',
+      );
+      doc.roundedRect(
+        x + size * 0.48,
+        y + size * 0.36,
+        size * 0.44,
+        size * 0.26,
+        size * 0.09,
+        size * 0.09,
+        'S',
+      );
+      doc.line(x + size * 0.3, y + size * 0.62, x + size * 0.7, y + size * 0.62);
+      doc.line(x + size * 0.36, y + size * 0.74, x + size * 0.64, y + size * 0.74);
+      doc.line(x + size * 0.26, y + size * 0.36, x + size * 0.5, y + size * 0.2);
+      doc.line(x + size * 0.74, y + size * 0.36, x + size * 0.5, y + size * 0.2);
+      break;
+    }
+    case 'clock': {
+      const cx = x + size * 0.5;
+      const cy = y + size * 0.5;
+      doc.circle(cx, cy, size * 0.42, 'S');
+      doc.line(cx, cy, cx, cy - size * 0.24);
+      doc.line(cx, cy, cx + size * 0.2, cy + size * 0.1);
+      break;
+    }
+    case 'bank': {
+      doc.triangle(
+        x + size * 0.08,
+        y + size * 0.34,
+        x + size * 0.92,
+        y + size * 0.34,
+        x + size * 0.5,
+        y + size * 0.1,
+        'F',
+      );
+      doc.rect(x + size * 0.18, y + size * 0.4, size * 0.12, size * 0.32, 'F');
+      doc.rect(x + size * 0.44, y + size * 0.4, size * 0.12, size * 0.32, 'F');
+      doc.rect(x + size * 0.7, y + size * 0.4, size * 0.12, size * 0.32, 'F');
+      doc.rect(x + size * 0.1, y + size * 0.76, size * 0.8, size * 0.12, 'F');
+      break;
+    }
+    case 'account': {
+      doc.roundedRect(
+        x + size * 0.08,
+        y + size * 0.2,
+        size * 0.84,
+        size * 0.6,
+        size * 0.08,
+        size * 0.08,
+        'S',
+      );
+      doc.line(x + size * 0.08, y + size * 0.39, x + size * 0.92, y + size * 0.39);
+      doc.line(x + size * 0.22, y + size * 0.6, x + size * 0.58, y + size * 0.6);
+      break;
+    }
+    case 'mail': {
+      doc.roundedRect(
+        x + size * 0.08,
+        y + size * 0.22,
+        size * 0.84,
+        size * 0.56,
+        size * 0.07,
+        size * 0.07,
+        'S',
+      );
+      doc.line(x + size * 0.1, y + size * 0.26, x + size * 0.5, y + size * 0.54);
+      doc.line(x + size * 0.9, y + size * 0.26, x + size * 0.5, y + size * 0.54);
+      break;
+    }
+  }
+}
+
+function drawContinuationHeader(
+  doc: jsPDF,
+  quoteNumber: string,
+  margin: number,
+): void {
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(...NAVY);
+  doc.text(`COTIZACIÓN ${quoteNumber} · CONTINUACIÓN`, margin, 13.5);
+}
+
+function drawCardHeader(
+  doc: jsPDF,
+  x: number,
+  y: number,
+  w: number,
+  headerH: number,
+  title: string,
+  icon: IconKind,
+  radius = 2,
+): void {
+  doc.setFillColor(...HEADER_BG);
+  doc.setDrawColor(...BORDER);
+  doc.setLineWidth(0.28);
+  doc.roundedRect(x, y, w, headerH + 2, radius, radius, 'F');
+  doc.rect(x, y + headerH * 0.5, w, headerH * 0.5 + 0.2, 'F');
+
+  doc.setDrawColor(...BORDER);
+  doc.line(x, y + headerH, x + w, y + headerH);
+
+  if (icon === 'user') {
+    // Pequeño emblema circular opcional como en el diseño original
+    doc.setFillColor(...NAVY);
+    doc.circle(x + 6, y + headerH * 0.5, 2.7, 'F');
+    drawIcon(doc, icon, x + 4.1, y + headerH * 0.5 - 1.9, 3.8, WHITE);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.4);
+    doc.setTextColor(...NAVY);
+    doc.text(title, x + 11, y + headerH * 0.5 + 1.05);
+  } else {
+    drawIcon(doc, icon, x + 3.6, y + headerH * 0.5 - 2.1, 4.2, NAVY);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.4);
+    doc.setTextColor(...NAVY);
+    doc.text(title, x + 10.2, y + headerH * 0.5 + 1.05);
+  }
+}
+
+function drawDefaultBrandMark(
+  doc: jsPDF,
+  company: CompanySettings,
+  x: number,
+  y: number,
+  maxWidth: number,
+): number {
+  const cx = x + 6.8;
+  const cy = y + 7;
+
+  // Isotipo espiral minimalista en azul marino corporativo
+  doc.setFillColor(...NAVY);
+  doc.circle(cx, cy, 6.2, 'F');
+  doc.setFillColor(255, 255, 255);
+  doc.circle(cx + 0.45, cy - 0.15, 4.25, 'F');
+  doc.setFillColor(...NAVY);
+  doc.circle(cx + 0.85, cy - 0.35, 2.85, 'F');
+  doc.setFillColor(255, 255, 255);
+  doc.circle(cx + 0.55, cy + 0.15, 1.35, 'F');
+  // Abertura superior del trazo espiral
+  doc.setFillColor(255, 255, 255);
+  doc.triangle(cx - 2.4, cy - 5.2, cx + 2.8, cy - 5.8, cx + 0.2, cy - 1.2, 'F');
+
+  const rawName = (company.companyName || '').trim();
+  const useMaelstromDefault =
+    !rawName ||
+    rawName.toLowerCase() === 'mi empresa' ||
+    rawName.toLowerCase() === 'mi empresa spa' ||
+    rawName.toLowerCase().includes('maelstrom');
+
+  const textX = x + 16;
+  const textMaxW = Math.max(40, maxWidth - 16);
+
+  if (useMaelstromDefault) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(18);
+    doc.setTextColor(...NAVY);
+    doc.text('MAELSTROM', textX, y + 7.2);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.1);
+    doc.setTextColor(...TEXT_MUTED);
+    doc.text('INGENIERÍA Y CONSTRUCCIÓN', textX + 0.3, y + 10.7);
+
+    doc.setDrawColor(...BORDER);
+    doc.setLineWidth(0.35);
+    doc.line(textX, y + 12.2, textX + Math.min(textMaxW, 47), y + 12.2);
+    return y + 16.2;
+  }
+
+  doc.setFont('helvetica', 'bold');
+  const displayName = rawName.toUpperCase();
+  const fontSize = displayName.length > 22 ? 12 : displayName.length > 14 ? 14.5 : 17;
+  doc.setFontSize(fontSize);
+  doc.setTextColor(...NAVY);
+  const wrapped = doc.splitTextToSize(displayName, textMaxW) as string[];
+  let nameY = y + 6.5;
+  for (const part of wrapped.slice(0, 2)) {
+    doc.text(part, textX, nameY);
+    nameY += fontSize * 0.36 + 1;
+  }
+
+  doc.setDrawColor(...BORDER);
+  doc.setLineWidth(0.35);
+  doc.line(textX, nameY - 1.2, textX + Math.min(textMaxW, 56), nameY - 1.2);
+  return Math.max(y + 15.8, nameY + 2.5);
+}
+
+function drawCompanyLogo(
+  doc: jsPDF,
+  company: CompanySettings,
+  x: number,
+  y: number,
+  maxW: number,
+): number {
+  const dataUrl = (company.logoDataUrl ?? '').trim();
+  const match = /^data:image\/(png|jpeg|jpg);base64,/i.exec(dataUrl);
+  if (match) {
+    try {
+      const format = match[1].toUpperCase() === 'PNG' ? 'PNG' : 'JPEG';
+      const props = doc.getImageProperties(dataUrl);
+      const maxH = 16;
+      const ratio = props.width > 0 && props.height > 0 ? props.width / props.height : 3.6;
+      let drawW = maxW;
+      let drawH = drawW / ratio;
+      if (drawH > maxH) {
+        drawH = maxH;
+        drawW = drawH * ratio;
+      }
+      doc.addImage(dataUrl, format, x, y + (maxH - drawH) / 2, drawW, drawH);
+      return y + maxH + 2.8;
+    } catch {
+      // Fallback silencioso al isotipo vectorial si la imagen no puede decodificarse
+    }
+  }
+  return drawDefaultBrandMark(doc, company, x, y, maxW);
+}
+
+interface RightSideCardSpec {
+  height: number;
+  draw: (x: number, y: number, w: number) => void;
+}
+
+function buildRightSideCards(
+  doc: jsPDF,
+  quote: Quote,
+  company: CompanySettings,
+  cardWidth: number,
+): RightSideCardSpec[] {
+  const specs: RightSideCardSpec[] = [];
+  const innerPad = 4;
+  const textMaxW = cardWidth - innerPad * 2;
+
+  const advanceVal =
+    quote.advancePercent !== undefined && Number.isFinite(quote.advancePercent)
+      ? Math.max(0, Math.min(100, quote.advancePercent))
+      : company.defaultAdvancePercent !== undefined && Number.isFinite(company.defaultAdvancePercent)
+        ? Math.max(0, Math.min(100, company.defaultAdvancePercent))
+        : 0;
+
+  if (advanceVal > 0) {
+    const subLines = doc.splitTextToSize(
+      'Para dar inicio a la relación comercial y ejecución del servicio.',
+      textMaxW,
+    ) as string[];
+    const h = 25 + subLines.length * 3.3 + 2;
+    specs.push({
+      height: h,
+      draw: (x, y, w) => {
+        doc.setFillColor(...SOFT_BG);
+        doc.setDrawColor(...BORDER);
+        doc.setLineWidth(0.28);
+        doc.roundedRect(x, y, w, h, 2.2, 2.2, 'FD');
+
+        doc.setFillColor(...SECTION_BG);
+        doc.circle(x + 9.5, y + 10.5, 5.4, 'F');
+        drawIcon(doc, 'handshake', x + 6.4, y + 7.4, 6.2, NAVY);
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8.2);
+        doc.setTextColor(...NAVY);
+        doc.text('ANTICIPO', x + 18, y + 8.5);
+
+        doc.setFontSize(15.5);
+        doc.text(`${formatPdfQuantity(advanceVal)}%`, x + 18, y + 16);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.1);
+        doc.setTextColor(...TEXT_MUTED);
+        subLines.forEach((line, idx) => {
+          doc.text(line, x + innerPad, y + 23.5 + idx * 3.3);
+        });
+      },
+    });
+  }
+
+  const durationText = (
+    quote.estimatedDuration?.trim() ||
+    company.defaultEstimatedDuration?.trim() ||
+    ''
+  );
+  if (durationText) {
+    doc.setFont('helvetica', 'bold');
+    const durFontSize = durationText.length > 16 ? 10.5 : 12.2;
+    doc.setFontSize(durFontSize);
+    const durLines = doc.splitTextToSize(durationText, cardWidth - 21) as string[];
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.1);
+    const subLines = doc.splitTextToSize(
+      'Contados desde el cumplimiento de las condiciones de inicio indicadas anteriormente.',
+      textMaxW,
+    ) as string[];
+    const topBlockH = Math.max(21, 13 + durLines.length * 4.7);
+    const h = topBlockH + 2.5 + subLines.length * 3.3 + 3.5;
+
+    specs.push({
+      height: h,
+      draw: (x, y, w) => {
+        doc.setFillColor(...SOFT_BG);
+        doc.setDrawColor(...BORDER);
+        doc.setLineWidth(0.28);
+        doc.roundedRect(x, y, w, h, 2.2, 2.2, 'FD');
+
+        doc.setFillColor(...SECTION_BG);
+        doc.circle(x + 9.5, y + 10.5, 5.4, 'F');
+        drawIcon(doc, 'clock', x + 6.4, y + 7.4, 6.2, NAVY);
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8.2);
+        doc.setTextColor(...NAVY);
+        doc.text('PLAZO ESTIMADO', x + 18, y + 8.5);
+
+        doc.setFontSize(durFontSize);
+        durLines.forEach((line, idx) => {
+          doc.text(line, x + 18, y + 15.2 + idx * 4.7);
+        });
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.1);
+        doc.setTextColor(...TEXT_MUTED);
+        subLines.forEach((line, idx) => {
+          doc.text(line, x + innerPad, y + topBlockH + 3 + idx * 3.3);
+        });
+      },
+    });
+  }
+
+  const transferLines: Array<{ icon: IconKind; text: string }> = [];
+  if (company.transferHolder?.trim()) {
+    transferLines.push({ icon: 'bank', text: company.transferHolder.trim() });
+  }
+  if (company.transferRut?.trim()) {
+    transferLines.push({ icon: 'idCard', text: `RUT: ${company.transferRut.trim()}` });
+  }
+  if (company.transferBank?.trim()) {
+    transferLines.push({ icon: 'bank', text: company.transferBank.trim() });
+  }
+  if (company.transferAccountNumber?.trim()) {
+    const prefix = company.transferAccountType?.trim() || 'Cta.';
+    transferLines.push({
+      icon: 'account',
+      text: `${prefix} N°: ${company.transferAccountNumber.trim()}`,
+    });
+  }
+  if (company.transferEmail?.trim()) {
+    transferLines.push({ icon: 'mail', text: company.transferEmail.trim() });
+  }
+
+  if (transferLines.length > 0) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.1);
+    const wrappedRows = transferLines.map((row) => ({
+      icon: row.icon,
+      parts: doc.splitTextToSize(row.text, textMaxW - 5.2) as string[],
+    }));
+    const rowsHeight = wrappedRows.reduce((acc, r) => acc + r.parts.length * 3.4 + 1.1, 0);
+    const h = 21 + rowsHeight + 3;
+
+    specs.push({
+      height: h,
+      draw: (x, y, w) => {
+        doc.setFillColor(...SOFT_BG);
+        doc.setDrawColor(...BORDER);
+        doc.setLineWidth(0.28);
+        doc.roundedRect(x, y, w, h, 2.2, 2.2, 'FD');
+
+        doc.setFillColor(...SECTION_BG);
+        doc.circle(x + 9.5, y + 10.5, 5.4, 'F');
+        drawIcon(doc, 'bank', x + 6.5, y + 7.5, 6, NAVY);
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8.2);
+        doc.setTextColor(...NAVY);
+        doc.text('DATOS DE', x + 18, y + 8.6);
+        doc.text('TRANSFERENCIA', x + 18, y + 12.6);
+
+        let ry = y + 20.5;
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.1);
+        doc.setTextColor(...TEXT_MUTED);
+        for (const row of wrappedRows) {
+          drawIcon(doc, row.icon, x + innerPad, ry - 2.3, 3.1, NAVY);
+          row.parts.forEach((part, idx) => {
+            doc.text(part, x + innerPad + 4.8, ry + idx * 3.4);
+          });
+          ry += row.parts.length * 3.4 + 1.1;
+        }
+      },
+    });
+  }
+
+  return specs;
+}
+
+function measureClauseHeight(
+  doc: jsPDF,
+  clause: QuoteTermClause,
+  textWidth: number,
+  bodyLineH: number,
+): { titleLines: string[]; bodyLines: string[]; height: number } {
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.55);
+  const titleLines = clause.title
+    ? (doc.splitTextToSize(clause.title, textWidth) as string[])
+    : [];
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.25);
+  const bodyLines = clause.body
+    ? (doc.splitTextToSize(clause.body, textWidth) as string[])
+    : [];
+
+  const titleH = titleLines.length * 3.45;
+  const bodyH = bodyLines.length * bodyLineH;
+  return {
+    titleLines,
+    bodyLines,
+    height: Math.max(6.2, titleH + bodyH + 2.4),
+  };
+}
+
 export function buildQuotePdfDocument(
   quote: Quote,
   client: Client | undefined,
   company: CompanySettings,
-  creatorName?: string,
+  _creatorName?: string,
 ): jsPDF {
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -95,359 +661,545 @@ export function buildQuotePdfDocument(
 
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
-  const margin = 16;
+  const margin = 13;
   const contentWidth = pageWidth - margin * 2;
-  const footerY = pageHeight - 10;
-  const safeBottomY = pageHeight - 18;
+  const safeBottomY = pageHeight - 17;
   const newPageTopY = 20;
 
-  // Franja superior acento macOS
-  doc.setFillColor(0, 122, 255);
-  doc.rect(0, 0, pageWidth, 4, 'F');
+  // =========================================================================
+  // PÁGINA 1 — ENCABEZADO CORPORATIVO
+  // =========================================================================
+  const folioBoxW = 68;
+  const folioBoxX = pageWidth - margin - folioBoxW;
+  const leftMaxW = folioBoxX - margin - 6;
 
-  // Caja de folio y estado (derecha)
-  const boxWidth = 68;
-  const boxX = pageWidth - margin - boxWidth;
-  const leftMaxWidth = boxX - margin - 6;
-
-  // Datos de la empresa (izquierda) con ajuste de línea
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
-  doc.setTextColor(29, 29, 31);
-  const wrappedCompanyName = doc.splitTextToSize(
-    company.companyName || 'Mi Empresa',
-    leftMaxWidth,
-  ) as string[];
-  let leftY = 18;
-  for (const nameLine of wrappedCompanyName) {
-    doc.text(nameLine, margin, leftY);
-    leftY += 6;
-  }
+  let leftY = drawCompanyLogo(doc, company, margin, 9.5, Math.min(leftMaxW, 82));
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
-  doc.setTextColor(95, 99, 104);
-  const companyLines = [
-    company.rut ? `RUT: ${company.rut}` : null,
-    company.address || null,
-    [company.phone, company.email].filter(Boolean).join('  •  ') || null,
-  ].filter((line): line is string => Boolean(line));
-
-  for (const line of companyLines) {
-    const wrapped = doc.splitTextToSize(line, leftMaxWidth) as string[];
-    for (const part of wrapped) {
-      doc.text(part, margin, leftY);
-      leftY += 4.5;
-    }
+  doc.setFontSize(8.2);
+  doc.setTextColor(...TEXT_DARK);
+  const companyContactRows: Array<{ icon: IconKind; text: string }> = [];
+  if (company.rut?.trim()) {
+    companyContactRows.push({ icon: 'idCard', text: `RUT: ${company.rut.trim()}` });
+  }
+  if (company.address?.trim()) {
+    companyContactRows.push({ icon: 'pin', text: company.address.trim() });
+  }
+  if (company.phone?.trim()) {
+    companyContactRows.push({ icon: 'phone', text: `Contacto: ${company.phone.trim()}` });
+  }
+  if (!company.phone?.trim() && company.email?.trim()) {
+    companyContactRows.push({ icon: 'mail', text: company.email.trim() });
   }
 
-  doc.setFillColor(245, 245, 247);
-  doc.setDrawColor(220, 220, 226);
-  doc.roundedRect(boxX, 12, boxWidth, 27, 3, 3, 'FD');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.setTextColor(0, 122, 255);
-  doc.text('PRESUPUESTO', boxX + 5, 18);
-
-  doc.setFontSize(quote.quoteNumber.length > 14 ? 10.5 : 12);
-  doc.setTextColor(29, 29, 31);
-  doc.text(quote.quoteNumber, boxX + 5, 24.5);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(95, 99, 104);
-  doc.text(`Emisión: ${formatDateCL(quote.createdAt)}`, boxX + 5, 29.5);
-  doc.text(
-    `Válido hasta: ${quote.validUntil ? formatDateCL(quote.validUntil) : 'A convenir'}`,
-    boxX + 5,
-    34,
-  );
-
-  // Datos del cliente con envoltura y altura dinámica
-  let currentY = Math.max(leftY + 6, 45);
-  const isCompanyClient = client?.clientType === 'empresa';
-  const metaColWidth = 56;
-  const clientNameMaxWidth = contentWidth - 8 - metaColWidth - 4;
-  const detailMaxWidth = contentWidth - 8;
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  const wrappedClientName = doc.splitTextToSize(
-    getClientDisplayName(client),
-    clientNameMaxWidth,
-  ) as string[];
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  const wrappedCreator = creatorName
-    ? (doc.splitTextToSize(`Preparado por: ${creatorName}`, metaColWidth) as string[])
-    : [];
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.8);
-  const rawDetailLines: string[] = [];
-  if (isCompanyClient && client) {
-    const line1 = [
-      client.rut ? `RUT: ${client.rut}` : null,
-      client.phone ? `Tel: ${client.phone}` : null,
-      client.email,
-    ]
-      .filter(Boolean)
-      .join('   •   ');
-    const line2 = [
-      client.address ? `Matriz: ${client.address}` : null,
-      client.branchAddress ? `Local: ${client.branchAddress}` : null,
-    ]
-      .filter(Boolean)
-      .join('   •   ');
-    const line3 = [
-      client.contactName ? `Contacto: ${client.contactName}` : null,
-      client.contactRut ? `RUT: ${client.contactRut}` : null,
-      client.contactPhone,
-      client.contactEmail,
-    ]
-      .filter(Boolean)
-      .join('   •   ');
-    if (line1) rawDetailLines.push(line1);
-    if (line2) rawDetailLines.push(line2);
-    if (line3) rawDetailLines.push(line3);
-  } else {
-    const clientInfo1 = [
-      client?.rut ? `RUT: ${client.rut}` : null,
-      client?.phone ? `Tel: ${client.phone}` : null,
-      client?.email,
-    ]
-      .filter(Boolean)
-      .join('   •   ');
-    const clientInfo2 = client?.address ?? '';
-    if (clientInfo1) rawDetailLines.push(clientInfo1);
-    if (clientInfo2) rawDetailLines.push(clientInfo2);
+  for (const row of companyContactRows) {
+    const parts = doc.splitTextToSize(row.text, leftMaxW - 5) as string[];
+    drawIcon(doc, row.icon, margin + 0.2, leftY - 2.4, 3.1, NAVY_MID);
+    parts.forEach((part) => {
+      doc.text(part, margin + 4.8, leftY);
+      leftY += 3.9;
+    });
   }
 
-  const wrappedDetailLines: string[] = [];
-  for (const line of rawDetailLines) {
-    const parts = doc.splitTextToSize(line, detailMaxWidth) as string[];
-    wrappedDetailLines.push(...parts);
-  }
+  // Caja derecha: COTIZACIÓN / N° / Fecha
+  const folioBoxY = 12;
+  const folioBoxH = 27.5;
+  const folioHeadH = 9.8;
 
-  const nameBlockHeight = wrappedClientName.length * 4.8;
-  const detailBlockHeight = wrappedDetailLines.length * 4.3;
-  const leftHeight = 6 + 4.5 + nameBlockHeight + detailBlockHeight + 4;
-  const rightHeight = 6 + 5.5 + wrappedCreator.length * 4 + 4;
-  const clientBoxHeight = Math.max(isCompanyClient ? 31 : 26, leftHeight, rightHeight);
+  doc.setFillColor(...WHITE);
+  doc.setDrawColor(...NAVY);
+  doc.setLineWidth(0.45);
+  doc.roundedRect(folioBoxX, folioBoxY, folioBoxW, folioBoxH, 2.4, 2.4, 'FD');
 
-  doc.setFillColor(250, 250, 252);
-  doc.setDrawColor(228, 228, 232);
-  doc.roundedRect(margin, currentY, contentWidth, clientBoxHeight, 2.5, 2.5, 'FD');
+  doc.setFillColor(...NAVY);
+  doc.roundedRect(folioBoxX, folioBoxY, folioBoxW, folioHeadH, 2.2, 2.2, 'F');
+  doc.rect(folioBoxX, folioBoxY + folioHeadH * 0.5, folioBoxW, folioHeadH * 0.5, 'F');
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.setTextColor(110, 110, 115);
-  doc.text(isCompanyClient ? 'CLIENTE EMPRESA' : 'CLIENTE', margin + 4, currentY + 6);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.setTextColor(29, 29, 31);
-  let clientTextY = currentY + 12;
-  for (const namePart of wrappedClientName) {
-    doc.text(namePart, margin + 4, clientTextY);
-    clientTextY += 4.8;
-  }
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.8);
-  doc.setTextColor(80, 80, 85);
-  clientTextY += 0.7;
-  for (const detailLine of wrappedDetailLines) {
-    doc.text(detailLine, margin + 4, clientTextY);
-    clientTextY += 4.3;
-  }
-
-  // Estado y responsable (alineados a la derecha)
-  const statusLabel = QUOTE_STATUS_META[quote.status].label;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(0, 122, 255);
-  doc.text(`Estado: ${statusLabel}`, pageWidth - margin - 4, currentY + 6, { align: 'right' });
-  if (wrappedCreator.length > 0) {
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(110, 110, 115);
-    let creatorY = currentY + 11.5;
-    for (const cLine of wrappedCreator) {
-      doc.text(cLine, pageWidth - margin - 4, creatorY, { align: 'right' });
-      creatorY += 4;
-    }
-  }
-
-  // Título del presupuesto y descripción con envoltura
-  currentY += clientBoxHeight + 8;
+  drawIcon(doc, 'doc', folioBoxX + 4.2, folioBoxY + 2.6, 4.4, WHITE);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12);
-  doc.setTextColor(29, 29, 31);
-  const wrappedTitle = doc.splitTextToSize(quote.title, contentWidth) as string[];
-  for (const tLine of wrappedTitle) {
-    doc.text(tLine, margin, currentY);
-    currentY += 5.2;
-  }
+  doc.setTextColor(...WHITE);
+  doc.text('COTIZACIÓN', folioBoxX + 11, folioBoxY + 6.4);
 
-  if (quote.description) {
-    currentY += 2;
+  const fRow1Y = folioBoxY + 15.8;
+  const fRow2Y = folioBoxY + 22.8;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.4);
+  doc.setTextColor(...NAVY);
+  doc.text('N°:', folioBoxX + 4.5, fRow1Y);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(quote.quoteNumber.length > 18 ? 7.6 : 8.4);
+  doc.setTextColor(...TEXT_DARK);
+  doc.text(quote.quoteNumber, folioBoxX + folioBoxW - 4.5, fRow1Y, { align: 'right' });
+
+  doc.setDrawColor(...TABLE_LINE);
+  doc.setLineWidth(0.25);
+  doc.line(folioBoxX + 4.5, folioBoxY + 18.4, folioBoxX + folioBoxW - 4.5, folioBoxY + 18.4);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.4);
+  doc.setTextColor(...NAVY);
+  doc.text('Fecha:', folioBoxX + 4.5, fRow2Y);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(...TEXT_DARK);
+  doc.text(formatPdfDate(quote.createdAt), folioBoxX + folioBoxW - 4.5, fRow2Y, { align: 'right' });
+
+  // =========================================================================
+  // TARJETA: INFORMACIÓN DEL CLIENTE
+  // =========================================================================
+  let currentY = Math.max(leftY + 4, folioBoxY + folioBoxH + 5);
+  const cardHeaderH = 7.4;
+  const colGap = 6;
+  const colW = (contentWidth - 8 - colGap) / 2;
+  const leftLabelW = 22;
+  const rightLabelW = 19;
+  const leftColX = margin + 4;
+  const rightColX = leftColX + colW + colGap;
+
+  const isCompanyClient = client?.clientType === 'empresa';
+  const clientLeftRows: Array<{ label: string; value: string }> = [
+    { label: 'Cliente:', value: getClientDisplayName(client) },
+    ...(client?.rut ? [{ label: 'RUT:', value: client.rut }] : []),
+    ...(client?.address
+      ? [{ label: 'Dirección:', value: client.address }]
+      : []),
+    ...(isCompanyClient && client?.branchAddress
+      ? [{ label: 'Sucursal:', value: client.branchAddress }]
+      : []),
+  ];
+
+  const clientRightRows: Array<{ label: string; value: string }> = [
+    ...(client?.email ? [{ label: 'E-mail:', value: client.email }] : []),
+    ...(client?.phone ? [{ label: 'Teléfono:', value: client.phone }] : []),
+    ...(isCompanyClient && client?.contactName
+      ? [{ label: 'Contacto:', value: client.contactName }]
+      : []),
+  ];
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.1);
+  const leftWrapped = clientLeftRows.map((row) => ({
+    label: row.label,
+    parts: doc.splitTextToSize(row.value || '—', colW - leftLabelW) as string[],
+  }));
+  const rightWrapped = clientRightRows.map((row) => ({
+    label: row.label,
+    parts: doc.splitTextToSize(row.value || '—', colW - rightLabelW) as string[],
+  }));
+
+  const leftRowsH = leftWrapped.reduce((acc, r) => acc + r.parts.length * 4 + 1.1, 0);
+  const rightRowsH = rightWrapped.reduce((acc, r) => acc + r.parts.length * 4 + 1.1, 0);
+  const clientBodyH = Math.max(15, Math.max(leftRowsH, rightRowsH) + 5);
+  const clientCardH = cardHeaderH + clientBodyH;
+
+  doc.setFillColor(...WHITE);
+  doc.setDrawColor(...BORDER);
+  doc.setLineWidth(0.28);
+  doc.roundedRect(margin, currentY, contentWidth, clientCardH, 2.2, 2.2, 'FD');
+  drawCardHeader(doc, margin, currentY, contentWidth, cardHeaderH, 'INFORMACIÓN DEL CLIENTE', 'user', 2.2);
+  // Redibujar contorno exterior nítido
+  doc.setDrawColor(...BORDER);
+  doc.setLineWidth(0.28);
+  doc.roundedRect(margin, currentY, contentWidth, clientCardH, 2.2, 2.2, 'S');
+
+  let cyLeft = currentY + cardHeaderH + 5.2;
+  for (const row of leftWrapped) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.1);
+    doc.setTextColor(...NAVY);
+    doc.text(row.label, leftColX, cyLeft);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9.5);
-    doc.setTextColor(80, 80, 85);
-    const wrapped = doc.splitTextToSize(quote.description, contentWidth) as string[];
-    doc.text(wrapped, margin, currentY);
-    currentY += wrapped.length * 4.5 + 3;
-  } else {
-    currentY += 4;
+    doc.setTextColor(...TEXT_DARK);
+    row.parts.forEach((part, idx) => {
+      doc.text(part, leftColX + leftLabelW, cyLeft + idx * 4);
+    });
+    cyLeft += row.parts.length * 4 + 1.1;
   }
 
-  // Tabla de ítems (el porcentaje de utilidades se integra en cada ítem sin mostrarse al cliente)
+  let cyRight = currentY + cardHeaderH + 5.2;
+  for (const row of rightWrapped) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.1);
+    doc.setTextColor(...NAVY);
+    doc.text(row.label, rightColX, cyRight);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(...TEXT_DARK);
+    row.parts.forEach((part, idx) => {
+      doc.text(part, rightColX + rightLabelW, cyRight + idx * 4);
+    });
+    cyRight += row.parts.length * 4 + 1.1;
+  }
+
+  // =========================================================================
+  // TARJETA: PROYECTO / OBRA
+  // =========================================================================
+  currentY += clientCardH + 4.5;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  const titleParts = doc.splitTextToSize(quote.title || 'Sin título', contentWidth - 8) as string[];
+  doc.setFontSize(7.9);
+  const descParts = quote.description?.trim()
+    ? (doc.splitTextToSize(quote.description.trim(), contentWidth - 8) as string[])
+    : [];
+  const projBodyH =
+    5 + titleParts.length * 4.1 + (descParts.length > 0 ? 1.5 + descParts.length * 3.7 : 0) + 3.2;
+  const projCardH = cardHeaderH + projBodyH;
+
+  doc.setFillColor(...WHITE);
+  doc.setDrawColor(...BORDER);
+  doc.setLineWidth(0.28);
+  doc.roundedRect(margin, currentY, contentWidth, projCardH, 2.2, 2.2, 'FD');
+  drawCardHeader(doc, margin, currentY, contentWidth, cardHeaderH, 'PROYECTO / OBRA', 'folder', 2.2);
+  doc.setDrawColor(...BORDER);
+  doc.setLineWidth(0.28);
+  doc.roundedRect(margin, currentY, contentWidth, projCardH, 2.2, 2.2, 'S');
+
+  let py = currentY + cardHeaderH + 5.6;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(...TEXT_DARK);
+  for (const part of titleParts) {
+    doc.text(part, margin + 4, py);
+    py += 4.1;
+  }
+  if (descParts.length > 0) {
+    py += 1.2;
+    doc.setFontSize(7.9);
+    doc.setTextColor(...TEXT_MUTED);
+    for (const part of descParts) {
+      doc.text(part, margin + 4, py);
+      py += 3.7;
+    }
+  }
+
+  // =========================================================================
+  // TABLA DE PARTIDAS / SUBPARTIDAS
+  // =========================================================================
+  currentY += projCardH + 5;
   const displayItems = getClientFacingQuoteItems(quote.items, quote.profitMarginPercent ?? 0);
   const displaySubtotal = displayItems.reduce((acc, item) => acc + item.subtotal, 0);
+  const tableRows = buildQuoteTableRows(displayItems);
+
+  const bodyRows: RowInput[] = tableRows.map((row) => {
+    if (row.kind === 'section') {
+      return [
+        {
+          content: row.code,
+          styles: {
+            fillColor: SECTION_BG,
+            textColor: NAVY,
+            fontStyle: 'bold',
+            halign: 'center',
+          },
+        },
+        {
+          content: row.title,
+          colSpan: 5,
+          styles: {
+            fillColor: SECTION_BG,
+            textColor: NAVY,
+            fontStyle: 'bold',
+            halign: 'left',
+          },
+        },
+      ];
+    }
+    return [
+      {
+        content: row.code,
+        styles: { halign: 'center', textColor: TEXT_DARK },
+      },
+      row.item.description,
+      {
+        content: formatPdfQuantity(row.item.quantity),
+        styles: { halign: 'right', textColor: TEXT_DARK },
+      },
+      {
+        content: row.item.unit?.trim() || 'GL',
+        styles: { halign: 'center', textColor: TEXT_DARK },
+      },
+      {
+        content: formatPdfCLP(row.item.unitPrice),
+        styles: { halign: 'right', textColor: TEXT_DARK },
+      },
+      {
+        content: formatPdfCLP(row.item.subtotal),
+        styles: { halign: 'right', fontStyle: 'bold', textColor: TEXT_DARK },
+      },
+    ];
+  });
 
   autoTable(doc, {
     startY: currentY,
-    margin: { left: margin, right: margin, top: 18, bottom: 20 },
-    head: [['#', 'Descripción', 'Cant.', 'Precio Unit. (CLP)', 'Subtotal (CLP)']],
-    body: displayItems.map((item, idx) => [
-      String(idx + 1),
-      item.description,
-      String(item.quantity),
-      formatCLP(item.unitPrice),
-      formatCLP(item.subtotal),
-    ]),
+    margin: { left: margin, right: margin, top: 19, bottom: 18 },
+    head: [['ITEM', 'PARTIDA / SUBPARTIDA', 'CANT', 'UNID', 'P.U.', 'TOTAL']],
+    body: bodyRows,
     styles: {
       font: 'helvetica',
-      fontSize: 9,
-      cellPadding: 3.2,
-      textColor: [29, 29, 31],
-      lineColor: [230, 230, 235],
+      fontSize: 8.1,
+      cellPadding: { top: 2.7, right: 2.8, bottom: 2.7, left: 2.8 },
+      textColor: TEXT_DARK,
+      lineColor: TABLE_LINE,
       lineWidth: 0.2,
+      valign: 'middle',
     },
     headStyles: {
-      fillColor: [242, 242, 247],
-      textColor: [60, 60, 67],
+      fillColor: NAVY,
+      textColor: WHITE,
       fontStyle: 'bold',
+      fontSize: 7.9,
+      halign: 'center',
+      cellPadding: { top: 2.9, right: 2.5, bottom: 2.9, left: 2.5 },
     },
     columnStyles: {
-      0: { halign: 'center', cellWidth: 10 },
-      1: { cellWidth: 'auto' },
-      2: { halign: 'right', cellWidth: 18 },
-      3: { halign: 'right', cellWidth: 36 },
-      4: { halign: 'right', cellWidth: 36, fontStyle: 'bold' },
+      0: { halign: 'center', cellWidth: 13 },
+      1: { cellWidth: 'auto', halign: 'left' },
+      2: { halign: 'right', cellWidth: 16 },
+      3: { halign: 'center', cellWidth: 16 },
+      4: { halign: 'right', cellWidth: 26 },
+      5: { halign: 'right', cellWidth: 28, fontStyle: 'bold' },
+    },
+    didDrawPage: (data) => {
+      if (data.pageNumber > 1) {
+        drawContinuationHeader(doc, quote.quoteNumber, margin);
+      }
     },
   });
 
-  const lastTableY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable
-    ?.finalY ?? currentY + 30;
+  const lastTableY =
+    (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ??
+    currentY + 30;
 
-  // Resumen de totales CLP + IVA 19%
-  const boxHeight = quote.discountPercent > 0 ? 37 : 31;
-  let summaryY = lastTableY + 8;
-  if (needsPageBreak(summaryY, boxHeight, safeBottomY)) {
+  // =========================================================================
+  // BLOQUE DE TOTALES
+  // =========================================================================
+  const summaryRows: Array<{ label: string; value: string }> = [];
+  if (quote.discountPercent > 0) {
+    summaryRows.push({ label: 'Subtotal:', value: formatPdfCLP(displaySubtotal) });
+    summaryRows.push({
+      label: `Descuento (${formatPdfQuantity(quote.discountPercent)}%):`,
+      value: formatPdfCLP(-quote.discountAmount),
+    });
+  }
+  summaryRows.push({ label: 'Subtotal neto:', value: formatPdfCLP(quote.netTotal) });
+  summaryRows.push({
+    label: `IVA (${formatPdfQuantity(quote.taxPercent)}%):`,
+    value: formatPdfCLP(quote.taxAmount),
+  });
+
+  const summaryTopH = summaryRows.length * 5.6 + 5;
+  const summaryTotalBandH = 8.4;
+  const summaryH = summaryTopH + summaryTotalBandH;
+  const summaryW = 62;
+  const summaryX = pageWidth - margin - summaryW;
+
+  let summaryY = lastTableY + 4.5;
+  if (needsPageBreak(summaryY, summaryH, safeBottomY)) {
     doc.addPage();
+    drawContinuationHeader(doc, quote.quoteNumber, margin);
     summaryY = newPageTopY;
   }
 
-  const summaryX = pageWidth - margin - 76;
-  const labelX = summaryX + 4;
-  const valueX = pageWidth - margin - 4;
+  doc.setFillColor(...SOFT_BG);
+  doc.setDrawColor(...BORDER);
+  doc.setLineWidth(0.28);
+  doc.roundedRect(summaryX, summaryY, summaryW, summaryH, 2.2, 2.2, 'FD');
 
-  doc.setFillColor(248, 248, 250);
-  doc.setDrawColor(228, 228, 232);
-  doc.roundedRect(summaryX, summaryY, 76, boxHeight, 2.5, 2.5, 'FD');
-
-  let rowY = summaryY + 6.5;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
-  doc.setTextColor(80, 80, 85);
-  doc.text('Subtotal:', labelX, rowY);
-  doc.text(formatCLP(displaySubtotal), valueX, rowY, { align: 'right' });
-
-  if (quote.discountPercent > 0) {
-    rowY += 5.5;
-    doc.text(`Descuento (${quote.discountPercent}%):`, labelX, rowY);
-    doc.text(`-${formatCLP(quote.discountAmount)}`, valueX, rowY, { align: 'right' });
+  let srY = summaryY + 5.7;
+  doc.setFontSize(8.1);
+  for (const sRow of summaryRows) {
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(...TEXT_DARK);
+    doc.text(sRow.label, summaryX + 4, srY);
+    doc.text(sRow.value, summaryX + summaryW - 4, srY, { align: 'right' });
+    srY += 5.6;
   }
 
-  rowY += 5.5;
-  doc.text('Neto:', labelX, rowY);
-  doc.text(formatCLP(quote.netTotal), valueX, rowY, { align: 'right' });
+  const totalBandY = summaryY + summaryTopH;
+  doc.setFillColor(...NAVY);
+  doc.roundedRect(summaryX, totalBandY, summaryW, summaryTotalBandH, 2.2, 2.2, 'F');
+  doc.rect(summaryX, totalBandY, summaryW, summaryTotalBandH * 0.45, 'F');
 
-  rowY += 5.5;
-  doc.text(`IVA (${quote.taxPercent}%):`, labelX, rowY);
-  doc.text(formatCLP(quote.taxAmount), valueX, rowY, { align: 'right' });
-
-  rowY += 2.5;
-  doc.setDrawColor(210, 210, 216);
-  doc.line(labelX, rowY, valueX, rowY);
-
-  rowY += 6;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.setTextColor(0, 122, 255);
-  doc.text('TOTAL CLP:', labelX, rowY);
-  doc.text(formatCLP(quote.total), valueX, rowY, { align: 'right' });
+  doc.setFontSize(9.8);
+  doc.setTextColor(...WHITE);
+  doc.text('TOTAL:', summaryX + 4, totalBandY + 5.6);
+  doc.text(formatPdfCLP(quote.total), summaryX + summaryW - 4, totalBandY + 5.6, {
+    align: 'right',
+  });
 
-  // Condiciones y notas con salto de página automático
-  const notesText = quote.notes || company.defaultQuoteNotes;
-  if (notesText) {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
-    const wrappedNotes = doc.splitTextToSize(notesText, contentWidth) as string[];
-    const chunks = paginateTextLines(
-      wrappedNotes,
-      summaryY + boxHeight + 10,
-      4.2,
-      safeBottomY,
-      newPageTopY,
-      6,
-    );
+  // =========================================================================
+  // PÁGINA 2+ — TÉRMINOS, PLAZOS, ANTICIPO, PLAZO Y DATOS DE TRANSFERENCIA
+  // =========================================================================
+  const notesText = quote.notes?.trim() || company.defaultQuoteNotes?.trim() || '';
+  const clauses = parseQuoteTerms(notesText);
 
-    let previousPageOffset = 0;
-    for (const chunk of chunks) {
-      if (chunk.pageOffset > previousPageOffset) {
-        doc.addPage();
-        previousPageOffset = chunk.pageOffset;
+  const rightColW = 61.5;
+  const sideGap = 5;
+  const rightCards = buildRightSideCards(doc, quote, company, rightColW);
+
+  if (clauses.length > 0 || rightCards.length > 0) {
+    doc.addPage();
+    drawContinuationHeader(doc, quote.quoteNumber, margin);
+
+    const hasRightCol = rightCards.length > 0;
+    const rightColX = pageWidth - margin - rightColW;
+    const page2TopY = 19;
+
+    // Dibujar columna derecha (tarjetas apiladas)
+    let rightBottomY = page2TopY;
+    if (hasRightCol) {
+      let rcy = page2TopY;
+      for (const spec of rightCards) {
+        spec.draw(rightColX, rcy, rightColW);
+        rcy += spec.height + 4.5;
       }
+      rightBottomY = rcy - 4.5;
+    }
 
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9);
-      doc.setTextColor(95, 99, 104);
-      doc.text(
-        chunk.isContinuation ? 'Condiciones y Observaciones (cont.)' : 'Condiciones y Observaciones',
-        margin,
-        chunk.startY,
-      );
+    // Dibujar cláusulas en columna izquierda (pág. 2) y ancho completo (pág. 3+)
+    if (clauses.length > 0) {
+      let remaining = [...clauses];
+      let isContinuationPage = false;
 
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.5);
-      doc.setTextColor(110, 110, 115);
-      chunk.lines.forEach((line, idx) => {
-        doc.text(line, margin, chunk.startY + 5 + idx * 4.2);
-      });
+      while (remaining.length > 0) {
+        if (isContinuationPage) {
+          doc.addPage();
+          drawContinuationHeader(doc, quote.quoteNumber, margin);
+        }
+
+        const boxX = margin;
+        const boxY = page2TopY;
+        const boxW = !isContinuationPage && hasRightCol
+          ? contentWidth - rightColW - sideGap
+          : contentWidth;
+        const headH = 8.4;
+        const bodyPadTop = 4.6;
+        const bodyPadBottom = 3.5;
+        const circleR = 2.45;
+        const textOffsetX = 11;
+        const textW = boxW - textOffsetX - 3.8;
+        const bodyLineH = 3.32;
+
+        // Primero calcular qué cláusulas caben en esta página
+        const fitted: Array<{
+          clause: QuoteTermClause;
+          titleLines: string[];
+          bodyLines: string[];
+          height: number;
+        }> = [];
+        let simY = boxY + headH + bodyPadTop;
+        let consumed = 0;
+
+        for (const clause of remaining) {
+          const measured = measureClauseHeight(doc, clause, textW, bodyLineH);
+          const fits = simY + measured.height + bodyPadBottom <= safeBottomY;
+          if (!fits && fitted.length > 0) {
+            break;
+          }
+          fitted.push({ clause, ...measured });
+          simY += measured.height + 1.1;
+          consumed += 1;
+          if (!fits) break;
+        }
+
+        const contentBottomY = Math.min(safeBottomY, simY + bodyPadBottom);
+        const boxH = !isContinuationPage && hasRightCol
+          ? Math.max(contentBottomY - boxY, Math.min(safeBottomY - boxY, Math.max(rightBottomY - boxY, 45)))
+          : contentBottomY - boxY;
+
+        doc.setFillColor(...WHITE);
+        doc.setDrawColor(...BORDER);
+        doc.setLineWidth(0.28);
+        doc.roundedRect(boxX, boxY, boxW, boxH, 2.2, 2.2, 'FD');
+
+        drawCardHeader(
+          doc,
+          boxX,
+          boxY,
+          boxW,
+          headH,
+          isContinuationPage
+            ? 'Términos, plazos y condiciones comerciales (continuación):'
+            : 'Términos, plazos y condiciones comerciales:',
+          'doc',
+          2.2,
+        );
+        doc.setDrawColor(...BORDER);
+        doc.setLineWidth(0.28);
+        doc.roundedRect(boxX, boxY, boxW, boxH, 2.2, 2.2, 'S');
+
+        let cursorY = boxY + headH + bodyPadTop;
+        for (const entry of fitted) {
+          // Círculo numerado
+          doc.setFillColor(...SECTION_BG);
+          doc.circle(boxX + 6.1, cursorY + 1.6, circleR, 'F');
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(7.1);
+          doc.setTextColor(...NAVY);
+          doc.text(String(entry.clause.index), boxX + 6.1, cursorY + 2.55, {
+            align: 'center',
+          });
+
+          let textY = cursorY + 2.2;
+          if (entry.titleLines.length > 0) {
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(7.55);
+            doc.setTextColor(...NAVY);
+            for (const tLine of entry.titleLines) {
+              doc.text(tLine, boxX + textOffsetX, textY);
+              textY += 3.45;
+            }
+          }
+          if (entry.bodyLines.length > 0) {
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(7.25);
+            doc.setTextColor(...TEXT_MUTED);
+            for (const bLine of entry.bodyLines) {
+              doc.text(bLine, boxX + textOffsetX, textY);
+              textY += bodyLineH;
+            }
+          }
+
+          cursorY += entry.height + 1.1;
+        }
+
+        remaining = remaining.slice(consumed);
+        isContinuationPage = true;
+      }
     }
   }
 
-  // Pie de página
+  // =========================================================================
+  // PIE DE PÁGINA EN TODAS LAS PÁGINAS
+  // =========================================================================
   const totalPages = doc.getNumberOfPages();
   for (let i = 1; i <= totalPages; i++) {
     doc.setPage(i);
+
+    // Cuña diagonal suave en esquina inferior derecha
+    doc.setFillColor(...WEDGE_BG);
+    doc.triangle(
+      pageWidth - 92,
+      pageHeight,
+      pageWidth,
+      pageHeight - 16.5,
+      pageWidth,
+      pageHeight,
+      'F',
+    );
+
+    // Línea horizontal inferior izquierda
+    doc.setDrawColor(...NAVY_LINE);
+    doc.setLineWidth(0.55);
+    doc.line(margin, pageHeight - 9.2, pageWidth * 0.67, pageHeight - 9.2);
+
+    // Paginación estilo "1 / 3"
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(150, 150, 155);
-    const pageLabel = `Página ${i} de ${totalPages}`;
-    const footerMaxWidth = contentWidth - doc.getTextWidth(pageLabel) - 6;
-    const rawFooterLeft = `${company.companyName} • Documento generado desde WorkDesk`;
-    const footerLeftLines = doc.splitTextToSize(rawFooterLeft, footerMaxWidth) as string[];
-    const footerLeft =
-      footerLeftLines.length > 1
-        ? `${footerLeftLines[0].slice(0, Math.max(0, footerLeftLines[0].length - 1))}…`
-        : footerLeftLines[0];
-    doc.text(footerLeft, margin, footerY);
-    doc.text(pageLabel, pageWidth - margin, footerY, {
+    doc.setFontSize(8.2);
+    doc.setTextColor(...TEXT_MUTED);
+    doc.text(`${i} / ${totalPages}`, pageWidth - margin, pageHeight - 7.1, {
       align: 'right',
     });
   }

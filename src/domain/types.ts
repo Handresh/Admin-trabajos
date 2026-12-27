@@ -60,6 +60,15 @@ export interface CompanySettings {
   address: string;
   phone: string;
   email: string;
+  logoDataUrl?: string;
+  transferHolder?: string;
+  transferRut?: string;
+  transferBank?: string;
+  transferAccountType?: string;
+  transferAccountNumber?: string;
+  transferEmail?: string;
+  defaultAdvancePercent?: number;
+  defaultEstimatedDuration?: string;
   defaultTaxPercent: number;
   defaultQuoteNotes: string;
   updatedAt: string;
@@ -93,6 +102,7 @@ export interface QuoteItem {
   apuId?: string | null;
   apuCode?: string | null;
   unit?: string;
+  sectionTitle?: string;
 }
 
 export type ApuResourceCategory = 'materiales' | 'mano_obra' | 'equipos' | 'otros';
@@ -424,6 +434,8 @@ export interface Quote {
   taxPercent: number;
   taxAmount: number;
   total: number;
+  advancePercent?: number;
+  estimatedDuration?: string;
   notes: string;
   createdBy: string;
   approvedBy: string | null;
@@ -588,6 +600,7 @@ export interface QuoteItemInput {
   apuId?: string | null;
   apuCode?: string | null;
   unit?: string;
+  sectionTitle?: string;
 }
 
 export interface QuoteInput {
@@ -599,6 +612,8 @@ export interface QuoteInput {
   profitMarginPercent?: number;
   discountPercent: number;
   taxPercent?: number;
+  advancePercent?: number;
+  estimatedDuration?: string;
   notes: string;
   attachments?: DocumentAttachment[];
 }

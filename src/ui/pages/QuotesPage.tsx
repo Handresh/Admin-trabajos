@@ -38,6 +38,12 @@ import {
   isAdmin,
 } from '@/domain/permissions';
 import { calculateQuoteTotals } from '@/domain/quoteCalculator';
+import {
+  buildQuoteTableRows,
+  DEFAULT_ADVANCE_PERCENT,
+  DEFAULT_ESTIMATED_DURATION,
+  DEFAULT_QUOTE_TERMS_TEMPLATE,
+} from '@/domain/quotePdfHelpers';
 import { sortMostRecentFirst } from '@/domain/sorting';
 import {
   formatQuoteVersionTag,
@@ -87,6 +93,8 @@ interface QuoteFormState {
   profitMarginPercent: string;
   discountPercent: string;
   taxPercent: number;
+  advancePercent: string;
+  estimatedDuration: string;
   notes: string;
   items: QuoteItemInput[];
   attachments: DocumentAttachment[];
@@ -156,8 +164,10 @@ export const QuotesPage: React.FC = () => {
     profitMarginPercent: '',
     discountPercent: '',
     taxPercent: DEFAULT_TAX_PERCENT,
+    advancePercent: String(DEFAULT_ADVANCE_PERCENT),
+    estimatedDuration: DEFAULT_ESTIMATED_DURATION,
     notes: '',
-    items: [{ description: '', quantity: 1, unitPrice: 0 }],
+    items: [{ description: '', quantity: 1, unitPrice: 0, unit: 'GL' }],
     attachments: [],
   });
 
@@ -207,6 +217,7 @@ export const QuotesPage: React.FC = () => {
 
   const parsedProfit = admin ? Math.max(0, Number(form.profitMarginPercent) || 0) : 0;
   const parsedDiscount = Math.min(100, Math.max(0, Number(form.discountPercent) || 0));
+  const parsedAdvance = Math.min(100, Math.max(0, Number(form.advancePercent) || 0));
 
   const liveTotals = calculateQuoteTotals(
     form.items,
@@ -214,6 +225,18 @@ export const QuotesPage: React.FC = () => {
     form.taxPercent,
     parsedProfit,
   );
+  const editorItemRows = buildQuoteTableRows(liveTotals.itemsWithSubtotal);
+  const itemDisplayCodeByIndex = (() => {
+    const codes: string[] = [];
+    let itemIdx = 0;
+    for (const row of editorItemRows) {
+      if (row.kind === 'item') {
+        codes[itemIdx] = row.code;
+        itemIdx += 1;
+      }
+    }
+    return codes;
+  })();
   const isFormReadOnly = versionSourceQuote
     ? false
     : editingQuote
@@ -240,8 +263,13 @@ export const QuotesPage: React.FC = () => {
       profitMarginPercent: '',
       discountPercent: '',
       taxPercent: workspace.company.defaultTaxPercent ?? DEFAULT_TAX_PERCENT,
+      advancePercent: String(
+        workspace.company.defaultAdvancePercent ?? DEFAULT_ADVANCE_PERCENT,
+      ),
+      estimatedDuration:
+        workspace.company.defaultEstimatedDuration ?? DEFAULT_ESTIMATED_DURATION,
       notes: workspace.company.defaultQuoteNotes,
-      items: [{ description: '', quantity: 1, unitPrice: 0 }],
+      items: [{ description: '', quantity: 1, unitPrice: 0, unit: 'GL' }],
       attachments: [],
     });
     setEditorOpen(true);
@@ -262,6 +290,15 @@ export const QuotesPage: React.FC = () => {
           : '',
       discountPercent: quote.discountPercent > 0 ? String(quote.discountPercent) : '',
       taxPercent: quote.taxPercent,
+      advancePercent: String(
+        quote.advancePercent !== undefined
+          ? quote.advancePercent
+          : workspace.company.defaultAdvancePercent ?? DEFAULT_ADVANCE_PERCENT,
+      ),
+      estimatedDuration:
+        quote.estimatedDuration !== undefined
+          ? quote.estimatedDuration
+          : workspace.company.defaultEstimatedDuration ?? DEFAULT_ESTIMATED_DURATION,
       notes: quote.notes,
       items:
         quote.items.length > 0
@@ -272,9 +309,10 @@ export const QuotesPage: React.FC = () => {
               unitPrice: item.unitPrice,
               apuId: item.apuId ?? null,
               apuCode: item.apuCode ?? null,
-              unit: item.unit,
+              unit: item.unit ?? '',
+              sectionTitle: item.sectionTitle ?? '',
             }))
-          : [{ description: '', quantity: 1, unitPrice: 0 }],
+          : [{ description: '', quantity: 1, unitPrice: 0, unit: 'GL' }],
       attachments: quote.attachments ?? [],
     });
     setEditorOpen(true);
@@ -296,6 +334,15 @@ export const QuotesPage: React.FC = () => {
           : '',
       discountPercent: sourceQuote.discountPercent > 0 ? String(sourceQuote.discountPercent) : '',
       taxPercent: sourceQuote.taxPercent,
+      advancePercent: String(
+        sourceQuote.advancePercent !== undefined
+          ? sourceQuote.advancePercent
+          : workspace.company.defaultAdvancePercent ?? DEFAULT_ADVANCE_PERCENT,
+      ),
+      estimatedDuration:
+        sourceQuote.estimatedDuration !== undefined
+          ? sourceQuote.estimatedDuration
+          : workspace.company.defaultEstimatedDuration ?? DEFAULT_ESTIMATED_DURATION,
       notes: sourceQuote.notes,
       items:
         sourceQuote.items.length > 0
@@ -305,9 +352,10 @@ export const QuotesPage: React.FC = () => {
               unitPrice: item.unitPrice,
               apuId: item.apuId ?? null,
               apuCode: item.apuCode ?? null,
-              unit: item.unit,
+              unit: item.unit ?? '',
+              sectionTitle: item.sectionTitle ?? '',
             }))
-          : [{ description: '', quantity: 1, unitPrice: 0 }],
+          : [{ description: '', quantity: 1, unitPrice: 0, unit: 'GL' }],
       attachments: sourceQuote.attachments ?? [],
     });
     setEditorOpen(true);
@@ -336,9 +384,80 @@ export const QuotesPage: React.FC = () => {
   };
 
   const addItemRow = () => {
+    setForm((prev) => {
+      const lastSection = prev.items[prev.items.length - 1]?.sectionTitle?.trim() || '';
+      return {
+        ...prev,
+        items: [
+          ...prev.items,
+          {
+            description: '',
+            quantity: 1,
+            unitPrice: 0,
+            unit: 'GL',
+            ...(lastSection ? { sectionTitle: lastSection } : {}),
+          },
+        ],
+      };
+    });
+  };
+
+  const addSectionBlock = () => {
+    setForm((prev) => {
+      const existingSections = new Set(
+        prev.items.map((i) => i.sectionTitle?.trim()).filter((s): s is string => Boolean(s)),
+      );
+      const nextNum = existingSections.size + 1;
+      const defaultTitle = `Partida ${nextNum}`;
+      const hasOnlyBlankRow =
+        prev.items.length === 1 &&
+        !prev.items[0].description.trim() &&
+        prev.items[0].unitPrice === 0 &&
+        !prev.items[0].apuId &&
+        !prev.items[0].sectionTitle?.trim();
+
+      if (hasOnlyBlankRow) {
+        return {
+          ...prev,
+          items: [{ ...prev.items[0], sectionTitle: defaultTitle, unit: prev.items[0].unit || 'GL' }],
+        };
+      }
+      return {
+        ...prev,
+        items: [
+          ...prev.items,
+          {
+            description: '',
+            quantity: 1,
+            unitPrice: 0,
+            unit: 'GL',
+            sectionTitle: defaultTitle,
+          },
+        ],
+      };
+    });
+  };
+
+  const addItemInSection = (insertAfterIdx: number, sectionTitle: string) => {
+    setForm((prev) => {
+      const next = [...prev.items];
+      next.splice(insertAfterIdx + 1, 0, {
+        description: '',
+        quantity: 1,
+        unitPrice: 0,
+        unit: 'GL',
+        sectionTitle,
+      });
+      return { ...prev, items: next };
+    });
+  };
+
+  const updateSectionTitleGroup = (startIdx: number, endIdx: number, nextTitle: string) => {
     setForm((prev) => ({
       ...prev,
-      items: [...prev.items, { description: '', quantity: 1, unitPrice: 0 }],
+      items: prev.items.map((item, idx) =>
+        idx >= startIdx && idx <= endIdx ? { ...item, sectionTitle: nextTitle } : item,
+      ),
     }));
   };
 
@@ -347,7 +466,7 @@ export const QuotesPage: React.FC = () => {
       if (prev.items.length <= 1) {
         return {
           ...prev,
-          items: [{ description: '', quantity: 1, unitPrice: 0 }],
+          items: [{ description: '', quantity: 1, unitPrice: 0, unit: 'GL' }],
         };
       }
       return {
@@ -365,6 +484,7 @@ export const QuotesPage: React.FC = () => {
         prev.items[0].unitPrice === 0 &&
         !prev.items[0].apuId;
 
+      const lastSection = prev.items[prev.items.length - 1]?.sectionTitle?.trim() || '';
       const newItem: QuoteItemInput = {
         description: apu.name,
         quantity: 1,
@@ -372,6 +492,7 @@ export const QuotesPage: React.FC = () => {
         apuId: apu.id,
         apuCode: apu.code,
         unit: apu.unit,
+        ...(lastSection ? { sectionTitle: lastSection } : {}),
       };
 
       return {
@@ -389,7 +510,7 @@ export const QuotesPage: React.FC = () => {
         items:
           remaining.length > 0
             ? remaining
-            : [{ description: '', quantity: 1, unitPrice: 0 }],
+            : [{ description: '', quantity: 1, unitPrice: 0, unit: 'GL' }],
       };
     });
   };
@@ -440,6 +561,8 @@ export const QuotesPage: React.FC = () => {
         profitMarginPercent: parsedProfit,
         discountPercent: parsedDiscount,
         taxPercent: form.taxPercent,
+        advancePercent: parsedAdvance,
+        estimatedDuration: form.estimatedDuration.trim(),
         notes: form.notes,
         attachments: form.attachments,
       };
@@ -1547,14 +1670,14 @@ export const QuotesPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Tabla de ítems */}
+          {/* Tabla de ítems / partidas */}
           <div>
-            <div className="mb-2 flex items-center justify-between">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <label className="text-xs font-semibold text-[#1D1D1F]">
-                Ítems del presupuesto (CLP)
+                Partidas e ítems del presupuesto (CLP)
               </label>
               {!isFormReadOnly && (
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => setApuPickerOpen(true)}
@@ -1562,6 +1685,14 @@ export const QuotesPage: React.FC = () => {
                   >
                     <Layers className="h-3.5 w-3.5" />
                     <span>Agregar / quitar APU</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={addSectionBlock}
+                    className="inline-flex items-center gap-1 rounded-lg border border-black/10 bg-[#EEF2F7] px-2.5 py-1 text-xs font-semibold text-[#1B365D] transition hover:bg-[#DDE7F5]"
+                  >
+                    <FolderPlus className="h-3.5 w-3.5" />
+                    <span>Agregar partida</span>
                   </button>
                   <button
                     type="button"
@@ -1576,100 +1707,176 @@ export const QuotesPage: React.FC = () => {
             </div>
 
             <div className="hidden grid-cols-12 gap-2 px-2 pb-1.5 text-[11px] font-semibold text-[#6E6E73] sm:grid">
-              <div className="col-span-6">Descripción del servicio</div>
+              <div className="col-span-5">Item / Descripción</div>
+              <div className="col-span-1 text-center">Unid.</div>
               <div className="col-span-2 text-right">Cantidad</div>
-              <div className="col-span-2 text-right">Precio unitario</div>
+              <div className="col-span-2 text-right">P. Unit.</div>
               <div className="col-span-2 text-right">Total</div>
             </div>
 
             <div className="space-y-2">
-              {form.items.map((item, idx) => {
-                const lineSubtotal = liveTotals.itemsWithSubtotal[idx]?.subtotal ?? 0;
-                return (
-                  <div
-                    key={idx}
-                    className="rounded-xl border border-black/[0.07] bg-[#FAFAFC] p-2"
-                  >
-                    {item.apuCode && (
-                      <div className="mb-1.5 flex items-center gap-1.5">
-                        <span className="rounded bg-[#007AFF]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#007AFF]">
-                          {item.apuCode}
-                        </span>
-                        {item.unit && (
-                          <span className="rounded bg-black/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-[#48484A]">
-                            {item.unit}
+              {(() => {
+                const sectionEndIndexMap = new Map<number, number>();
+                let chapterCounter = 0;
+                const chapterNumByStart = new Map<number, number>();
+                let cursor = 0;
+                while (cursor < form.items.length) {
+                  const title = form.items[cursor].sectionTitle?.trim() || '';
+                  if (title) {
+                    let end = cursor;
+                    while (
+                      end + 1 < form.items.length &&
+                      (form.items[end + 1].sectionTitle?.trim() || '') === title
+                    ) {
+                      end += 1;
+                    }
+                    chapterCounter += 1;
+                    sectionEndIndexMap.set(cursor, end);
+                    chapterNumByStart.set(cursor, chapterCounter);
+                    cursor = end + 1;
+                  } else {
+                    chapterCounter += 1;
+                    cursor += 1;
+                  }
+                }
+
+                return form.items.map((item, idx) => {
+                  const lineSubtotal = liveTotals.itemsWithSubtotal[idx]?.subtotal ?? 0;
+                  const sectionEnd = sectionEndIndexMap.get(idx);
+                  const chapterNum = chapterNumByStart.get(idx);
+                  const displayCode = itemDisplayCodeByIndex[idx] ?? String(idx + 1);
+                  const activeSection = item.sectionTitle?.trim() || '';
+
+                  return (
+                    <React.Fragment key={idx}>
+                      {sectionEnd !== undefined && chapterNum !== undefined && (
+                        <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-[#1B365D]/15 bg-[#DDE7F5]/75 px-2.5 py-1.5">
+                          <span className="inline-flex h-6 min-w-[26px] items-center justify-center rounded-md bg-[#1B365D] px-1.5 text-[11px] font-bold text-white">
+                            {chapterNum}
                           </span>
+                          <input
+                            disabled={isFormReadOnly}
+                            className="mac-input flex-1 !border-transparent !bg-white/80 !py-1 text-xs font-semibold text-[#1B365D]"
+                            placeholder="Nombre de partida (ej: Retiro y preparación de base)"
+                            value={item.sectionTitle ?? ''}
+                            onChange={(e) =>
+                              updateSectionTitleGroup(idx, sectionEnd, e.target.value)
+                            }
+                          />
+                          {!isFormReadOnly && (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => addItemInSection(sectionEnd, activeSection)}
+                                className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-[#1B365D] shadow-sm hover:bg-[#F5F8FC]"
+                                title="Agregar subpartida dentro de esta partida"
+                              >
+                                <Plus className="h-3 w-3" />
+                                <span>Subpartida</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => updateSectionTitleGroup(idx, sectionEnd, '')}
+                                className="rounded-md p-1 text-[#48484A] hover:bg-black/10 hover:text-[#FF3B30]"
+                                title="Quitar encabezado de partida (mantener ítems)"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="rounded-xl border border-black/[0.07] bg-[#FAFAFC] p-2">
+                        {item.apuCode && (
+                          <div className="mb-1.5 flex items-center gap-1.5">
+                            <span className="rounded bg-[#007AFF]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#007AFF]">
+                              {item.apuCode}
+                            </span>
+                          </div>
                         )}
+                        <div className="grid grid-cols-12 items-center gap-2">
+                          <div className="col-span-12 flex items-center gap-1.5 sm:col-span-5">
+                            <span className="inline-flex min-w-[28px] shrink-0 justify-center rounded-md bg-black/[0.06] px-1.5 py-1 text-[10px] font-bold text-[#48484A]">
+                              {displayCode}
+                            </span>
+                            <input
+                              disabled={isFormReadOnly}
+                              className="mac-input !py-1.5 text-xs"
+                              placeholder="Descripción de la subpartida o servicio"
+                              value={item.description}
+                              onChange={(e) => updateItem(idx, { description: e.target.value })}
+                            />
+                          </div>
+                          <div className="col-span-3 sm:col-span-1">
+                            <label className="mb-1 block text-[10px] font-semibold text-[#6E6E73] sm:hidden">
+                              Unid.
+                            </label>
+                            <input
+                              disabled={isFormReadOnly}
+                              className="mac-input !px-1.5 !py-1.5 text-center text-xs"
+                              placeholder="GL"
+                              value={item.unit ?? ''}
+                              onChange={(e) => updateItem(idx, { unit: e.target.value })}
+                            />
+                          </div>
+                          <div className="col-span-3 sm:col-span-2">
+                            <label className="mb-1 block text-[10px] font-semibold text-[#6E6E73] sm:hidden">
+                              Cantidad
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              step="any"
+                              disabled={isFormReadOnly}
+                              className="mac-input !py-1.5 text-right text-xs"
+                              placeholder="Cant."
+                              value={item.quantity}
+                              onChange={(e) =>
+                                updateItem(idx, { quantity: Number(e.target.value) || 0 })
+                              }
+                            />
+                          </div>
+                          <div className="col-span-3 sm:col-span-2">
+                            <label className="mb-1 block text-[10px] font-semibold text-[#6E6E73] sm:hidden">
+                              P. Unit.
+                            </label>
+                            <CurrencyInput
+                              emptyWhenZero
+                              min={0}
+                              disabled={isFormReadOnly}
+                              className="mac-input !py-1.5 text-right text-xs"
+                              placeholder="Precio CLP"
+                              value={item.unitPrice}
+                              onValueChange={(num) => updateItem(idx, { unitPrice: num ?? 0 })}
+                            />
+                          </div>
+                          <div className="col-span-3 flex flex-col items-end justify-end sm:col-span-2">
+                            <span className="mb-1 text-[10px] font-semibold text-[#6E6E73] sm:hidden">
+                              Total
+                            </span>
+                            <div className="flex items-center justify-end gap-1.5">
+                              <span className="text-xs font-semibold text-[#1D1D1F]">
+                                {formatCLP(lineSubtotal)}
+                              </span>
+                              {!isFormReadOnly && (form.items.length > 1 || Boolean(item.apuId)) && (
+                                <button
+                                  type="button"
+                                  onClick={() => removeItemRow(idx)}
+                                  className="rounded-md p-1 text-[#8E8E93] hover:bg-black/5 hover:text-[#FF3B30]"
+                                  title="Quitar línea"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
                       </div>
-                    )}
-                    <div className="grid grid-cols-12 items-center gap-2">
-                      <div className="col-span-12 sm:col-span-6">
-                        <label className="mb-1 block text-[10px] font-semibold text-[#6E6E73] sm:hidden">
-                          Descripción del servicio
-                        </label>
-                      <input
-                        disabled={isFormReadOnly}
-                        className="mac-input !py-1.5 text-xs"
-                        placeholder="Descripción del servicio o material"
-                        value={item.description}
-                        onChange={(e) => updateItem(idx, { description: e.target.value })}
-                      />
-                    </div>
-                    <div className="col-span-4 sm:col-span-2">
-                      <label className="mb-1 block text-[10px] font-semibold text-[#6E6E73] sm:hidden">
-                        Cantidad
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        step="any"
-                        disabled={isFormReadOnly}
-                        className="mac-input !py-1.5 text-right text-xs"
-                        placeholder="Cant."
-                        value={item.quantity}
-                        onChange={(e) =>
-                          updateItem(idx, { quantity: Number(e.target.value) || 0 })
-                        }
-                      />
-                    </div>
-                    <div className="col-span-5 sm:col-span-2">
-                      <label className="mb-1 block text-[10px] font-semibold text-[#6E6E73] sm:hidden">
-                        Precio unitario
-                      </label>
-                      <CurrencyInput
-                        emptyWhenZero
-                        min={0}
-                        disabled={isFormReadOnly}
-                        className="mac-input !py-1.5 text-right text-xs"
-                        placeholder="Precio CLP"
-                        value={item.unitPrice}
-                        onValueChange={(num) => updateItem(idx, { unitPrice: num ?? 0 })}
-                      />
-                    </div>
-                    <div className="col-span-3 flex flex-col items-end justify-end sm:col-span-2">
-                      <span className="mb-1 text-[10px] font-semibold text-[#6E6E73] sm:hidden">
-                        Total
-                      </span>
-                      <div className="flex items-center justify-end gap-1.5">
-                        <span className="text-xs font-semibold text-[#1D1D1F]">
-                          {formatCLP(lineSubtotal)}
-                        </span>
-                        {!isFormReadOnly && (form.items.length > 1 || Boolean(item.apuId)) && (
-                          <button
-                            type="button"
-                            onClick={() => removeItemRow(idx)}
-                            className="rounded-md p-1 text-[#8E8E93] hover:bg-black/5 hover:text-[#FF3B30]"
-                            title="Quitar línea"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    </div>
-                  </div>
-                );
-              })}
+                    </React.Fragment>
+                  );
+                });
+              })()}
             </div>
           </div>
 
@@ -1734,17 +1941,77 @@ export const QuotesPage: React.FC = () => {
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                    Anticipo (%) — Pág. 2 PDF
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="any"
+                    disabled={isFormReadOnly}
+                    className="mac-input"
+                    placeholder="40"
+                    value={form.advancePercent}
+                    onChange={(e) =>
+                      setForm({ ...form, advancePercent: e.target.value })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                    Plazo estimado — Pág. 2 PDF
+                  </label>
+                  <input
+                    disabled={isFormReadOnly}
+                    className="mac-input"
+                    placeholder="Ej: 2 días hábiles"
+                    value={form.estimatedDuration}
+                    onChange={(e) =>
+                      setForm({ ...form, estimatedDuration: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+
               <div>
-                <label className="mb-1 block text-xs font-medium text-[#48484A]">
-                  Notas y condiciones comerciales
-                </label>
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-[#48484A]">
+                    Notas y condiciones comerciales
+                  </label>
+                  {!isFormReadOnly && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (
+                          form.notes.trim() &&
+                          form.notes.trim() !== DEFAULT_QUOTE_TERMS_TEMPLATE.trim() &&
+                          !window.confirm(
+                            '¿Reemplazar las condiciones actuales por la plantilla estándar numerada (14 cláusulas)?',
+                          )
+                        ) {
+                          return;
+                        }
+                        setForm({ ...form, notes: DEFAULT_QUOTE_TERMS_TEMPLATE });
+                      }}
+                      className="text-[11px] font-semibold text-[#007AFF] hover:underline"
+                    >
+                      Cargar plantilla estándar
+                    </button>
+                  )}
+                </div>
                 <textarea
-                  rows={3}
+                  rows={4}
                   disabled={isFormReadOnly}
                   className="mac-input"
                   value={form.notes}
                   onChange={(e) => setForm({ ...form, notes: e.target.value })}
                 />
+                <p className="mt-1 text-[10px] text-[#8E8E93]">
+                  Cada línea con formato &ldquo;Título: texto&rdquo; se numera automáticamente en la página 2 del PDF.
+                </p>
               </div>
             </div>
 

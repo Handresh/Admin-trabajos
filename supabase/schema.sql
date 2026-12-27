@@ -16,6 +16,15 @@ create table if not exists public.company_settings (
   address text not null default '',
   phone text not null default '',
   email text not null default '',
+  logo_data_url text not null default '',
+  transfer_holder text not null default '',
+  transfer_rut text not null default '',
+  transfer_bank text not null default '',
+  transfer_account_type text not null default '',
+  transfer_account_number text not null default '',
+  transfer_email text not null default '',
+  default_advance_percent numeric(5,2) not null default 40 check (default_advance_percent between 0 and 100),
+  default_estimated_duration text not null default '2 días hábiles',
   default_tax_percent integer not null default 19 check (default_tax_percent between 0 and 100),
   default_quote_notes text not null default '',
   updated_at timestamptz not null default now()
@@ -70,6 +79,8 @@ create table if not exists public.quotes (
   tax_percent numeric(5,2) not null default 19,
   tax_amount bigint not null default 0,
   total bigint not null default 0,
+  advance_percent numeric(5,2) not null default 40 check (advance_percent between 0 and 100),
+  estimated_duration text not null default '',
   notes text not null default '',
   created_by uuid not null references public.profiles (id),
   approved_by uuid references public.profiles (id),
@@ -152,6 +163,7 @@ create table if not exists public.quote_items (
   apu_id uuid references public.apus (id) on delete set null,
   apu_code text,
   unit text,
+  section_title text not null default '',
   position integer not null default 0
 );
 
@@ -801,6 +813,8 @@ begin
       tax_percent,
       tax_amount,
       total,
+      advance_percent,
+      estimated_duration,
       notes,
       created_by,
       approved_by,
@@ -829,6 +843,8 @@ begin
       coalesce((p_quote ->> 'tax_percent')::numeric(5,2), 19),
       coalesce((p_quote ->> 'tax_amount')::bigint, 0),
       coalesce((p_quote ->> 'total')::bigint, 0),
+      coalesce((p_quote ->> 'advance_percent')::numeric(5,2), 40),
+      coalesce(p_quote ->> 'estimated_duration', ''),
       coalesce(p_quote ->> 'notes', ''),
       (p_quote ->> 'created_by')::uuid,
       nullif(p_quote ->> 'approved_by', '')::uuid,
@@ -853,6 +869,7 @@ begin
         apu_id,
         apu_code,
         unit,
+        section_title,
         position
       )
       select
@@ -865,6 +882,7 @@ begin
         nullif(item ->> 'apu_id', '')::uuid,
         nullif(item ->> 'apu_code', ''),
         nullif(item ->> 'unit', ''),
+        coalesce(item ->> 'section_title', ''),
         coalesce((item ->> 'position')::integer, (ord - 1)::integer)
       from jsonb_array_elements(p_items) with ordinality as elem(item, ord);
     end if;
@@ -898,6 +916,7 @@ begin
           apu_id,
           apu_code,
           unit,
+          section_title,
           position
         )
         select
@@ -910,6 +929,7 @@ begin
           nullif(item ->> 'apu_id', '')::uuid,
           nullif(item ->> 'apu_code', ''),
           nullif(item ->> 'unit', ''),
+          coalesce(item ->> 'section_title', ''),
           coalesce((item ->> 'position')::integer, (ord - 1)::integer)
         from jsonb_array_elements(p_items) with ordinality as elem(item, ord);
       end if;
@@ -931,6 +951,8 @@ begin
         tax_percent = coalesce((p_quote ->> 'tax_percent')::numeric(5,2), 19),
         tax_amount = coalesce((p_quote ->> 'tax_amount')::bigint, 0),
         total = coalesce((p_quote ->> 'total')::bigint, 0),
+        advance_percent = coalesce((p_quote ->> 'advance_percent')::numeric(5,2), 40),
+        estimated_duration = coalesce(p_quote ->> 'estimated_duration', ''),
         notes = coalesce(p_quote ->> 'notes', ''),
         approved_by = nullif(p_quote ->> 'approved_by', '')::uuid,
         converted_project_id = nullif(p_quote ->> 'converted_project_id', '')::uuid,
