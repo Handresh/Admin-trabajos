@@ -1291,7 +1291,7 @@ export const QuotesPage: React.FC = () => {
                           >
                             <FolderPlus className="h-3.5 w-3.5" />
                           </button>
-                          {environment === 'demo' && canDeleteQuote(currentUser, quote, environment) && (
+                          {canDeleteQuote(currentUser, quote, environment) && (
                             <button
                               type="button"
                               onClick={() => handleDeleteQuote(quote, false)}
@@ -1622,7 +1622,7 @@ export const QuotesPage: React.FC = () => {
                       <input
                         type="number"
                         min={0}
-                        step="1"
+                        step="any"
                         disabled={isFormReadOnly}
                         className="mac-input !py-1.5 text-right text-xs"
                         placeholder="Cant."

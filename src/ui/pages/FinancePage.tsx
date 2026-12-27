@@ -136,7 +136,8 @@ export const FinancePage: React.FC = () => {
   const [editingRec, setEditingRec] = useState<FinanceRecurringExpense | null>(null);
 
   const todayIso = getTodayISO();
-  const activePeriod = showAllHistory && tab !== 'iva' ? 'all' : selectedMonth;
+  const isMonthlyOnlyTab = tab === 'iva' || tab === 'fixed';
+  const activePeriod = showAllHistory && !isMonthlyOnlyTab ? 'all' : selectedMonth;
 
   const unifiedLedger = useMemo(() => {
     if (!workspace) return [];
@@ -383,13 +384,13 @@ export const FinancePage: React.FC = () => {
             type="month"
             aria-label="Mes contable"
             value={selectedMonth}
-            disabled={showAllHistory && tab !== 'iva'}
+            disabled={showAllHistory && !isMonthlyOnlyTab}
             onChange={(e) => {
               if (e.target.value) setSelectedMonth(e.target.value);
             }}
             className="mac-input !w-auto text-xs disabled:opacity-50"
           />
-          {tab !== 'iva' && (
+          {!isMonthlyOnlyTab && (
             <button
               type="button"
               onClick={() => setShowAllHistory((prev) => !prev)}

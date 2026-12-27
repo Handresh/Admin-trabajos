@@ -30,6 +30,7 @@ const MainShell: React.FC = () => {
     return (
       <>
         <LoginPage />
+        <ToastContainer />
         <UpdateBanner />
       </>
     );

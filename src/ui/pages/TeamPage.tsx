@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Building, Eye, EyeOff, LogOut, Plus, RotateCcw, ShieldCheck, UserCheck } from 'lucide-react';
 import { canManageTeam } from '@/domain/permissions';
 import { SESSION_APP_LABELS } from '@/domain/sessionHelpers';
@@ -40,7 +40,29 @@ export const TeamPage: React.FC = () => {
     defaultTaxPercent: workspace?.company.defaultTaxPercent ?? 19,
     defaultQuoteNotes: workspace?.company.defaultQuoteNotes ?? '',
   }));
+  const [companyDirty, setCompanyDirty] = useState(false);
   const [savingCompany, setSavingCompany] = useState(false);
+
+  useEffect(() => {
+    if (!workspace?.company || companyDirty) return;
+    setCompanyForm({
+      companyName: workspace.company.companyName ?? '',
+      rut: workspace.company.rut ?? '',
+      address: workspace.company.address ?? '',
+      phone: workspace.company.phone ?? '',
+      email: workspace.company.email ?? '',
+      defaultTaxPercent: workspace.company.defaultTaxPercent ?? 19,
+      defaultQuoteNotes: workspace.company.defaultQuoteNotes ?? '',
+    });
+  }, [workspace?.company, companyDirty]);
+
+  const updateCompanyField = <K extends keyof typeof companyForm>(
+    field: K,
+    value: (typeof companyForm)[K],
+  ) => {
+    setCompanyDirty(true);
+    setCompanyForm((prev) => ({ ...prev, [field]: value }));
+  };
 
   if (!currentUser || !workspace || !canManageTeam(currentUser)) {
     return (
@@ -67,6 +89,7 @@ export const TeamPage: React.FC = () => {
     setSavingCompany(true);
     try {
       await updateCompanySettings(companyForm);
+      setCompanyDirty(false);
     } finally {
       setSavingCompany(false);
     }
@@ -361,9 +384,7 @@ export const TeamPage: React.FC = () => {
                 required
                 className="mac-input"
                 value={companyForm.companyName}
-                onChange={(e) =>
-                  setCompanyForm({ ...companyForm, companyName: e.target.value })
-                }
+                onChange={(e) => updateCompanyField('companyName', e.target.value)}
               />
             </div>
             <div>
@@ -371,7 +392,7 @@ export const TeamPage: React.FC = () => {
               <input
                 className="mac-input"
                 value={companyForm.rut}
-                onChange={(e) => setCompanyForm({ ...companyForm, rut: e.target.value })}
+                onChange={(e) => updateCompanyField('rut', e.target.value)}
               />
             </div>
             <div>
@@ -379,7 +400,7 @@ export const TeamPage: React.FC = () => {
               <input
                 className="mac-input"
                 value={companyForm.phone}
-                onChange={(e) => setCompanyForm({ ...companyForm, phone: e.target.value })}
+                onChange={(e) => updateCompanyField('phone', e.target.value)}
               />
             </div>
             <div>
@@ -388,7 +409,7 @@ export const TeamPage: React.FC = () => {
                 type="email"
                 className="mac-input"
                 value={companyForm.email}
-                onChange={(e) => setCompanyForm({ ...companyForm, email: e.target.value })}
+                onChange={(e) => updateCompanyField('email', e.target.value)}
               />
             </div>
           </div>
@@ -399,7 +420,7 @@ export const TeamPage: React.FC = () => {
               <input
                 className="mac-input"
                 value={companyForm.address}
-                onChange={(e) => setCompanyForm({ ...companyForm, address: e.target.value })}
+                onChange={(e) => updateCompanyField('address', e.target.value)}
               />
             </div>
             <div>
@@ -413,10 +434,7 @@ export const TeamPage: React.FC = () => {
                 className="mac-input"
                 value={companyForm.defaultTaxPercent}
                 onChange={(e) =>
-                  setCompanyForm({
-                    ...companyForm,
-                    defaultTaxPercent: Number(e.target.value) || 0,
-                  })
+                  updateCompanyField('defaultTaxPercent', Number(e.target.value) || 0)
                 }
               />
             </div>
@@ -430,9 +448,7 @@ export const TeamPage: React.FC = () => {
               rows={3}
               className="mac-input"
               value={companyForm.defaultQuoteNotes}
-              onChange={(e) =>
-                setCompanyForm({ ...companyForm, defaultQuoteNotes: e.target.value })
-              }
+              onChange={(e) => updateCompanyField('defaultQuoteNotes', e.target.value)}
             />
           </div>
 
