@@ -186,7 +186,7 @@ export const ProjectEconomyPanel: React.FC<ProjectEconomyPanelProps> = ({
         createdAt: tx.createdAt,
         methodLabel: FINANCE_PAYMENT_METHOD_LABELS[tx.paymentMethod] ?? tx.paymentMethod,
         meta: [tx.counterparty, tx.documentRef].filter(Boolean).join(' • '),
-        receiptPath: '',
+        receiptPath: tx.receiptPath || '',
         legacyAdvanceId: null as string | null,
       })),
       ...(project.advances ?? []).map((adv) => ({

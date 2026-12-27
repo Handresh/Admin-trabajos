@@ -70,7 +70,9 @@ export const LoginPage: React.FC = () => {
                 <p className="font-semibold">
                   {displayAlert.toLowerCase().includes('cerrada remotamente')
                     ? 'Sesión cerrada'
-                    : 'Sesión activa en otro dispositivo'}
+                    : displayAlert.toLowerCase().includes('inactividad')
+                      ? 'Sesión expirada por inactividad'
+                      : 'Sesión activa en otro dispositivo'}
                 </p>
               )}
               <p>{displayAlert}</p>
