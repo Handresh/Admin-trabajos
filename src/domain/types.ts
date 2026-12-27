@@ -501,16 +501,6 @@ export interface ProjectAdvance {
   createdAt: string;
 }
 
-export interface ProjectAdvanceInput {
-  amount: number;
-  date: string;
-  description: string;
-  method: ProjectAdvanceMethod;
-  bank: string;
-  senderName: string;
-  operationNumber: string;
-}
-
 export interface ProjectExpenseInput {
   category: ProjectEconomyCategory;
   description: string;

@@ -1,4 +1,3 @@
-export const DEFAULT_CURRENCY = 'CLP' as const;
 export const DEFAULT_TAX_PERCENT = 19;
 
 const clpFormatter = new Intl.NumberFormat('es-CL', {

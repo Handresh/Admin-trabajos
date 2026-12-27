@@ -51,13 +51,13 @@ export function getAllowedQuoteTransitions(user: Profile, quote: Quote): QuoteSt
     case 'borrador':
       return ['en_revision', 'enviado', 'aprobado', 'rechazado'];
     case 'en_revision':
-      return ['borrador', 'enviado', 'aprobado', 'rechazado'];
+      return ['enviado', 'aprobado', 'rechazado'];
     case 'enviado':
-      return ['en_revision', 'aprobado', 'rechazado'];
+      return ['aprobado', 'rechazado'];
     case 'rechazado':
-      return ['borrador', 'en_revision'];
+      return [];
     case 'aprobado':
-      return quote.convertedProjectId ? [] : ['enviado'];
+      return [];
     default:
       return [];
   }

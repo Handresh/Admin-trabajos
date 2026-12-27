@@ -125,7 +125,6 @@ import {
   createEmptyProjectEstimates,
   deriveEstimatesFromQuote,
   resolveProjectEstimates,
-  validateProjectAdvanceInput,
   validateProjectExpenseInput,
 } from '../projectEconomy';
 import type { Apu, Profile, Project, Quote } from '../types';
@@ -339,6 +338,8 @@ describe('Permisos y flujos por rol', () => {
     expect(getAllowedQuoteTransitions(employeeA, draftOwn)).toEqual(['en_revision']);
     expect(canTransitionQuoteStatus(employeeA, draftOwn, 'aprobado')).toBe(false);
     expect(canApproveOrRejectQuote(employeeA, inReviewOwn)).toBe(false);
+    expect(getAllowedQuoteTransitions(adminUser, makeQuote({ status: 'rechazado' }))).toEqual([]);
+    expect(getAllowedQuoteTransitions(adminUser, makeQuote({ status: 'aprobado' }))).toEqual([]);
   });
 
   it('permite al administrador aprobar y convertir presupuesto a proyecto una sola vez', () => {
@@ -903,7 +904,6 @@ describe('Economía del proyecto', () => {
     expect(summaryWithAdvances.clientPaidPercent).toBe(30);
     expect(summaryWithAdvances.availableBalance).toBe(20000);
     expect(summaryWithAdvances.fieldSpent).toBe(180000);
-    expect(summaryWithAdvances.advanceBalance).toBe(120000);
 
     const financeTxs = [
       {
@@ -1180,18 +1180,6 @@ describe('Economía del proyecto', () => {
         },
       ]),
     ).toBe(financeIncomeP1 + 150000);
-
-    expect(
-      validateProjectAdvanceInput({
-        amount: 0,
-        date: '2026-02-01',
-        description: 'Abono',
-        method: 'efectivo',
-        bank: '',
-        senderName: '',
-        operationNumber: '',
-      }),
-    ).toBe('El monto del abono debe ser mayor a 0.');
   });
 });
 
@@ -3323,9 +3311,6 @@ describe('Operaciones quirúrgicas de proyectos sin borrado masivo (F-03)', () =
       deleteProjectExpense: async (_projectId: string, expId: string) => {
         ops.push(`deleteExpense:${expId}`);
       },
-      addProjectAdvance: async (_projectId: string, adv: { description: string }) => {
-        ops.push(`addAdvance:${adv.description}`);
-      },
       deleteProjectAdvance: async (_projectId: string, advId: string) => {
         ops.push(`deleteAdvance:${advId}`);
       },
@@ -3353,15 +3338,6 @@ describe('Operaciones quirúrgicas de proyectos sin borrado masivo (F-03)', () =
       documentRef: 'B-2',
     });
     await useCases.deleteProjectExpense(adminUser, project.id, 'exp-1');
-    await useCases.addProjectAdvance(adminUser, project.id, {
-      amount: 25000,
-      date: '2026-12-26',
-      description: 'Segundo abono',
-      method: 'efectivo',
-      bank: '',
-      senderName: '',
-      operationNumber: '',
-    });
     await useCases.deleteProjectAdvance(adminUser, project.id, 'adv-1');
     await useCases.addProjectTask(adminUser, project.id, 'Probar circuito');
     await useCases.toggleProjectTask(adminUser, project.id, 't-1');
@@ -3375,7 +3351,6 @@ describe('Operaciones quirúrgicas de proyectos sin borrado masivo (F-03)', () =
     expect(ops).toEqual([
       'addExpense:Tornillos',
       'deleteExpense:exp-1',
-      'addAdvance:Segundo abono',
       'deleteAdvance:adv-1',
       'addTask:Probar circuito',
       'toggleTask:t-1:true',

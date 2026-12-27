@@ -5,7 +5,6 @@ import type {
   FinanceTransaction,
   Project,
   ProjectAdvance,
-  ProjectAdvanceInput,
   ProjectEconomyCategory,
   ProjectEconomyEstimates,
   ProjectExpense,
@@ -212,16 +211,6 @@ export function validateProjectExpenseInput(input: ProjectExpenseInput): string 
   return null;
 }
 
-export function validateProjectAdvanceInput(input: ProjectAdvanceInput): string | null {
-  if (!Number.isFinite(input.amount) || input.amount <= 0) {
-    return 'El monto del abono debe ser mayor a 0.';
-  }
-  if (!input.description.trim()) {
-    return 'La descripción del abono es obligatoria.';
-  }
-  return null;
-}
-
 export interface ProjectEconomyCategorySummary {
   estimated: number;
   spent: number;
@@ -282,7 +271,6 @@ export interface ProjectEconomySummary {
   clientPaidPercent: number;
   availableBalance: number;
   fieldSpent: number;
-  advanceBalance: number;
   byCategory: Record<ProjectEconomyCategory, ProjectEconomyCategorySummary>;
 }
 
@@ -362,7 +350,6 @@ export function calculateProjectEconomySummary(
   const availableBalance = totalPaidByClient - totalSpent;
   const fieldSpent =
     spentMap.materiales.spent + spentMap.maquinarias_herramientas.spent;
-  const advanceBalance = totalAdvances - fieldSpent;
 
   return {
     totalBudget,
@@ -377,7 +364,6 @@ export function calculateProjectEconomySummary(
     clientPaidPercent,
     availableBalance,
     fieldSpent,
-    advanceBalance,
     byCategory,
   };
 }

@@ -1464,34 +1464,6 @@ export class SupabaseDataRepository implements DataRepository {
     if (projectError) throw new Error(projectError.message);
   }
 
-  async addProjectAdvance(
-    projectId: string,
-    adv: ProjectAdvance,
-    updatedAt: string,
-  ): Promise<void> {
-    const { error } = await this.client.from('project_advances').insert({
-      id: adv.id,
-      project_id: projectId,
-      amount: adv.amount,
-      advance_date: adv.date,
-      description: adv.description,
-      method: adv.method,
-      bank: adv.bank,
-      sender_name: adv.senderName,
-      operation_number: adv.operationNumber,
-      receipt_path: adv.receiptPath,
-      created_by: adv.createdBy,
-      created_at: adv.createdAt,
-    });
-    if (error) throw new Error(error.message);
-
-    const { error: projectError } = await this.client
-      .from('projects')
-      .update({ updated_at: updatedAt })
-      .eq('id', projectId);
-    if (projectError) throw new Error(projectError.message);
-  }
-
   async deleteProjectAdvance(
     projectId: string,
     advanceId: string,

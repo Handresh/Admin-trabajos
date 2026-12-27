@@ -88,7 +88,7 @@ export const Sidebar: React.FC = () => {
         <div>
           <div className="mb-6 flex items-center gap-2.5 px-2 pt-1">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#007AFF] text-white shadow-sm">
-              <Briefcase className="h-4.5 w-4.5" />
+              <Briefcase className="h-[18px] w-[18px]" />
             </div>
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold tracking-tight text-[#1D1D1F]">

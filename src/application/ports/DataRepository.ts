@@ -11,7 +11,6 @@ import type {
   Material,
   Profile,
   Project,
-  ProjectAdvance,
   ProjectExpense,
   ProjectNote,
   ProjectTask,
@@ -49,7 +48,6 @@ export interface DataRepository {
   deleteProject(projectId: string, summary?: string): Promise<void>;
   addProjectExpense?(projectId: string, expense: ProjectExpense, updatedAt: string): Promise<void>;
   deleteProjectExpense?(projectId: string, expenseId: string, updatedAt: string): Promise<void>;
-  addProjectAdvance?(projectId: string, advance: ProjectAdvance, updatedAt: string): Promise<void>;
   deleteProjectAdvance?(projectId: string, advanceId: string, updatedAt: string): Promise<void>;
   addProjectTask?(
     projectId: string,

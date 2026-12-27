@@ -80,7 +80,6 @@ import {
   normalizeInvoiceRef,
   normalizeProjectEstimates,
   resolveProjectEstimates,
-  validateProjectAdvanceInput,
   validateProjectExpenseInput,
 } from '@/domain/projectEconomy';
 import { calculateProjectProgress, calculateQuoteTotals } from '@/domain/quoteCalculator';
@@ -111,8 +110,6 @@ import type {
   MaterialInput,
   Profile,
   Project,
-  ProjectAdvance,
-  ProjectAdvanceInput,
   ProjectEconomyEstimates,
   ProjectExpense,
   ProjectExpenseInput,
@@ -1204,57 +1201,6 @@ export class AppUseCases {
     }
 
     return result;
-  }
-
-  async addProjectAdvance(
-    user: Profile,
-    projectId: string,
-    input: ProjectAdvanceInput,
-  ): Promise<Project> {
-    if (!canEditProjectDetails(user)) {
-      throw new Error('Solo el Administrador puede registrar abonos en el proyecto.');
-    }
-    const validationError = validateProjectAdvanceInput(input);
-    if (validationError) {
-      throw new Error(validationError);
-    }
-
-    const snapshot = await this.repo.getSnapshot();
-    const existing = snapshot.projects.find((p) => p.id === projectId);
-    if (!existing) {
-      throw new Error('Proyecto no encontrado.');
-    }
-
-    const timestamp = nowIso();
-    const advance: ProjectAdvance = {
-      id: createId(),
-      amount: roundCLP(input.amount),
-      date: input.date || getTodayISO(),
-      description: input.description.trim(),
-      method: input.method,
-      bank: input.bank.trim(),
-      senderName: input.senderName.trim(),
-      operationNumber: input.operationNumber.trim(),
-      receiptPath: '',
-      createdBy: user.id,
-      createdAt: timestamp,
-    };
-
-    const updated: Project = {
-      ...existing,
-      advances: [advance, ...(existing.advances ?? [])],
-      updatedAt: timestamp,
-    };
-
-    if (this.repo.addProjectAdvance) {
-      await this.repo.addProjectAdvance(projectId, advance, timestamp);
-      return updated;
-    }
-
-    return this.repo.saveProject(
-      updated,
-      `Abono registrado en ${updated.projectNumber}: ${advance.description}`,
-    );
   }
 
   async deleteProjectAdvance(

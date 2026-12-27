@@ -8,10 +8,6 @@ export function isAdmin(user: Profile): boolean {
   return user.role === 'admin' && isActiveUser(user);
 }
 
-export function canViewClients(user: Profile): boolean {
-  return isActiveUser(user);
-}
-
 export function canCreateClient(user: Profile): boolean {
   return isActiveUser(user);
 }
@@ -47,14 +43,6 @@ export function canEditQuote(user: Profile, quote: Quote): boolean {
   if (!isActiveUser(user)) return false;
   if (isAdmin(user)) {
     return !(quote.status === 'aprobado' && Boolean(quote.convertedProjectId));
-  }
-  return quote.createdBy === user.id && quote.status === 'borrador';
-}
-
-export function canModifyFinalQuotePricing(user: Profile, quote: Quote): boolean {
-  if (!isActiveUser(user)) return false;
-  if (isAdmin(user)) {
-    return canEditQuote(user, quote);
   }
   return quote.createdBy === user.id && quote.status === 'borrador';
 }

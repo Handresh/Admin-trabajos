@@ -22,7 +22,6 @@ import type {
   LaborItemInput,
   MaterialInput,
   Profile,
-  ProjectAdvanceInput,
   ProjectEconomyEstimates,
   ProjectExpenseInput,
   ProjectInput,
@@ -103,7 +102,6 @@ interface AppContextValue {
   ) => Promise<void>;
   addProjectExpense: (projectId: string, input: ProjectExpenseInput) => Promise<void>;
   deleteProjectExpense: (projectId: string, expenseId: string) => Promise<void>;
-  addProjectAdvance: (projectId: string, input: ProjectAdvanceInput) => Promise<void>;
   deleteProjectAdvance: (projectId: string, advanceId: string) => Promise<void>;
   deleteProject: (projectId: string) => Promise<void>;
   createTeamMember: (input: CreateProfileInput) => Promise<void>;
@@ -588,10 +586,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       runAction(async () => {
         await useCases.deleteProjectExpense(requireUser(), projectId, expenseId);
       }, 'Gasto eliminado', ['projects']),
-    addProjectAdvance: (projectId, input) =>
-      runAction(async () => {
-        await useCases.addProjectAdvance(requireUser(), projectId, input);
-      }, 'Abono registrado en el proyecto', ['projects']),
     deleteProjectAdvance: (projectId, advanceId) =>
       runAction(async () => {
         await useCases.deleteProjectAdvance(requireUser(), projectId, advanceId);
