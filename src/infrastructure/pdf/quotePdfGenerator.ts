@@ -538,16 +538,16 @@ function drawCompanyLogo(
     try {
       const format = match[1].toUpperCase() === 'PNG' ? 'PNG' : 'JPEG';
       const props = doc.getImageProperties(dataUrl);
-      const maxH = 17;
+      const maxH = 13.5;
       const ratio = props.width > 0 && props.height > 0 ? props.width / props.height : 4.52;
-      let drawW = Math.min(maxW, 78);
+      let drawW = Math.min(maxW, 62);
       let drawH = drawW / ratio;
       if (drawH > maxH) {
         drawH = maxH;
         drawW = drawH * ratio;
       }
       doc.addImage(dataUrl, format, x, y + (maxH - drawH) / 2, drawW, drawH);
-      return y + maxH + 2.8;
+      return y + maxH + 2.4;
     } catch {
       // Fallback silencioso al isotipo vectorial si la imagen no puede decodificarse
     }
@@ -815,8 +815,7 @@ export function buildQuotePdfDocument(
     companyHeaderRows.push({
       icon: 'bank',
       text: company.companyName.trim(),
-      bold: true,
-      color: NAVY,
+      color: TEXT_DARK,
     });
   }
   if (company.rut?.trim()) {
