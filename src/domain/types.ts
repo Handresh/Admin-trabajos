@@ -336,6 +336,7 @@ export interface ApuResource {
   description: string;
   unit: string;
   quantity: number;
+  wastePercent?: number;
   unitPrice: number;
   subtotal: number;
   materialId?: string | null;
@@ -349,6 +350,7 @@ export interface ApuResourceInput {
   description: string;
   unit: string;
   quantity: number;
+  wastePercent?: number;
   unitPrice: number;
   materialId?: string | null;
   laborItemId?: string | null;

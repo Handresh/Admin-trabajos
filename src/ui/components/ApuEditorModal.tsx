@@ -45,6 +45,7 @@ const createEmptyResource = (): ApuResourceInput => ({
   description: '',
   unit: 'Unid',
   quantity: 1,
+  wastePercent: 0,
   unitPrice: 0,
 });
 
@@ -82,6 +83,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
               description: r.description,
               unit: r.unit,
               quantity: r.quantity,
+              wastePercent: r.wastePercent ?? 0,
               unitPrice: r.unitPrice,
               materialId: r.materialId ?? null,
               laborItemId: r.laborItemId ?? null,
@@ -199,7 +201,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
           ? 'Vista de solo lectura. Puedes agregar este APU al armar tus presupuestos.'
           : 'El código se genera automáticamente según la categoría (ej. APU-GAS-001).'
       }
-      maxWidthClass="max-w-4xl"
+      maxWidthClass="max-w-5xl"
       footer={
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -320,11 +322,12 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
             )}
           </div>
 
-          <div className="hidden grid-cols-[120px_1fr_92px_86px_110px_104px] gap-2 px-2 pb-1.5 text-[11px] font-semibold text-[#6E6E73] sm:grid">
+          <div className="hidden grid-cols-[114px_1fr_88px_78px_78px_106px_102px] gap-2 px-2 pb-1.5 text-[11px] font-semibold text-[#6E6E73] sm:grid">
             <div>Categoría</div>
             <div>Descripción del recurso</div>
             <div className="text-center">Und.</div>
             <div className="text-right">Cantidad</div>
+            <div className="text-right" title="Desperdicio (%)">Desp. (%)</div>
             <div className="text-right">Precio Unit.</div>
             <div className="text-right">Subtotal</div>
           </div>
@@ -343,7 +346,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
               return (
                 <div
                   key={idx}
-                  className="grid grid-cols-12 items-center gap-2 rounded-xl border border-black/[0.07] bg-[#FAFAFC] p-2 sm:grid-cols-[120px_1fr_92px_86px_110px_104px]"
+                  className="grid grid-cols-12 items-center gap-2 rounded-xl border border-black/[0.07] bg-[#FAFAFC] p-2 sm:grid-cols-[114px_1fr_88px_78px_78px_106px_102px]"
                 >
                   <div className="col-span-12 sm:col-span-1">
                     <MacSelect
@@ -458,6 +461,9 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                     )}
                   </div>
                   <div className="col-span-3 sm:col-span-1">
+                    <label className="mb-1 block text-[10px] font-semibold text-[#6E6E73] sm:hidden">
+                      Und.
+                    </label>
                     <MacSelect
                       size="sm"
                       disabled={readOnly}
@@ -467,6 +473,9 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                     />
                   </div>
                   <div className="col-span-3 sm:col-span-1">
+                    <label className="mb-1 block text-[10px] font-semibold text-[#6E6E73] sm:hidden">
+                      Cantidad
+                    </label>
                     <input
                       type="number"
                       min={0}
@@ -494,6 +503,41 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                     />
                   </div>
                   <div className="col-span-3 sm:col-span-1">
+                    <label className="mb-1 block text-[10px] font-semibold text-[#6E6E73] sm:hidden">
+                      Desp. (%)
+                    </label>
+                    <div className="relative">
+                      <input
+                        type="number"
+                        min={0}
+                        step="any"
+                        disabled={readOnly}
+                        className="mac-input !py-1.5 pr-5 text-right text-xs"
+                        placeholder="0"
+                        title="Porcentaje de desperdicio que se suma al subtotal"
+                        value={
+                          res.wastePercent !== undefined && res.wastePercent > 0
+                            ? res.wastePercent
+                            : ''
+                        }
+                        onChange={(e) =>
+                          updateResource(idx, {
+                            wastePercent:
+                              e.target.value.trim() === ''
+                                ? 0
+                                : Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                      />
+                      <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-[#8E8E93]">
+                        %
+                      </span>
+                    </div>
+                  </div>
+                  <div className="col-span-3 sm:col-span-1">
+                    <label className="mb-1 block text-[10px] font-semibold text-[#6E6E73] sm:hidden">
+                      Precio Unit.
+                    </label>
                     <CurrencyInput
                       emptyWhenZero
                       min={0}
@@ -504,7 +548,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                       onValueChange={(num) => updateResource(idx, { unitPrice: num ?? 0 })}
                     />
                   </div>
-                  <div className="col-span-3 flex items-center justify-end gap-1 sm:col-span-1">
+                  <div className="col-span-12 flex items-center justify-end gap-1 sm:col-span-1">
                     <span className="text-xs font-semibold text-[#1D1D1F]">
                       {formatCLP(rowSubtotal)}
                     </span>

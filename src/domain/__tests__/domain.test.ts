@@ -4985,4 +4985,43 @@ describe('Cálculo de Cantidad en APU desde Rendimiento', () => {
       }).defaultYield,
     ).toBe(0);
   });
+
+  it('suma el porcentaje de desperdicio al subtotal de cada recurso en calculateApuTotals', () => {
+    const totals = calculateApuTotals([
+      {
+        category: 'materiales',
+        description: 'Zinc acanalado',
+        unit: 'm²',
+        quantity: 10,
+        wastePercent: 10,
+        unitPrice: 1000,
+      },
+      {
+        category: 'mano_obra',
+        description: 'Instalador',
+        unit: 'hr',
+        quantity: 2,
+        wastePercent: 0,
+        unitPrice: 5000,
+      },
+      {
+        category: 'equipos',
+        description: 'Taladro',
+        unit: 'hr',
+        quantity: 1,
+        wastePercent: -5,
+        unitPrice: 2000,
+      },
+    ]);
+
+    expect(totals.resourcesWithSubtotal[0].subtotal).toBe(11000);
+    expect(totals.resourcesWithSubtotal[0].wastePercent).toBe(10);
+    expect(totals.resourcesWithSubtotal[1].subtotal).toBe(10000);
+    expect(totals.resourcesWithSubtotal[2].subtotal).toBe(2000);
+    expect(totals.resourcesWithSubtotal[2].wastePercent).toBe(0);
+    expect(totals.materialsTotal).toBe(11000);
+    expect(totals.laborTotal).toBe(10000);
+    expect(totals.equipmentTotal).toBe(2000);
+    expect(totals.unitPrice).toBe(23000);
+  });
 });

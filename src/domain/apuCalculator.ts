@@ -100,8 +100,12 @@ export function calculateApuQuantityFromYield(
 export function calculateApuTotals(resources: ApuResourceInput[]): ApuTotalsResult {
   const resourcesWithSubtotal: ApuResource[] = resources.map((res, index) => {
     const quantity = Number.isFinite(res.quantity) ? Math.max(0, res.quantity) : 0;
+    const wastePercent =
+      res.wastePercent !== undefined && Number.isFinite(res.wastePercent)
+        ? Math.max(0, Number(res.wastePercent.toFixed(2)))
+        : 0;
     const unitPrice = roundCLP(Math.max(0, res.unitPrice));
-    const subtotal = roundCLP(quantity * unitPrice);
+    const subtotal = roundCLP(quantity * unitPrice * (1 + wastePercent / 100));
 
     return {
       id: res.id || `res-${index + 1}`,
@@ -109,6 +113,7 @@ export function calculateApuTotals(resources: ApuResourceInput[]): ApuTotalsResu
       description: res.description.trim(),
       unit: res.unit.trim() || 'Unid',
       quantity,
+      wastePercent,
       unitPrice,
       subtotal,
       materialId: res.materialId ?? null,
