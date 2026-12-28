@@ -1159,62 +1159,22 @@ export function buildQuotePdfDocument(
   });
 
   // =========================================================================
-  // FILA HORIZONTAL: ANTICIPO, PLAZO ESTIMADO Y DATOS DE TRANSFERENCIA
-  // =========================================================================
-  const infoCardGap = 4;
-  const infoCards = buildInfoCards(doc, quote, company, contentWidth, infoCardGap);
-  const pageAfterSummary = doc.getNumberOfPages();
-  let cardsPlacedOnNewPage = false;
-  let afterCardsY = summaryY + summaryH;
-
-  if (infoCards.length > 0) {
-    const rowHeight = Math.max(...infoCards.map((c) => c.height));
-    let cardsY = summaryY + summaryH + 4.5;
-    if (needsPageBreak(cardsY, rowHeight, safeBottomY)) {
-      doc.addPage();
-      drawContinuationHeader(doc, quote.quoteNumber, margin);
-      cardsY = newPageTopY;
-    }
-
-    let cursorX = margin;
-    for (const spec of infoCards) {
-      spec.draw(cursorX, cardsY, spec.width, rowHeight);
-      cursorX += spec.width + infoCardGap;
-    }
-
-    cardsPlacedOnNewPage = doc.getNumberOfPages() > pageAfterSummary;
-    afterCardsY = cardsY + rowHeight;
-  }
-
-  // =========================================================================
   // TÉRMINOS, PLAZOS Y CONDICIONES COMERCIALES (ANCHO COMPLETO)
   // =========================================================================
   const notesText = quote.notes?.trim() || company.defaultQuoteNotes?.trim() || '';
   const clauses = parseQuoteTerms(notesText);
+  let afterTermsY = 0;
 
   if (clauses.length > 0) {
-    const canStartBelowCards =
-      cardsPlacedOnNewPage && safeBottomY - (afterCardsY + 5) >= 55;
-    let firstBoxY = 19;
-
-    if (canStartBelowCards) {
-      firstBoxY = afterCardsY + 5;
-    } else {
-      doc.addPage();
-      drawContinuationHeader(doc, quote.quoteNumber, margin);
-    }
-
     let remaining = [...clauses];
     let isContinuationPage = false;
 
     while (remaining.length > 0) {
-      if (isContinuationPage) {
-        doc.addPage();
-        drawContinuationHeader(doc, quote.quoteNumber, margin);
-      }
+      doc.addPage();
+      drawContinuationHeader(doc, quote.quoteNumber, margin);
 
       const boxX = margin;
-      const boxY = isContinuationPage ? 19 : firstBoxY;
+      const boxY = 19;
       const boxW = contentWidth;
       const headH = 8.4;
       const bodyPadTop = 4.6;
@@ -1303,8 +1263,38 @@ export function buildQuotePdfDocument(
         cursorY += entry.height + 1.1;
       }
 
+      afterTermsY = boxY + boxH;
       remaining = remaining.slice(consumed);
       isContinuationPage = true;
+    }
+  }
+
+  // =========================================================================
+  // FILA HORIZONTAL: ANTICIPO, PLAZO ESTIMADO Y DATOS DE TRANSFERENCIA
+  // =========================================================================
+  const infoCardGap = 4;
+  const infoCards = buildInfoCards(doc, quote, company, contentWidth, infoCardGap);
+
+  if (infoCards.length > 0) {
+    const rowHeight = Math.max(...infoCards.map((c) => c.height));
+    let cardsY = 19;
+
+    if (clauses.length > 0) {
+      cardsY = afterTermsY + 5;
+      if (needsPageBreak(cardsY, rowHeight, safeBottomY)) {
+        doc.addPage();
+        drawContinuationHeader(doc, quote.quoteNumber, margin);
+        cardsY = newPageTopY;
+      }
+    } else {
+      doc.addPage();
+      drawContinuationHeader(doc, quote.quoteNumber, margin);
+    }
+
+    let cursorX = margin;
+    for (const spec of infoCards) {
+      spec.draw(cursorX, cardsY, spec.width, rowHeight);
+      cursorX += spec.width + infoCardGap;
     }
   }
 
