@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  Calculator,
   CheckCircle2,
   CopyPlus,
   Eye,
@@ -12,6 +13,7 @@ import {
   Paperclip,
   Pencil,
   Plus,
+  ScrollText,
   Search,
   Send,
   Trash2,
@@ -19,7 +21,13 @@ import {
   XCircle,
 } from 'lucide-react';
 import { getClientDisplayName, getClientPrimaryAddress } from '@/domain/clientHelpers';
-import { DEFAULT_TAX_PERCENT, formatCLP, formatDateCL, getTodayISO } from '@/domain/currency';
+import {
+  DEFAULT_TAX_PERCENT,
+  formatCLP,
+  formatDateCL,
+  getTodayISO,
+  roundCLP,
+} from '@/domain/currency';
 import { searchEquipmentItems } from '@/domain/equipmentHelpers';
 import {
   LABOR_CATEGORY_LABELS,
@@ -244,6 +252,7 @@ export const QuotesPage: React.FC = () => {
     form.taxPercent,
     parsedProfit,
   );
+  const advanceAmountCLP = roundCLP((liveTotals.total * parsedAdvance) / 100);
   const editorItemRows = buildQuoteTableRows(liveTotals.itemsWithSubtotal);
   const itemDisplayCodeByIndex = (() => {
     const codes: string[] = [];
@@ -1691,6 +1700,50 @@ export const QuotesPage: React.FC = () => {
               : 'Precios en pesos chilenos (CLP) con cálculo automático de IVA.'
         }
         maxWidthClass="max-w-4xl"
+        footer={
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-baseline gap-2">
+              <span className="text-[11px] font-medium text-[#6E6E73]">Total presupuesto:</span>
+              <span className="text-base font-bold tracking-tight text-[#1D1D1F]">
+                {formatCLP(liveTotals.total)}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={closeQuoteEditor}
+                className="mac-btn-secondary"
+              >
+                Cerrar
+              </button>
+
+              {!isFormReadOnly && (
+                <>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void handleSave(false)}
+                    className="mac-btn-secondary"
+                  >
+                    {saving ? 'Guardando…' : 'Guardar borrador'}
+                  </button>
+                  {(!editingQuote || canSubmitQuoteForReview(currentUser, editingQuote)) && (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void handleSave(true)}
+                      className="mac-btn-primary"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      <span>Guardar y enviar a revisión</span>
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        }
       >
         <div className="space-y-5">
           {activeVersionTarget && (
@@ -1840,101 +1893,124 @@ export const QuotesPage: React.FC = () => {
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-medium text-[#48484A]">
-                Título del presupuesto *
-              </label>
-              <input
-                disabled={isFormReadOnly}
-                className="mac-input"
-                value={form.title}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
-                placeholder="Ej: Instalación tablero eléctrico general"
-              />
+          {/* 1. Datos generales */}
+          <section className="space-y-3 rounded-2xl border border-black/[0.07] bg-[#FAFAFC] p-4">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#6E6E73]">
+              <FileText className="h-3.5 w-3.5 text-[#007AFF]" />
+              <span>1. Datos generales</span>
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[#48484A]">Cliente *</label>
-              <MacSelect
-                disabled={isFormReadOnly}
-                value={form.clientId}
-                onChange={(val) => setForm({ ...form, clientId: val })}
-                options={[
-                  { value: '', label: 'Seleccionar cliente…' },
-                  ...workspace.clients.map((client) => ({
-                    value: client.id,
-                    label: getClientDisplayName(client),
-                  })),
-                ]}
-              />
-            </div>
-          </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+              <div className="sm:col-span-7">
+                <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                  Título del presupuesto *
+                </label>
+                <input
+                  disabled={isFormReadOnly}
+                  className="mac-input"
+                  value={form.title}
+                  onChange={(e) => setForm({ ...form, title: e.target.value })}
+                  placeholder="Ej: Instalación tablero eléctrico general"
+                />
+              </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-medium text-[#48484A]">
-                Descripción / Alcance
-              </label>
-              <input
-                disabled={isFormReadOnly}
-                className="mac-input"
-                value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-                placeholder="Resumen técnico del trabajo a realizar"
-              />
+              <div className="sm:col-span-5">
+                <label className="mb-1 block text-xs font-medium text-[#48484A]">Cliente *</label>
+                <MacSelect
+                  disabled={isFormReadOnly}
+                  value={form.clientId}
+                  onChange={(val) => setForm({ ...form, clientId: val })}
+                  options={[
+                    { value: '', label: 'Seleccionar cliente…' },
+                    ...workspace.clients.map((client) => ({
+                      value: client.id,
+                      label: getClientDisplayName(client),
+                    })),
+                  ]}
+                />
+              </div>
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[#48484A]">
-                Válido hasta
-              </label>
-              <input
-                type="date"
-                disabled={isFormReadOnly}
-                className="mac-input"
-                value={form.validUntil}
-                onChange={(e) => setForm({ ...form, validUntil: e.target.value })}
-              />
-            </div>
-          </div>
 
-          {/* Tabla de ítems / partidas */}
-          <div>
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <label className="text-xs font-semibold text-[#1D1D1F]">
-                Partidas e ítems del presupuesto (CLP)
-              </label>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+              <div className="sm:col-span-6">
+                <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                  Descripción / Alcance
+                </label>
+                <input
+                  disabled={isFormReadOnly}
+                  className="mac-input"
+                  value={form.description}
+                  onChange={(e) => setForm({ ...form, description: e.target.value })}
+                  placeholder="Resumen técnico del trabajo a realizar"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                  Válido hasta
+                </label>
+                <input
+                  type="date"
+                  disabled={isFormReadOnly}
+                  className="mac-input"
+                  value={form.validUntil}
+                  onChange={(e) => setForm({ ...form, validUntil: e.target.value })}
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                  Plazo estimado
+                </label>
+                <input
+                  disabled={isFormReadOnly}
+                  className="mac-input"
+                  placeholder="Ej: 5 días hábiles"
+                  value={form.estimatedDuration}
+                  onChange={(e) =>
+                    setForm({ ...form, estimatedDuration: e.target.value })
+                  }
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* 2. Partidas e ítems (CLP) */}
+          <section className="space-y-2.5 rounded-2xl border border-black/[0.07] bg-[#FAFAFC] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#6E6E73]">
+                <Layers className="h-3.5 w-3.5 text-[#5856D6]" />
+                <span>2. Partidas e ítems (CLP)</span>
+              </div>
               {!isFormReadOnly && (
-                <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setApuPickerOpen(true)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-[#007AFF]/10 px-2.5 py-1 text-xs font-semibold text-[#007AFF] transition hover:bg-[#007AFF]/15"
+                    className="inline-flex items-center gap-1 rounded-full bg-[#5856D6] px-3 py-1 text-xs font-semibold text-white shadow-sm transition hover:bg-[#4745B8]"
                   >
                     <Layers className="h-3.5 w-3.5" />
-                    <span>Agregar / quitar APU</span>
+                    <span>Agregar APU</span>
                   </button>
                   <button
                     type="button"
                     onClick={addSectionBlock}
-                    className="inline-flex items-center gap-1 rounded-lg border border-black/10 bg-[#EEF2F7] px-2.5 py-1 text-xs font-semibold text-[#1B365D] transition hover:bg-[#DDE7F5]"
+                    className="inline-flex items-center gap-1 rounded-full bg-[#1B365D] px-3 py-1 text-xs font-semibold text-white shadow-sm transition hover:bg-[#142A4A]"
                   >
-                    <FolderPlus className="h-3.5 w-3.5" />
-                    <span>Agregar partida</span>
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Partida</span>
                   </button>
                   <button
                     type="button"
                     onClick={addItemRow}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-[#007AFF] hover:underline"
+                    className="inline-flex items-center gap-1 rounded-full bg-[#007AFF] px-3 py-1 text-xs font-semibold text-white shadow-sm transition hover:bg-[#0066D6]"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    <span>Agregar línea</span>
+                    <span>Línea</span>
                   </button>
                 </div>
               )}
             </div>
 
-            <div className="hidden grid-cols-12 gap-2 px-2 pb-1.5 text-[11px] font-semibold text-[#6E6E73] sm:grid">
+            <div className="hidden grid-cols-12 gap-2 px-2 pb-1 text-[11px] font-semibold text-[#6E6E73] sm:grid">
               <div className="col-span-5">Item / Descripción</div>
               <div className="col-span-1 text-center">Unid.</div>
               <div className="col-span-2 text-right">Cantidad</div>
@@ -2015,22 +2091,20 @@ export const QuotesPage: React.FC = () => {
                         </div>
                       )}
 
-                      <div className="rounded-xl border border-black/[0.07] bg-[#FAFAFC] p-2">
-                        {item.apuCode && (
-                          <div className="mb-1.5 flex items-center gap-1.5">
-                            <span className="rounded bg-[#007AFF]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#007AFF]">
-                              {item.apuCode}
-                            </span>
-                          </div>
-                        )}
+                      <div className="rounded-xl border border-black/[0.07] bg-white p-2">
                         <div className="grid grid-cols-12 items-center gap-2">
                           <div className="col-span-12 flex items-center gap-1.5 sm:col-span-5">
                             <span className="inline-flex min-w-[28px] shrink-0 justify-center rounded-md bg-black/[0.06] px-1.5 py-1 text-[10px] font-bold text-[#48484A]">
                               {displayCode}
                             </span>
+                            {item.apuCode && (
+                              <span className="shrink-0 rounded-full bg-[#5856D6] px-2 py-0.5 text-[10px] font-bold text-white">
+                                {item.apuCode}
+                              </span>
+                            )}
                             <input
                               disabled={isFormReadOnly}
-                              className="mac-input !py-1.5 text-xs"
+                              className="mac-input min-w-0 flex-1 !py-1.5 text-xs"
                               placeholder="Descripción de la subpartida o servicio"
                               value={item.description}
                               onChange={(e) => updateItem(idx, { description: e.target.value })}
@@ -2106,170 +2180,135 @@ export const QuotesPage: React.FC = () => {
                 });
               })()}
             </div>
-          </div>
+          </section>
 
-          {/* Totales y notas */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
-            <div className="space-y-3 sm:col-span-7">
-              <div className={`grid grid-cols-1 gap-3 ${admin ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
-                {admin && (
+          {/* 3. Condiciones económicas y resumen */}
+          <section className="space-y-3 rounded-2xl border border-black/[0.07] bg-[#FAFAFC] p-4">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#6E6E73]">
+              <Calculator className="h-3.5 w-3.5 text-[#007AFF]" />
+              <span>3. Condiciones económicas y resumen</span>
+            </div>
+
+            <div className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-12">
+              <div className="rounded-xl border border-black/[0.07] bg-white p-4 sm:col-span-7">
+                <h3 className="mb-3 text-xs font-semibold text-[#1D1D1F]">
+                  Parámetros económicos
+                </h3>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {admin && (
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                        Utilidades (%)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.5"
+                        disabled={isFormReadOnly}
+                        className="mac-input"
+                        placeholder="0"
+                        value={form.profitMarginPercent}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            profitMarginPercent: e.target.value,
+                          })
+                        }
+                      />
+                    </div>
+                  )}
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[#48484A]">
-                      Utilidades (%)
+                      Descuento (%)
                     </label>
                     <input
                       type="number"
                       min={0}
-                      step="0.5"
+                      max={100}
                       disabled={isFormReadOnly}
                       className="mac-input"
-                      placeholder=""
-                      value={form.profitMarginPercent}
+                      placeholder="0"
+                      value={form.discountPercent}
                       onChange={(e) =>
-                        setForm({
-                          ...form,
-                          profitMarginPercent: e.target.value,
-                        })
+                        setForm({ ...form, discountPercent: e.target.value })
                       }
                     />
                   </div>
-                )}
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#48484A]">
-                    Descuento (%)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    disabled={isFormReadOnly}
-                    className="mac-input"
-                    placeholder=""
-                    value={form.discountPercent}
-                    onChange={(e) =>
-                      setForm({ ...form, discountPercent: e.target.value })
-                    }
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#48484A]">
-                    IVA (%)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    disabled={isFormReadOnly || !admin}
-                    className="mac-input"
-                    value={form.taxPercent}
-                    onChange={(e) =>
-                      setForm({ ...form, taxPercent: Number(e.target.value) || 0 })
-                    }
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#48484A]">
-                    Anticipo (%) — Pág. 2 PDF
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="any"
-                    disabled={isFormReadOnly}
-                    className="mac-input"
-                    placeholder="40"
-                    value={form.advancePercent}
-                    onChange={(e) =>
-                      setForm({ ...form, advancePercent: e.target.value })
-                    }
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#48484A]">
-                    Plazo estimado — Pág. 2 PDF
-                  </label>
-                  <input
-                    disabled={isFormReadOnly}
-                    className="mac-input"
-                    placeholder="Ej: 2 días hábiles"
-                    value={form.estimatedDuration}
-                    onChange={(e) =>
-                      setForm({ ...form, estimatedDuration: e.target.value })
-                    }
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                  <label className="block text-xs font-medium text-[#48484A]">
-                    Notas y condiciones comerciales
-                  </label>
-                  {!isFormReadOnly && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (
-                          form.notes.trim() &&
-                          form.notes.trim() !== DEFAULT_QUOTE_TERMS_TEMPLATE.trim() &&
-                          !window.confirm(
-                            '¿Reemplazar las condiciones actuales por la plantilla estándar numerada (14 cláusulas)?',
-                          )
-                        ) {
-                          return;
-                        }
-                        setForm({ ...form, notes: DEFAULT_QUOTE_TERMS_TEMPLATE });
-                      }}
-                      className="text-[11px] font-semibold text-[#007AFF] hover:underline"
-                    >
-                      Cargar plantilla estándar
-                    </button>
-                  )}
-                </div>
-                <textarea
-                  rows={4}
-                  disabled={isFormReadOnly}
-                  className="mac-input"
-                  value={form.notes}
-                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                />
-                <p className="mt-1 text-[10px] text-[#8E8E93]">
-                  Cada línea con formato &ldquo;Título: texto&rdquo; se numera automáticamente en la página 2 del PDF.
-                </p>
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-black/[0.07] bg-[#F5F5F7] p-4 sm:col-span-5">
-              <div className="space-y-2 text-xs">
-                <div className="flex justify-between text-[#48484A]">
-                  <span>Subtotal</span>
-                  <span>{formatCLP(liveTotals.subtotal)}</span>
-                </div>
-                {admin && (
-                  <div className="flex justify-between text-[#1E7E34]">
-                    <span>Utilidades ({liveTotals.profitMarginPercent}%)</span>
-                    <span>+{formatCLP(liveTotals.profitAmount)}</span>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                      IVA (%)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      disabled={isFormReadOnly || !admin}
+                      className="mac-input"
+                      value={form.taxPercent}
+                      onChange={(e) =>
+                        setForm({ ...form, taxPercent: Number(e.target.value) || 0 })
+                      }
+                    />
                   </div>
-                )}
-                {liveTotals.discountPercent > 0 && (
-                  <div className="flex justify-between text-[#C92A22]">
-                    <span>Descuento ({liveTotals.discountPercent}%)</span>
-                    <span>-{formatCLP(liveTotals.discountAmount)}</span>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#48484A]">
+                      Anticipo (%)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="any"
+                      disabled={isFormReadOnly}
+                      className="mac-input"
+                      placeholder="40"
+                      value={form.advancePercent}
+                      onChange={(e) =>
+                        setForm({ ...form, advancePercent: e.target.value })
+                      }
+                    />
+                    <p className="mt-1 text-[11px] text-[#6E6E73]">
+                      {parsedAdvance > 0
+                        ? `Equivalente a ${formatCLP(advanceAmountCLP)}`
+                        : 'Sin anticipo configurado'}
+                    </p>
                   </div>
-                )}
-                <div className="flex justify-between text-[#48484A]">
-                  <span>Neto</span>
-                  <span>{formatCLP(liveTotals.netTotal)}</span>
                 </div>
-                <div className="flex justify-between text-[#48484A]">
-                  <span>IVA ({liveTotals.taxPercent}%)</span>
-                  <span>{formatCLP(liveTotals.taxAmount)}</span>
+              </div>
+
+              <div className="flex flex-col justify-between rounded-xl border border-black/[0.07] bg-[#F5F5F7] p-4 sm:col-span-5">
+                <div>
+                  <h3 className="mb-2.5 text-xs font-semibold text-[#1D1D1F]">
+                    Resumen CLP
+                  </h3>
+                  <div className="space-y-2 text-xs">
+                    <div className="flex justify-between text-[#48484A]">
+                      <span>Subtotal</span>
+                      <span>{formatCLP(liveTotals.subtotal)}</span>
+                    </div>
+                    {admin && (
+                      <div className="flex justify-between text-[#1E7E34]">
+                        <span>Utilidades ({liveTotals.profitMarginPercent}%)</span>
+                        <span>+{formatCLP(liveTotals.profitAmount)}</span>
+                      </div>
+                    )}
+                    {liveTotals.discountPercent > 0 && (
+                      <div className="flex justify-between text-[#C92A22]">
+                        <span>Descuento ({liveTotals.discountPercent}%)</span>
+                        <span>-{formatCLP(liveTotals.discountAmount)}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between text-[#48484A]">
+                      <span>Neto</span>
+                      <span>{formatCLP(liveTotals.netTotal)}</span>
+                    </div>
+                    <div className="flex justify-between text-[#48484A]">
+                      <span>IVA ({liveTotals.taxPercent}%)</span>
+                      <span>{formatCLP(liveTotals.taxAmount)}</span>
+                    </div>
+                  </div>
                 </div>
-                <div className="border-t border-black/10 pt-2.5">
+                <div className="mt-3 border-t border-black/10 pt-2.5">
                   <div className="flex items-baseline justify-between">
                     <span className="text-xs font-semibold text-[#1D1D1F]">TOTAL CLP</span>
                     <span className="text-lg font-bold tracking-tight text-[#007AFF]">
@@ -2279,57 +2318,68 @@ export const QuotesPage: React.FC = () => {
                 </div>
               </div>
             </div>
-          </div>
+          </section>
 
-          {/* Documentos adjuntos opcionales */}
-          <DocumentAttachmentsSection
-            attachments={form.attachments}
-            folder="quotes"
-            editable={!isFormReadOnly}
-            uploadedBy={currentUser.id}
-            title="Documentos adjuntos (opcional)"
-            subtitle="Planos DWG, especificaciones Word, PDF, Excel o imágenes asociadas a la cotización."
-            emptyText="Aún no has adjuntado documentos. Si esta cotización se aprueba y se convierte en proyecto, los archivos estarán disponibles allí."
-            onChange={(next) => setForm((prev) => ({ ...prev, attachments: next }))}
-            onUploaded={(added) => {
-              sessionUploadedPathsRef.current.push(...added.map((a) => a.storagePath));
-            }}
-            onError={(msg) => notify(msg, 'error')}
-          />
+          {/* 4. Condiciones comerciales y adjuntos */}
+          <section className="space-y-3 rounded-2xl border border-black/[0.07] bg-[#FAFAFC] p-4">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#6E6E73]">
+              <ScrollText className="h-3.5 w-3.5 text-[#007AFF]" />
+              <span>4. Condiciones comerciales y adjuntos</span>
+            </div>
 
-          <div className="flex flex-wrap justify-end gap-2 border-t border-black/[0.07] pt-3">
-            <button
-              type="button"
-              onClick={closeQuoteEditor}
-              className="mac-btn-secondary"
-            >
-              Cerrar
-            </button>
-
-            {!isFormReadOnly && (
-              <>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => void handleSave(false)}
-                  className="mac-btn-secondary"
-                >
-                  {saving ? 'Guardando…' : 'Guardar borrador'}
-                </button>
-                {(!editingQuote || canSubmitQuoteForReview(currentUser, editingQuote)) && (
+            <div>
+              <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                <label className="block text-xs font-medium text-[#48484A]">
+                  Notas y condiciones comerciales
+                </label>
+                {!isFormReadOnly && (
                   <button
                     type="button"
-                    disabled={saving}
-                    onClick={() => void handleSave(true)}
-                    className="mac-btn-primary"
+                    onClick={() => {
+                      if (
+                        form.notes.trim() &&
+                        form.notes.trim() !== DEFAULT_QUOTE_TERMS_TEMPLATE.trim() &&
+                        !window.confirm(
+                          '¿Reemplazar las condiciones actuales por la plantilla estándar numerada (14 cláusulas)?',
+                        )
+                      ) {
+                        return;
+                      }
+                      setForm({ ...form, notes: DEFAULT_QUOTE_TERMS_TEMPLATE });
+                    }}
+                    className="text-[11px] font-semibold text-[#007AFF] hover:underline"
                   >
-                    <Send className="h-3.5 w-3.5" />
-                    <span>Guardar y enviar a revisión</span>
+                    Cargar plantilla estándar
                   </button>
                 )}
-              </>
-            )}
-          </div>
+              </div>
+              <textarea
+                rows={4}
+                disabled={isFormReadOnly}
+                className="mac-input"
+                value={form.notes}
+                onChange={(e) => setForm({ ...form, notes: e.target.value })}
+              />
+              <p className="mt-1 text-[10px] text-[#8E8E93]">
+                Cada línea con formato &ldquo;Título: texto&rdquo; se numera automáticamente en la página 2 del PDF.
+              </p>
+            </div>
+
+            <DocumentAttachmentsSection
+              attachments={form.attachments}
+              folder="quotes"
+              editable={!isFormReadOnly}
+              uploadedBy={currentUser.id}
+              title="Documentos adjuntos (opcional)"
+              subtitle="Planos DWG, especificaciones Word, PDF, Excel o imágenes asociadas a la cotización."
+              emptyText="Aún no has adjuntado documentos. Si esta cotización se aprueba y se convierte en proyecto, los archivos estarán disponibles allí."
+              onChange={(next) => setForm((prev) => ({ ...prev, attachments: next }))}
+              onUploaded={(added) => {
+                sessionUploadedPathsRef.current.push(...added.map((a) => a.storagePath));
+              }}
+              onError={(msg) => notify(msg, 'error')}
+            />
+          </section>
         </div>
       </Modal>
 
