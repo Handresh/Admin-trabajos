@@ -136,6 +136,7 @@ export const QuotesPage: React.FC = () => {
   const [apuSearch, setApuSearch] = useState('');
   const [apuEditorOpen, setApuEditorOpen] = useState(false);
   const [editingApu, setEditingApu] = useState<Apu | null>(null);
+  const [duplicatingApu, setDuplicatingApu] = useState<Apu | null>(null);
   const [apuPickerOpen, setApuPickerOpen] = useState(false);
   const [materialSearch, setMaterialSearch] = useState('');
   const [materialEditorOpen, setMaterialEditorOpen] = useState(false);
@@ -537,6 +538,30 @@ export const QuotesPage: React.FC = () => {
     .map((item) => item.apuId)
     .filter((id): id is string => Boolean(id));
 
+  const openCreateApu = () => {
+    setEditingApu(null);
+    setDuplicatingApu(null);
+    setApuEditorOpen(true);
+  };
+
+  const openEditApu = (apu: Apu) => {
+    setDuplicatingApu(null);
+    setEditingApu(apu);
+    setApuEditorOpen(true);
+  };
+
+  const openDuplicateApu = (apu: Apu) => {
+    setEditingApu(null);
+    setDuplicatingApu(apu);
+    setApuEditorOpen(true);
+  };
+
+  const closeApuEditor = () => {
+    setApuEditorOpen(false);
+    setEditingApu(null);
+    setDuplicatingApu(null);
+  };
+
   const handleSaveApu = async (input: ApuInput, existingId?: string) => {
     if (existingId) {
       await updateApu(existingId, input);
@@ -838,10 +863,7 @@ export const QuotesPage: React.FC = () => {
         {sectionTab === 'apus' && manageApus && (
           <button
             type="button"
-            onClick={() => {
-              setEditingApu(null);
-              setApuEditorOpen(true);
-            }}
+            onClick={openCreateApu}
             className="mac-btn-primary !bg-[#5856D6] hover:!bg-[#4745B8]"
           >
             <Plus className="h-4 w-4" />
@@ -1346,10 +1368,7 @@ export const QuotesPage: React.FC = () => {
                 manageApus ? (
                   <button
                     type="button"
-                    onClick={() => {
-                      setEditingApu(null);
-                      setApuEditorOpen(true);
-                    }}
+                    onClick={openCreateApu}
                     className="mac-btn-primary"
                   >
                     <Plus className="h-4 w-4" />
@@ -1377,10 +1396,7 @@ export const QuotesPage: React.FC = () => {
                     {filteredApus.map((apu) => (
                       <tr
                         key={apu.id}
-                        onClick={() => {
-                          setEditingApu(apu);
-                          setApuEditorOpen(true);
-                        }}
+                        onClick={() => openEditApu(apu)}
                         className="cursor-pointer transition hover:bg-[#007AFF]/[0.03]"
                       >
                         <td className="px-4 py-3.5 font-semibold text-[#5856D6]">
@@ -1409,10 +1425,7 @@ export const QuotesPage: React.FC = () => {
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => {
-                                setEditingApu(apu);
-                                setApuEditorOpen(true);
-                              }}
+                              onClick={() => openEditApu(apu)}
                               className="mac-btn-secondary !p-2"
                               title={manageApus ? 'Editar APU' : 'Ver detalle APU'}
                               aria-label={manageApus ? 'Editar APU' : 'Ver detalle APU'}
@@ -1423,6 +1436,17 @@ export const QuotesPage: React.FC = () => {
                                 <Eye className="h-3.5 w-3.5" />
                               )}
                             </button>
+                            {manageApus && (
+                              <button
+                                type="button"
+                                onClick={() => openDuplicateApu(apu)}
+                                className="mac-btn-secondary !p-2"
+                                title="Duplicar APU"
+                                aria-label="Duplicar APU"
+                              >
+                                <CopyPlus className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                             {manageApus && (
                               <button
                                 type="button"
@@ -2467,13 +2491,15 @@ export const QuotesPage: React.FC = () => {
       <ApuEditorModal
         open={apuEditorOpen}
         apu={editingApu}
+        duplicateFrom={duplicatingApu}
         existingApus={workspace.apus}
         materials={workspace.materials}
         equipmentItems={workspace.equipmentItems ?? []}
         laborItems={workspace.laborItems}
         readOnly={!manageApus}
-        onClose={() => setApuEditorOpen(false)}
+        onClose={closeApuEditor}
         onSave={handleSaveApu}
+        onDuplicate={manageApus ? openDuplicateApu : undefined}
         onDelete={async (apu) => {
           await deleteApu(apu.id);
         }}

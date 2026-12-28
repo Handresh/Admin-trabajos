@@ -125,6 +125,8 @@ import {
 } from '../materialHelpers';
 import {
   APU_COMMON_UNITS,
+  buildDuplicatedApuInput,
+  buildDuplicateApuName,
   calculateApuQuantityFromYield,
   calculateApuTotals,
   parseDecimalInput,
@@ -5056,5 +5058,128 @@ describe('Cálculo de Cantidad en APU desde Rendimiento', () => {
     ]);
     expect(totals.resourcesWithSubtotal[0].quantity).toBe(0.02);
     expect(totals.resourcesWithSubtotal[0].subtotal).toBe(200);
+  });
+});
+
+describe('Duplicación de APUs', () => {
+  it('genera nombres de copia correlativos sin acumular sufijos repetidos', () => {
+    expect(buildDuplicateApuName('Punto eléctrico', ['Punto eléctrico'])).toBe(
+      'Punto eléctrico (Copia)',
+    );
+    expect(
+      buildDuplicateApuName('Punto eléctrico', [
+        'Punto eléctrico',
+        'punto eléctrico (copia)',
+      ]),
+    ).toBe('Punto eléctrico (Copia 2)');
+    expect(
+      buildDuplicateApuName('Punto eléctrico (Copia)', [
+        'Punto eléctrico',
+        'Punto eléctrico (Copia)',
+        'Punto eléctrico (Copia 2)',
+      ]),
+    ).toBe('Punto eléctrico (Copia 3)');
+  });
+
+  it('clona un APU con código nuevo y recursos independientes sin modificar el original', async () => {
+    const sourceApu: Apu = {
+      id: 'apu-src-1',
+      code: 'APU-ELE-001',
+      name: 'Instalación enchufe doble',
+      unit: 'Unid',
+      category: 'Eléctrico',
+      description: 'Incluye canalización y cableado',
+      resources: [
+        {
+          id: 'res-src-1',
+          category: 'materiales',
+          description: 'Cable EVA 2.5mm',
+          unit: 'ml',
+          quantity: 0.025,
+          wastePercent: 5,
+          unitPrice: 1200,
+          subtotal: 32,
+          materialId: 'mat-1',
+          equipmentItemId: null,
+          laborItemId: null,
+        },
+        {
+          id: 'res-src-2',
+          category: 'equipos',
+          description: 'Taladro percutor',
+          unit: 'hr',
+          quantity: 0.5,
+          wastePercent: 0,
+          unitPrice: 4000,
+          subtotal: 2000,
+          materialId: null,
+          equipmentItemId: 'eqp-1',
+          laborItemId: null,
+        },
+        {
+          id: 'res-src-3',
+          category: 'mano_obra',
+          description: 'Maestro eléctrico',
+          unit: 'hr',
+          quantity: 1,
+          wastePercent: 0,
+          unitPrice: 12000,
+          subtotal: 12000,
+          materialId: null,
+          equipmentItemId: null,
+          laborItemId: 'lab-1',
+        },
+      ],
+      materialsTotal: 32,
+      laborTotal: 12000,
+      equipmentTotal: 2000,
+      otherTotal: 0,
+      unitPrice: 14032,
+      createdBy: adminUser.id,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+
+    const draft = buildDuplicatedApuInput(sourceApu, [sourceApu]);
+    expect(draft.code).toBe('APU-ELE-002');
+    expect(draft.name).toBe('Instalación enchufe doble (Copia)');
+    expect(draft.unit).toBe('Unid');
+    expect(draft.category).toBe('Eléctrico');
+    expect(draft.description).toBe('Incluye canalización y cableado');
+    expect(draft.resources).toHaveLength(3);
+    expect(draft.resources[0].id).toBeUndefined();
+    expect(draft.resources[0]).toMatchObject({
+      category: 'materiales',
+      quantity: 0.025,
+      wastePercent: 5,
+      unitPrice: 1200,
+      materialId: 'mat-1',
+    });
+    expect(draft.resources[1].equipmentItemId).toBe('eqp-1');
+    expect(draft.resources[2].laborItemId).toBe('lab-1');
+
+    const state = { apus: [sourceApu] };
+    const repo = {
+      mode: 'local',
+      getSnapshot: async () => state,
+      saveApu: async (apu: Apu) => {
+        state.apus.push(apu);
+        return apu;
+      },
+    } as unknown as DataRepository;
+    const useCases = new AppUseCases(repo);
+
+    const created = await useCases.createApu(adminUser, {
+      ...draft,
+      name: 'Instalación enchufe triple',
+    });
+
+    expect(state.apus).toHaveLength(2);
+    expect(created.id).not.toBe(sourceApu.id);
+    expect(created.code).toBe('APU-ELE-002');
+    expect(created.name).toBe('Instalación enchufe triple');
+    expect(created.resources[0].id).not.toBe(sourceApu.resources[0].id);
+    expect(sourceApu.name).toBe('Instalación enchufe doble');
+    expect(sourceApu.code).toBe('APU-ELE-001');
   });
 });

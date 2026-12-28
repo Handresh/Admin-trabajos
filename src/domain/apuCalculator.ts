@@ -1,5 +1,5 @@
 import { roundCLP } from './currency';
-import type { ApuInput, ApuResource, ApuResourceCategory, ApuResourceInput } from './types';
+import type { Apu, ApuInput, ApuResource, ApuResourceCategory, ApuResourceInput } from './types';
 
 export const APU_RESOURCE_CATEGORY_LABELS: Record<ApuResourceCategory, string> = {
   materiales: 'Materiales',
@@ -69,6 +69,50 @@ export function generateNextApuCode(category: string, existingCodes: string[]): 
   }
 
   return `APU-${prefix}-${String(maxSeq + 1).padStart(3, '0')}`;
+}
+
+export function buildDuplicateApuName(sourceName: string, existingNames: string[]): string {
+  const cleaned = sourceName.trim().replace(/\s*\(Copia(?:\s+\d+)?\)\s*$/i, '').trim();
+  const baseName = cleaned || sourceName.trim() || 'APU';
+  const taken = new Set(existingNames.map((n) => n.trim().toLowerCase()));
+
+  const firstCandidate = `${baseName} (Copia)`;
+  if (!taken.has(firstCandidate.toLowerCase())) {
+    return firstCandidate;
+  }
+
+  let index = 2;
+  while (taken.has(`${baseName} (Copia ${index})`.toLowerCase())) {
+    index += 1;
+  }
+  return `${baseName} (Copia ${index})`;
+}
+
+export function buildDuplicatedApuInput(source: Apu, existingApus: Apu[]): ApuInput {
+  return {
+    code: generateNextApuCode(
+      source.category,
+      existingApus.map((a) => a.code),
+    ),
+    name: buildDuplicateApuName(
+      source.name,
+      existingApus.map((a) => a.name),
+    ),
+    unit: source.unit,
+    category: source.category,
+    description: source.description,
+    resources: source.resources.map((r) => ({
+      category: r.category,
+      description: r.description,
+      unit: r.unit,
+      quantity: r.quantity,
+      wastePercent: r.wastePercent ?? 0,
+      unitPrice: r.unitPrice,
+      materialId: r.materialId ?? null,
+      laborItemId: r.laborItemId ?? null,
+      equipmentItemId: r.equipmentItemId ?? null,
+    })),
+  };
 }
 
 export interface ApuTotalsResult {

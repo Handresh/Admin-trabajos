@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { CopyPlus, Plus, Trash2 } from 'lucide-react';
 import {
   APU_COMMON_CATEGORIES,
   APU_COMMON_UNITS,
   APU_RESOURCE_CATEGORY_LABELS,
   APU_RESOURCE_CATEGORY_ORDER,
+  buildDuplicatedApuInput,
   calculateApuQuantityFromYield,
   calculateApuTotals,
   generateNextApuCode,
@@ -32,6 +33,7 @@ import { Modal } from './Modal';
 interface ApuEditorModalProps {
   open: boolean;
   apu: Apu | null;
+  duplicateFrom?: Apu | null;
   existingApus: Apu[];
   materials: Material[];
   equipmentItems: EquipmentItem[];
@@ -40,6 +42,7 @@ interface ApuEditorModalProps {
   onClose: () => void;
   onSave: (input: ApuInput, existingId?: string) => Promise<void>;
   onDelete?: (apu: Apu) => Promise<void>;
+  onDuplicate?: (apu: Apu) => void;
 }
 
 interface EditableApuResource extends ApuResourceInput {
@@ -61,6 +64,7 @@ const createEmptyResource = (): EditableApuResource => ({
 export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
   open,
   apu,
+  duplicateFrom = null,
   existingApus,
   materials,
   equipmentItems,
@@ -69,6 +73,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
   onClose,
   onSave,
   onDelete,
+  onDuplicate,
 }) => {
   const [name, setName] = useState('');
   const [unit, setUnit] = useState('Unid');
@@ -76,6 +81,8 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
   const [description, setDescription] = useState('');
   const [resources, setResources] = useState<EditableApuResource[]>([createEmptyResource()]);
   const [saving, setSaving] = useState(false);
+  const existingApusRef = useRef(existingApus);
+  existingApusRef.current = existingApus;
 
   useEffect(() => {
     if (!open) return;
@@ -102,6 +109,29 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
             }))
           : [createEmptyResource()],
       );
+    } else if (duplicateFrom) {
+      const draft = buildDuplicatedApuInput(duplicateFrom, existingApusRef.current);
+      setName(draft.name);
+      setUnit(draft.unit);
+      setCategory(draft.category);
+      setDescription(draft.description);
+      setResources(
+        draft.resources.length > 0
+          ? draft.resources.map((r) => ({
+              category: r.category,
+              description: r.description,
+              unit: r.unit,
+              quantity: r.quantity,
+              quantityText: r.quantity > 0 ? String(r.quantity) : '',
+              wastePercent: r.wastePercent ?? 0,
+              wasteText: r.wastePercent && r.wastePercent > 0 ? String(r.wastePercent) : '',
+              unitPrice: r.unitPrice,
+              materialId: r.materialId ?? null,
+              laborItemId: r.laborItemId ?? null,
+              equipmentItemId: r.equipmentItemId ?? null,
+            }))
+          : [createEmptyResource()],
+      );
     } else {
       setName('');
       setUnit('Unid');
@@ -109,7 +139,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
       setDescription('');
       setResources([createEmptyResource()]);
     }
-  }, [open, apu]);
+  }, [open, apu, duplicateFrom]);
 
   const autoCode = useMemo(() => {
     const otherCodes = existingApus
@@ -205,17 +235,31 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
       title={
         apu
           ? `${readOnly ? 'Detalle APU' : 'Editar APU'} — ${autoCode}`
-          : 'Nuevo APU (Análisis de Precio Unitario)'
+          : duplicateFrom
+            ? `Duplicar APU — ${autoCode}`
+            : 'Nuevo APU (Análisis de Precio Unitario)'
       }
       subtitle={
         readOnly
           ? 'Vista de solo lectura. Puedes agregar este APU al armar tus presupuestos.'
-          : 'El código se genera automáticamente según la categoría (ej. APU-GAS-001).'
+          : duplicateFrom
+            ? `Copia basada en ${duplicateFrom.code} (${duplicateFrom.name}). Edita el nombre o los recursos y guarda como nuevo APU.`
+            : 'El código se genera automáticamente según la categoría (ej. APU-GAS-001).'
       }
       maxWidthClass="max-w-5xl"
       footer={
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
+          <div className="flex flex-wrap items-center gap-2">
+            {apu && !readOnly && onDuplicate && (
+              <button
+                type="button"
+                onClick={() => onDuplicate(apu)}
+                className="mac-btn-secondary !px-3 !py-1.5 text-xs"
+              >
+                <CopyPlus className="h-3.5 w-3.5" />
+                <span>Duplicar APU</span>
+              </button>
+            )}
             {apu && !readOnly && onDelete && (
               <button
                 type="button"
@@ -242,7 +286,13 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                 disabled={saving}
                 className="mac-btn-primary"
               >
-                {saving ? 'Guardando…' : apu ? 'Guardar cambios' : 'Guardar APU'}
+                {saving
+                  ? 'Guardando…'
+                  : apu
+                    ? 'Guardar cambios'
+                    : duplicateFrom
+                      ? 'Guardar copia'
+                      : 'Guardar APU'}
               </button>
             )}
           </div>
