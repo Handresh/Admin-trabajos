@@ -4815,6 +4815,76 @@ describe('Maquetación PDF estilo MAELSTROM', () => {
       },
     );
     expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(2);
+    const pdfRaw = doc.output('datauristring');
+    expect(pdfRaw.length).toBeGreaterThan(2000);
+    // Verificar que el texto de encabezado y pie esté presente en el contenido del PDF
+    const page1Content = (doc.internal as unknown as { pages: string[][] }).pages[1].join('\n');
+    expect(page1Content).toContain('MAELSTROM');
+    expect(page1Content).toContain('RUT: 76.647.608-2');
+    expect(page1Content).toContain('contacto@maelstrom.cl');
+    expect(page1Content).toContain('Valdivia #300, oficina 1003');
+    expect(page1Content).toContain('+56 43 263 8191');
+    // También comprobar dirección larga en el pie sin errores
+    const longFooterDoc = buildQuotePdfDocument(
+      {
+        id: 'q-long-footer',
+        quoteNumber: 'COT-2026-0099',
+        clientId: 'c-1',
+        title: 'Prueba pie largo',
+        description: '',
+        status: 'borrador',
+        validUntil: '2026-12-30',
+        currency: 'CLP',
+        items: [
+          {
+            id: 'i1',
+            description: 'Servicio general',
+            quantity: 1,
+            unit: 'GL',
+            unitPrice: 50000,
+            subtotal: 50000,
+          },
+        ],
+        subtotal: 50000,
+        profitMarginPercent: 0,
+        profitAmount: 0,
+        discountPercent: 0,
+        discountAmount: 0,
+        netTotal: 50000,
+        taxPercent: 19,
+        taxAmount: 9500,
+        total: 59500,
+        notes: '',
+        attachments: [],
+        createdBy: 'u-admin',
+        approvedBy: null,
+        convertedProjectId: null,
+        versionGroupId: 'q-long-footer',
+        versionNumber: 1,
+        parentQuoteId: null,
+        createdAt: '2026-11-19T12:00:00Z',
+        updatedAt: '2026-11-19T12:00:00Z',
+      },
+      undefined,
+      {
+        id: 'co-2',
+        companyName: 'ERICK ORTIZ INGENIERIA E.I.R.L.',
+        rut: '76.647.608-2',
+        address:
+          'Avenida Libertador Bernardo O Higgins #1234, Edificio Corporativo Torre Norte, Oficina 1003, Los Ángeles, Región del Biobío, Chile',
+        phone: '+56 43 263 8191',
+        email: 'contacto@mstm.cl',
+        defaultTaxPercent: 19,
+        defaultQuoteNotes: '',
+        updatedAt: '2026-11-19T12:00:00Z',
+      },
+    );
+    expect(longFooterDoc.getNumberOfPages()).toBe(1);
+    const longPage1 = (longFooterDoc.internal as unknown as { pages: string[][] }).pages[1].join('\n');
+    expect(longPage1).toContain('ERICK ORTIZ INGENIERIA E.I.R.L.');
+    expect(longPage1).toContain('RUT: 76.647.608-2');
+    expect(longPage1).toContain('contacto@mstm.cl');
+    expect(longPage1).toContain('+56 43 263 8191');
   });
 });
 

@@ -793,7 +793,7 @@ export function buildQuotePdfDocument(
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 13;
   const contentWidth = pageWidth - margin * 2;
-  const safeBottomY = pageHeight - 17;
+  const safeBottomY = pageHeight - 20;
   const newPageTopY = 20;
 
   // =========================================================================
@@ -805,24 +805,39 @@ export function buildQuotePdfDocument(
 
   let leftY = drawCompanyLogo(doc, company, margin, 9.5, Math.min(leftMaxW, 82));
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.2);
-  doc.setTextColor(...TEXT_DARK);
-  const companyContactRows: Array<{ icon: IconKind; text: string }> = [];
+  const companyHeaderRows: Array<{
+    icon: IconKind;
+    text: string;
+    bold?: boolean;
+    color: RGB;
+  }> = [];
+  if (company.companyName?.trim()) {
+    companyHeaderRows.push({
+      icon: 'bank',
+      text: company.companyName.trim(),
+      bold: true,
+      color: NAVY,
+    });
+  }
   if (company.rut?.trim()) {
-    companyContactRows.push({ icon: 'idCard', text: `RUT: ${company.rut.trim()}` });
+    companyHeaderRows.push({
+      icon: 'idCard',
+      text: `RUT: ${company.rut.trim()}`,
+      color: TEXT_DARK,
+    });
   }
-  if (company.address?.trim()) {
-    companyContactRows.push({ icon: 'pin', text: company.address.trim() });
-  }
-  if (company.phone?.trim()) {
-    companyContactRows.push({ icon: 'phone', text: `Contacto: ${company.phone.trim()}` });
-  }
-  if (!company.phone?.trim() && company.email?.trim()) {
-    companyContactRows.push({ icon: 'mail', text: company.email.trim() });
+  if (company.email?.trim()) {
+    companyHeaderRows.push({
+      icon: 'mail',
+      text: company.email.trim(),
+      color: TEXT_DARK,
+    });
   }
 
-  for (const row of companyContactRows) {
+  for (const row of companyHeaderRows) {
+    doc.setFont('helvetica', row.bold ? 'bold' : 'normal');
+    doc.setFontSize(8.2);
+    doc.setTextColor(...row.color);
     const parts = doc.splitTextToSize(row.text, leftMaxW - 5) as string[];
     drawIcon(doc, row.icon, margin + 0.2, leftY - 2.4, 3.1, NAVY_MID);
     parts.forEach((part) => {
@@ -1062,7 +1077,7 @@ export function buildQuotePdfDocument(
 
   autoTable(doc, {
     startY: currentY,
-    margin: { left: margin, right: margin, top: 19, bottom: 18 },
+    margin: { left: margin, right: margin, top: 19, bottom: 20 },
     head: [['ITEM', 'PARTIDA / SUBPARTIDA', 'CANT', 'UNID', 'P.U.', 'TOTAL']],
     body: bodyRows,
     styles: {
@@ -1321,13 +1336,54 @@ export function buildQuotePdfDocument(
     // Línea horizontal inferior izquierda
     doc.setDrawColor(...NAVY_LINE);
     doc.setLineWidth(0.55);
-    doc.line(margin, pageHeight - 9.2, pageWidth * 0.67, pageHeight - 9.2);
+    doc.line(margin, pageHeight - 13.5, pageWidth * 0.67, pageHeight - 13.5);
+
+    // Dirección y teléfono en el pie de página
+    const footerAddress = company.address?.trim() || '';
+    const footerPhone = company.phone?.trim() || '';
+    if (footerAddress || footerPhone) {
+      const footerMaxW = pageWidth - margin * 2 - 22;
+      const iconSize = 2.9;
+      const iconGap = 4.2;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.4);
+      doc.setTextColor(...TEXT_MUTED);
+
+      if (footerAddress && footerPhone) {
+        const addrBlockW = iconGap + doc.getTextWidth(footerAddress);
+        const phoneBlockW = iconGap + doc.getTextWidth(footerPhone);
+        if (addrBlockW + 7 + phoneBlockW <= footerMaxW) {
+          const lineY = pageHeight - 7.8;
+          drawIcon(doc, 'pin', margin, lineY - 2.2, iconSize, NAVY_MID);
+          doc.text(footerAddress, margin + iconGap, lineY);
+          const phoneX = margin + addrBlockW + 7;
+          drawIcon(doc, 'phone', phoneX, lineY - 2.2, iconSize, NAVY_MID);
+          doc.text(footerPhone, phoneX + iconGap, lineY);
+        } else {
+          const addrLineY = pageHeight - 9.4;
+          const addrLines = doc.splitTextToSize(footerAddress, footerMaxW - iconGap) as string[];
+          drawIcon(doc, 'pin', margin, addrLineY - 2.2, iconSize, NAVY_MID);
+          doc.text(addrLines[0] ?? footerAddress, margin + iconGap, addrLineY);
+
+          const phoneLineY = pageHeight - 5.4;
+          drawIcon(doc, 'phone', margin, phoneLineY - 2.2, iconSize, NAVY_MID);
+          doc.text(footerPhone, margin + iconGap, phoneLineY);
+        }
+      } else {
+        const lineY = pageHeight - 7.8;
+        const onlyIcon: IconKind = footerAddress ? 'pin' : 'phone';
+        const onlyText = footerAddress || footerPhone;
+        const lines = doc.splitTextToSize(onlyText, footerMaxW - iconGap) as string[];
+        drawIcon(doc, onlyIcon, margin, lineY - 2.2, iconSize, NAVY_MID);
+        doc.text(lines[0] ?? onlyText, margin + iconGap, lineY);
+      }
+    }
 
     // Paginación estilo "1 / 3"
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.2);
     doc.setTextColor(...TEXT_MUTED);
-    doc.text(`${i} / ${totalPages}`, pageWidth - margin, pageHeight - 7.1, {
+    doc.text(`${i} / ${totalPages}`, pageWidth - margin, pageHeight - 7.8, {
       align: 'right',
     });
   }
