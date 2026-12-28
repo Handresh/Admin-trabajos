@@ -89,6 +89,7 @@ import {
   validateDocumentFile,
 } from '../documentHelpers';
 import {
+  buildCashReceiptFolio,
   buildFinanceLedgerCsv,
   buildUnifiedLedger,
   calculateBreakEvenRevenue,
@@ -96,11 +97,15 @@ import {
   calculateMonthlyIvaReport,
   calculateProjectsProfitability,
   calculateTaxBreakdown,
+  doesIncomeRequireReceiptUpload,
+  doesIncomeUseCashPdfReceipt,
   FINANCE_INCOME_CATEGORIES,
   getEffectiveObligationStatus,
   getFinanceCategoryLabel,
   validateFinanceTransactionInput,
+  validateIncomeReceiptRequirement,
 } from '../financeHelpers';
+import { buildCashIncomeReceiptDocument } from '../../infrastructure/pdf/cashReceiptPdfGenerator';
 import {
   computeNextStockQuantity,
   computeRevertedStockQuantity,
@@ -5181,5 +5186,148 @@ describe('Duplicación de APUs', () => {
     expect(created.resources[0].id).not.toBe(sourceApu.resources[0].id);
     expect(sourceApu.name).toBe('Instalación enchufe doble');
     expect(sourceApu.code).toBe('APU-ELE-001');
+  });
+});
+
+describe('Comprobantes obligatorios y PDF firmado para ingresos en Finanzas', () => {
+  it('clasifica correctamente qué movimientos exigen carga de comprobante o PDF en efectivo', () => {
+    expect(doesIncomeRequireReceiptUpload('ingreso', 'transferencia')).toBe(true);
+    expect(doesIncomeRequireReceiptUpload('ingreso', 'tarjeta')).toBe(true);
+    expect(doesIncomeRequireReceiptUpload('ingreso', 'efectivo')).toBe(false);
+    expect(doesIncomeRequireReceiptUpload('egreso', 'transferencia')).toBe(false);
+    expect(doesIncomeRequireReceiptUpload('retiro_socio', 'tarjeta')).toBe(false);
+
+    expect(doesIncomeUseCashPdfReceipt('ingreso', 'efectivo')).toBe(true);
+    expect(doesIncomeUseCashPdfReceipt('ingreso', 'transferencia')).toBe(false);
+    expect(doesIncomeUseCashPdfReceipt('ingreso', 'tarjeta')).toBe(false);
+    expect(doesIncomeUseCashPdfReceipt('egreso', 'efectivo')).toBe(false);
+  });
+
+  it('valida comprobante obligatorio en transferencia/tarjeta y nombre + firma en efectivo', () => {
+    expect(
+      validateIncomeReceiptRequirement({
+        txType: 'ingreso',
+        paymentMethod: 'transferencia',
+        hasReceiptFile: false,
+        hasExistingReceipt: false,
+        payerName: '',
+        hasSignature: false,
+      }),
+    ).toBe('Debes subir el comprobante para ingresos por transferencia o pago con tarjeta.');
+
+    expect(
+      validateIncomeReceiptRequirement({
+        txType: 'ingreso',
+        paymentMethod: 'tarjeta',
+        hasReceiptFile: true,
+        hasExistingReceipt: false,
+        payerName: '',
+        hasSignature: false,
+      }),
+    ).toBeNull();
+
+    expect(
+      validateIncomeReceiptRequirement({
+        txType: 'ingreso',
+        paymentMethod: 'transferencia',
+        hasReceiptFile: false,
+        hasExistingReceipt: true,
+        payerName: '',
+        hasSignature: false,
+      }),
+    ).toBeNull();
+
+    expect(
+      validateIncomeReceiptRequirement({
+        txType: 'ingreso',
+        paymentMethod: 'efectivo',
+        hasReceiptFile: false,
+        hasExistingReceipt: false,
+        payerName: '  ',
+        hasSignature: true,
+      }),
+    ).toBe('Ingresa el nombre de quien realiza el ingreso en efectivo.');
+
+    expect(
+      validateIncomeReceiptRequirement({
+        txType: 'ingreso',
+        paymentMethod: 'efectivo',
+        hasReceiptFile: false,
+        hasExistingReceipt: false,
+        payerName: 'Juan Pérez',
+        hasSignature: false,
+      }),
+    ).toBe('Debes firmar digitalmente el comprobante de ingreso en efectivo.');
+
+    expect(
+      validateIncomeReceiptRequirement({
+        txType: 'ingreso',
+        paymentMethod: 'efectivo',
+        hasReceiptFile: false,
+        hasExistingReceipt: false,
+        payerName: 'Juan Pérez',
+        hasSignature: true,
+      }),
+    ).toBeNull();
+
+    expect(
+      validateIncomeReceiptRequirement({
+        txType: 'ingreso',
+        paymentMethod: 'efectivo',
+        hasReceiptFile: false,
+        hasExistingReceipt: true,
+        payerName: '',
+        hasSignature: false,
+        regenerateCashReceipt: false,
+      }),
+    ).toBeNull();
+
+    expect(
+      validateIncomeReceiptRequirement({
+        txType: 'egreso',
+        paymentMethod: 'transferencia',
+        hasReceiptFile: false,
+        hasExistingReceipt: false,
+        payerName: '',
+        hasSignature: false,
+      }),
+    ).toBeNull();
+  });
+
+  it('genera folio y documento PDF válido para ingreso en efectivo con firma digital', () => {
+    expect(buildCashReceiptFolio('2026-12-28', '  REC-42  ')).toBe('REC-42');
+    expect(buildCashReceiptFolio('2026-12-28', '')).toBe('ING-EF-20261228');
+
+    const onePixelPng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+    const doc = buildCashIncomeReceiptDocument({
+      company: {
+        id: 'comp-1',
+        companyName: 'MAELSTROM Ingeniería',
+        rut: '76.123.456-7',
+        email: 'contacto@maelstrom.cl',
+        phone: '+56 9 1234 5678',
+        address: 'Santiago',
+        defaultTaxPercent: 19,
+        defaultQuoteNotes: '',
+        updatedAt: '2026-12-28T00:00:00.000Z',
+      },
+      folio: 'ING-EF-20261228',
+      amount: 150000,
+      txDate: '2026-12-28',
+      payerName: 'Carlos Muñoz',
+      description: 'Abono en efectivo obra eléctrica',
+      categoryLabel: 'Abono de proyecto',
+      projectLabel: 'PROY-001 — Tablero general',
+      recordedBy: 'Admin WorkDesk',
+      notes: 'Entregado en oficina',
+      signatureDataUrl: onePixelPng,
+      signedAt: '2026-12-28T15:10:00.000Z',
+    });
+
+    expect(doc.getNumberOfPages()).toBe(1);
+    const buffer = doc.output('arraybuffer');
+    expect(buffer.byteLength).toBeGreaterThan(1000);
   });
 });

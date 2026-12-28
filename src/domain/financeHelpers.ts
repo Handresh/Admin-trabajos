@@ -155,6 +155,71 @@ export function validateFinanceTransactionInput(input: FinanceTransactionInput):
   return null;
 }
 
+export function doesIncomeRequireReceiptUpload(
+  txType: FinanceTransactionType,
+  paymentMethod: FinancePaymentMethod,
+): boolean {
+  return (
+    txType === 'ingreso' &&
+    (paymentMethod === 'transferencia' || paymentMethod === 'tarjeta')
+  );
+}
+
+export function doesIncomeUseCashPdfReceipt(
+  txType: FinanceTransactionType,
+  paymentMethod: FinancePaymentMethod,
+): boolean {
+  return txType === 'ingreso' && paymentMethod === 'efectivo';
+}
+
+export function validateIncomeReceiptRequirement(params: {
+  txType: FinanceTransactionType;
+  paymentMethod: FinancePaymentMethod;
+  hasReceiptFile: boolean;
+  hasExistingReceipt: boolean;
+  payerName: string;
+  hasSignature: boolean;
+  regenerateCashReceipt?: boolean;
+}): string | null {
+  const {
+    txType,
+    paymentMethod,
+    hasReceiptFile,
+    hasExistingReceipt,
+    payerName,
+    hasSignature,
+    regenerateCashReceipt = false,
+  } = params;
+
+  if (doesIncomeRequireReceiptUpload(txType, paymentMethod)) {
+    if (!hasReceiptFile && !hasExistingReceipt) {
+      return 'Debes subir el comprobante para ingresos por transferencia o pago con tarjeta.';
+    }
+    return null;
+  }
+
+  if (doesIncomeUseCashPdfReceipt(txType, paymentMethod)) {
+    if (!hasExistingReceipt || regenerateCashReceipt) {
+      if (!payerName.trim()) {
+        return 'Ingresa el nombre de quien realiza el ingreso en efectivo.';
+      }
+      if (!hasSignature) {
+        return 'Debes firmar digitalmente el comprobante de ingreso en efectivo.';
+      }
+    }
+  }
+
+  return null;
+}
+
+export function buildCashReceiptFolio(txDate: string, documentRef?: string): string {
+  const cleanRef = (documentRef ?? '').trim();
+  if (cleanRef) return cleanRef;
+  const digits = (txDate || getTodayISO()).replace(/\D/g, '').slice(0, 8);
+  const safeDigits = digits.length === 8 ? digits : getTodayISO().replace(/\D/g, '');
+  return `ING-EF-${safeDigits}`;
+}
+
 export function validateFinanceObligationInput(input: FinanceObligationInput): string | null {
   if (!input.title.trim()) {
     return 'El concepto o título es obligatorio.';

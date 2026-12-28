@@ -744,22 +744,31 @@ export const FinancePage: React.FC = () => {
                         <td className="px-4 py-3 text-right">
                           {row.editableTransaction ? (
                             <div className="inline-flex items-center gap-1">
-                              {row.receiptPath && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setViewerReceipt({
-                                      title: row.description,
-                                      subtitle: `${formatDateCL(row.date)} · ${row.counterparty || 'Empresa'}`,
-                                      path: row.receiptPath!,
-                                    })
-                                  }
-                                  className="rounded-lg p-1.5 text-[#007AFF] hover:bg-[#007AFF]/10"
-                                  title="Ver comprobante"
-                                >
-                                  <Image className="h-3.5 w-3.5" />
-                                </button>
-                              )}
+                              {row.receiptPath && (() => {
+                                const isPdfReceipt =
+                                  row.receiptPath.toLowerCase().endsWith('.pdf') ||
+                                  row.receiptPath.startsWith('data:application/pdf');
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setViewerReceipt({
+                                        title: row.description,
+                                        subtitle: `${formatDateCL(row.date)} · ${row.counterparty || 'Empresa'}`,
+                                        path: row.receiptPath!,
+                                      })
+                                    }
+                                    className="rounded-lg p-1.5 text-[#007AFF] hover:bg-[#007AFF]/10"
+                                    title={isPdfReceipt ? 'Ver comprobante PDF' : 'Ver comprobante'}
+                                  >
+                                    {isPdfReceipt ? (
+                                      <ReceiptText className="h-3.5 w-3.5" />
+                                    ) : (
+                                      <Image className="h-3.5 w-3.5" />
+                                    )}
+                                  </button>
+                                );
+                              })()}
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1468,6 +1477,9 @@ export const FinancePage: React.FC = () => {
         defaultTxType={txDefaultType}
         defaultCategory={txDefaultCategory}
         projects={workspace.projects}
+        company={workspace.company}
+        currentUserName={currentUser.fullName}
+        onViewReceipt={(info) => setViewerReceipt(info)}
         onSave={handleSaveTx}
       />
 
