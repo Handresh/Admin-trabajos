@@ -23,6 +23,8 @@ export const STOCK_MOVEMENT_TYPE_LABELS: Record<StockMovementType, string> = {
 
 export const STOCK_COMMON_UNITS = [
   'Unid',
+  'Tira',
+  'Plancha',
   'par',
   'caja',
   'rollo',

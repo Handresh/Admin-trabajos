@@ -15,7 +15,21 @@ export const APU_RESOURCE_CATEGORY_ORDER: ApuResourceCategory[] = [
   'otros',
 ];
 
-export const APU_COMMON_UNITS = ['Unid', 'ml', 'm²', 'm³', 'Kg', 'Lt', 'GL', 'hr', 'día'] as const;
+export const APU_COMMON_UNITS = [
+  'Unid',
+  'Tira',
+  'Caja',
+  'Rollo',
+  'Plancha',
+  'ml',
+  'm²',
+  'm³',
+  'Kg',
+  'Lt',
+  'GL',
+  'hr',
+  'día',
+] as const;
 
 export const APU_COMMON_CATEGORIES = [
   'General',
