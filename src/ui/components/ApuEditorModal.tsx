@@ -5,6 +5,7 @@ import {
   APU_COMMON_UNITS,
   APU_RESOURCE_CATEGORY_LABELS,
   APU_RESOURCE_CATEGORY_ORDER,
+  calculateApuQuantityFromYield,
   calculateApuTotals,
   generateNextApuCode,
   normalizeApuCategoryPrefix,
@@ -118,7 +119,34 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
     return list;
   }, [unit]);
 
-  const liveTotals = calculateApuTotals(resources);
+  const materialById = useMemo(
+    () => new Map(materials.map((m) => [m.id, m])),
+    [materials],
+  );
+  const equipmentById = useMemo(
+    () => new Map(equipmentItems.map((item) => [item.id, item])),
+    [equipmentItems],
+  );
+
+  const effectiveResources = useMemo(() => {
+    return resources.map((res) => {
+      let linkedYield = 0;
+      if (res.category === 'materiales' && res.materialId) {
+        linkedYield = materialById.get(res.materialId)?.defaultYield ?? 0;
+      } else if (res.category === 'equipos' && res.equipmentItemId) {
+        linkedYield = equipmentById.get(res.equipmentItemId)?.defaultYield ?? 0;
+      }
+      const computedQty = calculateApuQuantityFromYield(linkedYield);
+      return {
+        resource: computedQty !== null ? { ...res, quantity: computedQty } : res,
+        linkedYield,
+        computedQty,
+        isAutoQuantity: computedQty !== null,
+      };
+    });
+  }, [resources, materialById, equipmentById]);
+
+  const liveTotals = calculateApuTotals(effectiveResources.map((entry) => entry.resource));
 
   const updateResource = (index: number, patch: Partial<ApuResourceInput>) => {
     setResources((prev) =>
@@ -147,7 +175,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
           unit,
           category,
           description,
-          resources,
+          resources: effectiveResources.map((entry) => entry.resource),
         },
         apu?.id,
       );
@@ -292,18 +320,22 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
             )}
           </div>
 
-          <div className="hidden grid-cols-12 gap-2 px-2 pb-1.5 text-[11px] font-semibold text-[#6E6E73] sm:grid">
-            <div className="col-span-2">Categoría</div>
-            <div className="col-span-3">Descripción del recurso</div>
-            <div className="col-span-2 text-center">Und.</div>
-            <div className="col-span-1 text-right">Rend.</div>
-            <div className="col-span-2 text-right">Precio Unit.</div>
-            <div className="col-span-2 text-right">Subtotal</div>
+          <div className="hidden grid-cols-[120px_1fr_92px_86px_110px_104px] gap-2 px-2 pb-1.5 text-[11px] font-semibold text-[#6E6E73] sm:grid">
+            <div>Categoría</div>
+            <div>Descripción del recurso</div>
+            <div className="text-center">Und.</div>
+            <div className="text-right">Cantidad</div>
+            <div className="text-right">Precio Unit.</div>
+            <div className="text-right">Subtotal</div>
           </div>
 
           <div className="space-y-2">
             {resources.map((res, idx) => {
               const rowSubtotal = liveTotals.resourcesWithSubtotal[idx]?.subtotal ?? 0;
+              const entry = effectiveResources[idx];
+              const isAutoQuantity = entry?.isAutoQuantity ?? false;
+              const computedQty = entry?.computedQty ?? null;
+              const linkedYield = entry?.linkedYield ?? 0;
               const resourceUnitOptions: string[] = [...APU_COMMON_UNITS];
               if (res.unit && !resourceUnitOptions.includes(res.unit)) {
                 resourceUnitOptions.unshift(res.unit);
@@ -311,9 +343,9 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
               return (
                 <div
                   key={idx}
-                  className="grid grid-cols-12 items-center gap-2 rounded-xl border border-black/[0.07] bg-[#FAFAFC] p-2"
+                  className="grid grid-cols-12 items-center gap-2 rounded-xl border border-black/[0.07] bg-[#FAFAFC] p-2 sm:grid-cols-[120px_1fr_92px_86px_110px_104px]"
                 >
-                  <div className="col-span-12 sm:col-span-2">
+                  <div className="col-span-12 sm:col-span-1">
                     <MacSelect
                       size="sm"
                       disabled={readOnly}
@@ -337,7 +369,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                       }))}
                     />
                   </div>
-                  <div className="col-span-12 sm:col-span-3">
+                  <div className="col-span-12 sm:col-span-1">
                     {res.category === 'materiales' && !readOnly ? (
                       <MaterialAutocompleteInput
                         value={res.description}
@@ -351,17 +383,18 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                             materialId: null,
                           })
                         }
-                        onSelectMaterial={(mat) =>
+                        onSelectMaterial={(mat) => {
+                          const autoQty = calculateApuQuantityFromYield(mat.defaultYield);
                           updateResource(idx, {
                             description: mat.name,
                             unit: mat.unit,
-                            quantity: mat.defaultYield ?? 1,
+                            quantity: autoQty !== null ? autoQty : 0,
                             unitPrice: mat.unitPrice,
                             materialId: mat.id,
                             equipmentItemId: null,
                             laborItemId: null,
-                          })
-                        }
+                          });
+                        }}
                       />
                     ) : res.category === 'equipos' && !readOnly ? (
                       <EquipmentAutocompleteInput
@@ -376,17 +409,18 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                             equipmentItemId: null,
                           })
                         }
-                        onSelectEquipmentItem={(item) =>
+                        onSelectEquipmentItem={(item) => {
+                          const autoQty = calculateApuQuantityFromYield(item.defaultYield);
                           updateResource(idx, {
                             description: item.name,
                             unit: item.unit,
-                            quantity: item.defaultYield ?? 1,
+                            quantity: autoQty !== null ? autoQty : 0,
                             unitPrice: item.unitPrice,
                             equipmentItemId: item.id,
                             materialId: null,
                             laborItemId: null,
-                          })
-                        }
+                          });
+                        }}
                       />
                     ) : (res.category === 'mano_obra' || res.category === 'otros') && !readOnly ? (
                       <LaborAutocompleteInput
@@ -405,7 +439,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                           updateResource(idx, {
                             description: item.name,
                             unit: item.unit,
-                            quantity: item.defaultYield || 1,
+                            quantity: res.quantity > 0 ? res.quantity : 0,
                             unitPrice: item.unitPrice > 0 ? item.unitPrice : res.unitPrice,
                             laborItemId: item.id,
                             materialId: null,
@@ -423,7 +457,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                       />
                     )}
                   </div>
-                  <div className="col-span-3 sm:col-span-2">
+                  <div className="col-span-3 sm:col-span-1">
                     <MacSelect
                       size="sm"
                       disabled={readOnly}
@@ -436,16 +470,30 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                     <input
                       type="number"
                       min={0}
-                      step="0.01"
-                      disabled={readOnly}
+                      step="any"
+                      disabled={readOnly || isAutoQuantity}
                       className="mac-input !py-1.5 text-right text-xs"
-                      value={res.quantity}
+                      placeholder="Cant."
+                      title={
+                        isAutoQuantity
+                          ? `Calculado automáticamente: 1 / ${linkedYield}`
+                          : 'Ingresa la cantidad manualmente'
+                      }
+                      value={
+                        isAutoQuantity
+                          ? (computedQty ?? '')
+                          : res.quantity > 0
+                            ? res.quantity
+                            : ''
+                      }
                       onChange={(e) =>
-                        updateResource(idx, { quantity: Number(e.target.value) || 0 })
+                        updateResource(idx, {
+                          quantity: e.target.value.trim() === '' ? 0 : Number(e.target.value) || 0,
+                        })
                       }
                     />
                   </div>
-                  <div className="col-span-3 sm:col-span-2">
+                  <div className="col-span-3 sm:col-span-1">
                     <CurrencyInput
                       emptyWhenZero
                       min={0}
@@ -456,7 +504,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                       onValueChange={(num) => updateResource(idx, { unitPrice: num ?? 0 })}
                     />
                   </div>
-                  <div className="col-span-3 flex items-center justify-end gap-1 sm:col-span-2">
+                  <div className="col-span-3 flex items-center justify-end gap-1 sm:col-span-1">
                     <span className="text-xs font-semibold text-[#1D1D1F]">
                       {formatCLP(rowSubtotal)}
                     </span>

@@ -44,7 +44,9 @@ export const EquipmentEditorModal: React.FC<EquipmentEditorModalProps> = ({
     if (equipmentItem) {
       setName(equipmentItem.name);
       setUnit(equipmentItem.unit);
-      setDefaultYieldText(String(equipmentItem.defaultYield ?? 1));
+      setDefaultYieldText(
+        equipmentItem.defaultYield > 0 ? String(equipmentItem.defaultYield) : '',
+      );
       setUnitPriceText(String(equipmentItem.unitPrice));
       setCategory(equipmentItem.category);
       setSupplier(equipmentItem.supplier);
@@ -86,12 +88,12 @@ export const EquipmentEditorModal: React.FC<EquipmentEditorModalProps> = ({
     setSaving(true);
     try {
       const parsedPrice = Number(unitPriceText);
-      const parsedYield = defaultYieldText.trim() === '' ? 1 : Number(defaultYieldText);
+      const parsedYield = defaultYieldText.trim() === '' ? 0 : Number(defaultYieldText);
       await onSave(
         {
           name,
           unit,
-          defaultYield: Number.isFinite(parsedYield) && parsedYield >= 0 ? parsedYield : 1,
+          defaultYield: Number.isFinite(parsedYield) && parsedYield >= 0 ? parsedYield : 0,
           unitPrice: Number.isFinite(parsedPrice) && parsedPrice >= 0 ? parsedPrice : 0,
           category,
           supplier,
@@ -209,10 +211,10 @@ export const EquipmentEditorModal: React.FC<EquipmentEditorModalProps> = ({
             <input
               type="number"
               min={0}
-              step="0.01"
+              step="any"
               disabled={readOnly}
               className="mac-input text-right"
-              placeholder="1"
+              placeholder="Sin rend."
               value={defaultYieldText}
               onChange={(e) => setDefaultYieldText(e.target.value)}
             />

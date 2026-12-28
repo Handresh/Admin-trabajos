@@ -125,6 +125,7 @@ import {
 } from '../materialHelpers';
 import {
   APU_COMMON_UNITS,
+  calculateApuQuantityFromYield,
   calculateApuTotals,
   generateNextApuCode,
   normalizeApuCategoryPrefix,
@@ -4948,5 +4949,40 @@ describe('Catálogo de Equipos y herramientas', () => {
 
     await useCases.deleteEquipmentItem(adminUser, created.id);
     expect(state.equipmentItems).toHaveLength(0);
+  });
+});
+
+describe('Cálculo de Cantidad en APU desde Rendimiento', () => {
+  it('calcula Cantidad = 1 / Rendimiento y deja manual cuando es 0 o ausente', () => {
+    expect(calculateApuQuantityFromYield(10)).toBe(0.1);
+    expect(calculateApuQuantityFromYield(3)).toBe(0.333);
+    expect(calculateApuQuantityFromYield(0.25)).toBe(4);
+    expect(calculateApuQuantityFromYield(0)).toBeNull();
+    expect(calculateApuQuantityFromYield(-2)).toBeNull();
+    expect(calculateApuQuantityFromYield(undefined)).toBeNull();
+    expect(calculateApuQuantityFromYield(null)).toBeNull();
+
+    expect(
+      normalizeMaterialFields({
+        name: 'Tornillo',
+        unit: 'Unid',
+        defaultYield: Number.NaN,
+        unitPrice: 50,
+        category: 'General',
+        supplier: '',
+        notes: '',
+      }).defaultYield,
+    ).toBe(0);
+    expect(
+      normalizeEquipmentFields({
+        name: 'Taladro',
+        unit: 'hr',
+        defaultYield: 0,
+        unitPrice: 3000,
+        category: 'General',
+        supplier: '',
+        notes: '',
+      }).defaultYield,
+    ).toBe(0);
   });
 });

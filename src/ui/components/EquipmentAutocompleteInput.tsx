@@ -186,10 +186,9 @@ export const EquipmentAutocompleteInput: React.FC<EquipmentAutocompleteInputProp
                         {formatCLP(item.unitPrice)}
                       </span>
                       <span className="block text-[10px] text-[#6E6E73]">
-                        Rend.{' '}
-                        {(item.defaultYield ?? 1).toLocaleString('es-CL', {
-                          maximumFractionDigits: 3,
-                        })}{' '}
+                        {(item.defaultYield ?? 0) > 0
+                          ? `Rend. ${item.defaultYield.toLocaleString('es-CL', { maximumFractionDigits: 3 })}`
+                          : 'Sin rend.'}{' '}
                         • / {item.unit}
                       </span>
                     </div>

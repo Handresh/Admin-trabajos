@@ -183,7 +183,10 @@ export const MaterialAutocompleteInput: React.FC<MaterialAutocompleteInputProps>
                         {formatCLP(mat.unitPrice)}
                       </span>
                       <span className="block text-[10px] text-[#6E6E73]">
-                        Rend. {(mat.defaultYield ?? 1).toLocaleString('es-CL', { maximumFractionDigits: 3 })} • / {mat.unit}
+                        {(mat.defaultYield ?? 0) > 0
+                          ? `Rend. ${mat.defaultYield.toLocaleString('es-CL', { maximumFractionDigits: 3 })}`
+                          : 'Sin rend.'}{' '}
+                        • / {mat.unit}
                       </span>
                     </div>
                   </button>

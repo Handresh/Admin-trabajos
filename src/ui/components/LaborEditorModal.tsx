@@ -86,7 +86,7 @@ export const LaborEditorModal: React.FC<LaborEditorModalProps> = ({
           name,
           category,
           unit,
-          defaultYield: 1,
+          defaultYield: laborItem ? laborItem.defaultYield : 0,
           unitPrice: Number.isFinite(parsedPrice) && parsedPrice >= 0 ? parsedPrice : 0,
           notes,
         },

@@ -44,7 +44,7 @@ export const MaterialEditorModal: React.FC<MaterialEditorModalProps> = ({
     if (material) {
       setName(material.name);
       setUnit(material.unit);
-      setDefaultYieldText(String(material.defaultYield ?? 1));
+      setDefaultYieldText(material.defaultYield > 0 ? String(material.defaultYield) : '');
       setUnitPriceText(String(material.unitPrice));
       setCategory(material.category);
       setSupplier(material.supplier);
@@ -87,12 +87,12 @@ export const MaterialEditorModal: React.FC<MaterialEditorModalProps> = ({
     try {
       const parsedPrice = Number(unitPriceText);
       const parsedYield =
-        defaultYieldText.trim() === '' ? 1 : Number(defaultYieldText);
+        defaultYieldText.trim() === '' ? 0 : Number(defaultYieldText);
       await onSave(
         {
           name,
           unit,
-          defaultYield: Number.isFinite(parsedYield) && parsedYield >= 0 ? parsedYield : 1,
+          defaultYield: Number.isFinite(parsedYield) && parsedYield >= 0 ? parsedYield : 0,
           unitPrice: Number.isFinite(parsedPrice) && parsedPrice >= 0 ? parsedPrice : 0,
           category,
           supplier,
@@ -202,10 +202,10 @@ export const MaterialEditorModal: React.FC<MaterialEditorModalProps> = ({
             <input
               type="number"
               min={0}
-              step="0.01"
+              step="any"
               disabled={readOnly}
               className="mac-input text-right"
-              placeholder="1"
+              placeholder="Sin rend."
               value={defaultYieldText}
               onChange={(e) => setDefaultYieldText(e.target.value)}
             />

@@ -80,6 +80,23 @@ export interface ApuTotalsResult {
   unitPrice: number;
 }
 
+/**
+ * Calcula la cantidad de un recurso en un APU a partir de su rendimiento:
+ * Cantidad = 1 / Rendimiento (redondeada a 3 decimales para compatibilidad con numeric(12,3)).
+ * Si no tiene rendimiento o su rendimiento es <= 0, devuelve null para permitir edición manual.
+ */
+export function calculateApuQuantityFromYield(
+  yieldValue: number | null | undefined,
+): number | null {
+  if (yieldValue === null || yieldValue === undefined || !Number.isFinite(yieldValue)) {
+    return null;
+  }
+  if (yieldValue <= 0) {
+    return null;
+  }
+  return Number((1 / yieldValue).toFixed(3));
+}
+
 export function calculateApuTotals(resources: ApuResourceInput[]): ApuTotalsResult {
   const resourcesWithSubtotal: ApuResource[] = resources.map((res, index) => {
     const quantity = Number.isFinite(res.quantity) ? Math.max(0, res.quantity) : 0;

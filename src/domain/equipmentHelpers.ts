@@ -51,7 +51,7 @@ export function normalizeEquipmentFields(input: EquipmentItemInput): EquipmentIt
     unit: input.unit.trim() || 'Unid',
     defaultYield: Number.isFinite(input.defaultYield)
       ? Math.max(0, Number(input.defaultYield.toFixed(3)))
-      : 1,
+      : 0,
     unitPrice: roundCLP(Math.max(0, input.unitPrice)),
     category: input.category.trim() || 'General',
     supplier: input.supplier.trim(),
