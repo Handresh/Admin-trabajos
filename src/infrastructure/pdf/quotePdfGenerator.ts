@@ -12,6 +12,7 @@ import {
   type QuoteTermClause,
 } from '@/domain/quotePdfHelpers';
 import type { Client, CompanySettings, Quote } from '@/domain/types';
+import { DEFAULT_MAELSTROM_LOGO_DATA_URL } from './defaultCompanyLogo';
 
 export interface PaginatedTextChunk {
   pageOffset: number;
@@ -531,15 +532,15 @@ function drawCompanyLogo(
   y: number,
   maxW: number,
 ): number {
-  const dataUrl = (company.logoDataUrl ?? '').trim();
+  const dataUrl = (company.logoDataUrl ?? '').trim() || DEFAULT_MAELSTROM_LOGO_DATA_URL;
   const match = /^data:image\/(png|jpeg|jpg);base64,/i.exec(dataUrl);
   if (match) {
     try {
       const format = match[1].toUpperCase() === 'PNG' ? 'PNG' : 'JPEG';
       const props = doc.getImageProperties(dataUrl);
-      const maxH = 16;
-      const ratio = props.width > 0 && props.height > 0 ? props.width / props.height : 3.6;
-      let drawW = maxW;
+      const maxH = 17;
+      const ratio = props.width > 0 && props.height > 0 ? props.width / props.height : 4.52;
+      let drawW = Math.min(maxW, 78);
       let drawH = drawW / ratio;
       if (drawH > maxH) {
         drawH = maxH;

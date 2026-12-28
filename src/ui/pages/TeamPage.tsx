@@ -8,6 +8,7 @@ import {
 } from '@/domain/quotePdfHelpers';
 import { SESSION_APP_LABELS } from '@/domain/sessionHelpers';
 import type { CreateProfileInput, SessionAppName } from '@/domain/types';
+import { DEFAULT_MAELSTROM_LOGO_DATA_URL } from '@/infrastructure/pdf/defaultCompanyLogo';
 import { useApp } from '@/state/AppContext';
 import { MacSelect } from '@/ui/components/MacSelect';
 
@@ -451,23 +452,17 @@ export const TeamPage: React.FC = () => {
           <div className="rounded-xl border border-black/[0.07] bg-[#FAFAFC] p-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                {companyForm.logoDataUrl ? (
-                  <img
-                    src={companyForm.logoDataUrl}
-                    alt="Logotipo de la empresa"
-                    className="h-11 max-w-[160px] rounded-md border border-black/10 bg-white object-contain p-1"
-                  />
-                ) : (
-                  <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-[#1B365D]/10 text-[#1B365D]">
-                    <ImagePlus className="h-5 w-5" />
-                  </div>
-                )}
+                <img
+                  src={companyForm.logoDataUrl || DEFAULT_MAELSTROM_LOGO_DATA_URL}
+                  alt="Logotipo de la empresa"
+                  className="h-11 max-w-[160px] rounded-md border border-black/10 bg-white object-contain p-1"
+                />
                 <div>
                   <p className="text-xs font-semibold text-[#1D1D1F]">Logotipo para PDF</p>
                   <p className="text-[11px] text-[#6E6E73]">
                     {companyForm.logoDataUrl
                       ? 'Imagen personalizada activa en cotizaciones.'
-                      : 'Usando isotipo MAELSTROM por defecto.'}
+                      : 'Logotipo oficial MAELSTROM por defecto.'}
                   </p>
                 </div>
               </div>
