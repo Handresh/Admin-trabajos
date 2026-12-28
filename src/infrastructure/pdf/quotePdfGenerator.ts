@@ -1166,23 +1166,30 @@ export function buildQuotePdfDocument(
   let afterTermsY = 0;
 
   if (clauses.length > 0) {
+    const boxX = margin;
+    const boxW = contentWidth;
+    const headH = 8.4;
+    const bodyPadTop = 4.6;
+    const bodyPadBottom = 3.5;
+    const circleR = 2.45;
+    const textOffsetX = 11;
+    const textW = boxW - textOffsetX - 3.8;
+    const bodyLineH = 3.32;
+
+    const candidateFirstY = summaryY + summaryH + 5;
+    const firstClauseHeight = measureClauseHeight(doc, clauses[0], textW, bodyLineH).height;
+    const canStartOnCurrentPage =
+      candidateFirstY + headH + bodyPadTop + firstClauseHeight + bodyPadBottom <= safeBottomY;
+
     let remaining = [...clauses];
     let isContinuationPage = false;
 
     while (remaining.length > 0) {
-      doc.addPage();
-      drawContinuationHeader(doc, quote.quoteNumber, margin);
-
-      const boxX = margin;
-      const boxY = 19;
-      const boxW = contentWidth;
-      const headH = 8.4;
-      const bodyPadTop = 4.6;
-      const bodyPadBottom = 3.5;
-      const circleR = 2.45;
-      const textOffsetX = 11;
-      const textW = boxW - textOffsetX - 3.8;
-      const bodyLineH = 3.32;
+      const boxY = !isContinuationPage && canStartOnCurrentPage ? candidateFirstY : 19;
+      if (isContinuationPage || !canStartOnCurrentPage) {
+        doc.addPage();
+        drawContinuationHeader(doc, quote.quoteNumber, margin);
+      }
 
       const fitted: Array<{
         clause: QuoteTermClause;
@@ -1277,18 +1284,11 @@ export function buildQuotePdfDocument(
 
   if (infoCards.length > 0) {
     const rowHeight = Math.max(...infoCards.map((c) => c.height));
-    let cardsY = 19;
-
-    if (clauses.length > 0) {
-      cardsY = afterTermsY + 5;
-      if (needsPageBreak(cardsY, rowHeight, safeBottomY)) {
-        doc.addPage();
-        drawContinuationHeader(doc, quote.quoteNumber, margin);
-        cardsY = newPageTopY;
-      }
-    } else {
+    let cardsY = (clauses.length > 0 ? afterTermsY : summaryY + summaryH) + 5;
+    if (needsPageBreak(cardsY, rowHeight, safeBottomY)) {
       doc.addPage();
       drawContinuationHeader(doc, quote.quoteNumber, margin);
+      cardsY = newPageTopY;
     }
 
     let cursorX = margin;
