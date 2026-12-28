@@ -1,7 +1,190 @@
 import { registerSW } from 'virtual:pwa-register';
 
-let triggerSwUpdate: ((reloadPage?: boolean) => Promise<void>) | null = null;
 let activeRegistration: ServiceWorkerRegistration | undefined;
+let pendingUpdatePromise: Promise<void> | null = null;
+
+export interface PwaUpdateTimeouts {
+  updateMs?: number;
+  installingMs?: number;
+  controllerChangeMs?: number;
+  cleanupMs?: number;
+  hardReloadMs?: number;
+}
+
+export interface PwaUpdateFlowDeps {
+  appScopeUrl: string;
+  cacheId?: string;
+  registration?: Pick<ServiceWorkerRegistration, 'update' | 'waiting' | 'installing'>;
+  serviceWorker?: Pick<
+    ServiceWorkerContainer,
+    'addEventListener' | 'removeEventListener' | 'getRegistration' | 'getRegistrations'
+  >;
+  cachesStorage?: Pick<CacheStorage, 'keys' | 'delete'>;
+  reload: () => void;
+  timeouts?: PwaUpdateTimeouts;
+}
+
+export async function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise.catch(() => undefined),
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+export function waitForInstallingWorker(
+  worker: Pick<ServiceWorker, 'state' | 'addEventListener' | 'removeEventListener'>,
+  timeoutMs: number,
+): Promise<boolean> {
+  if (worker.state === 'installed') return Promise.resolve(true);
+  if (worker.state !== 'installing') return Promise.resolve(false);
+
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      worker.removeEventListener('statechange', handleStateChange);
+      resolve(ok);
+    };
+    const handleStateChange = () => {
+      if (worker.state === 'installed') {
+        finish(true);
+      } else if (worker.state === 'redundant' || worker.state === 'activated') {
+        finish(false);
+      }
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    worker.addEventListener('statechange', handleStateChange);
+    // Re-check synchronously in case state changed between initial check and listener attach.
+    handleStateChange();
+  });
+}
+
+export function waitForControllerChange(
+  swContainer: Pick<ServiceWorkerContainer, 'addEventListener' | 'removeEventListener'>,
+  timeoutMs: number,
+): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    const finish = (changed: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      swContainer.removeEventListener('controllerchange', handleControllerChange);
+      resolve(changed);
+    };
+    const handleControllerChange = () => finish(true);
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    swContainer.addEventListener('controllerchange', handleControllerChange);
+  });
+}
+
+export async function executePwaUpdateFlow(deps: PwaUpdateFlowDeps): Promise<void> {
+  const {
+    appScopeUrl,
+    cacheId,
+    serviceWorker,
+    cachesStorage,
+    reload,
+    timeouts = {},
+  } = deps;
+  const {
+    updateMs = 3000,
+    installingMs = 2500,
+    controllerChangeMs = 2500,
+    cleanupMs = 2500,
+    hardReloadMs = 6000,
+  } = timeouts;
+
+  let reloaded = false;
+  let hardTimer: ReturnType<typeof setTimeout> | undefined;
+  const reloadOnce = () => {
+    if (reloaded) return;
+    reloaded = true;
+    if (hardTimer !== undefined) {
+      clearTimeout(hardTimer);
+      hardTimer = undefined;
+    }
+    reload();
+  };
+
+  hardTimer = setTimeout(() => reloadOnce(), hardReloadMs);
+
+  try {
+    let reg = deps.registration;
+    if (!reg && serviceWorker?.getRegistration) {
+      reg = await withTimeout(serviceWorker.getRegistration(appScopeUrl), updateMs);
+    }
+
+    if (reg) {
+      await withTimeout(reg.update(), updateMs);
+      if (!reg.waiting && reg.installing) {
+        await waitForInstallingWorker(reg.installing, installingMs);
+      }
+    }
+
+    if (reg?.waiting) {
+      const controllerChangedPromise = serviceWorker
+        ? waitForControllerChange(serviceWorker, controllerChangeMs)
+        : Promise.resolve(false);
+      try {
+        reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+      } catch {
+        // Continuar al fallback si falla postMessage
+      }
+      const changed = await controllerChangedPromise;
+      if (changed) {
+        reloadOnce();
+        return;
+      }
+    }
+
+    if (cachesStorage) {
+      await withTimeout(
+        cachesStorage
+          .keys()
+          .then((cacheKeys) =>
+            Promise.all(
+              cacheKeys
+                .filter((key) => shouldDeleteCacheKey(key, appScopeUrl, cacheId))
+                .map((key) => cachesStorage.delete(key)),
+            ),
+          ),
+        cleanupMs,
+      );
+    }
+
+    if (serviceWorker?.getRegistrations) {
+      await withTimeout(
+        serviceWorker
+          .getRegistrations()
+          .then((registrations) =>
+            Promise.all(
+              registrations
+                .filter((r) => shouldUnregisterRegistration(r.scope, appScopeUrl))
+                .map((r) => r.unregister()),
+            ),
+          ),
+        cleanupMs,
+      );
+    }
+  } finally {
+    reloadOnce();
+  }
+}
 
 export function isNewerBuild(currentBuildId: string, remoteBuildId?: string | null): boolean {
   if (!currentBuildId || !remoteBuildId) return false;
@@ -79,7 +262,7 @@ export function initPwaUpdater(onUpdateAvailable: () => void): () => void {
   };
 
   if ('serviceWorker' in navigator) {
-    triggerSwUpdate = registerSW({
+    registerSW({
       immediate: true,
       onNeedRefresh() {
         notifyOnce();
@@ -125,19 +308,8 @@ export function initPwaUpdater(onUpdateAvailable: () => void): () => void {
   };
 }
 
-export async function applyPwaUpdate(): Promise<void> {
-  if (activeRegistration) {
-    try {
-      await activeRegistration.update();
-    } catch {
-      // Continuar con limpieza de caché si falla update()
-    }
-  }
-
-  if (activeRegistration?.waiting && triggerSwUpdate) {
-    await triggerSwUpdate(true);
-    return;
-  }
+export function applyPwaUpdate(): Promise<void> {
+  if (pendingUpdatePromise) return pendingUpdatePromise;
 
   const appScopeUrl = resolveAppScopeUrl(
     window.location.origin,
@@ -145,23 +317,16 @@ export async function applyPwaUpdate(): Promise<void> {
   );
   const cacheId = typeof __APP_CACHE_ID__ !== 'undefined' ? __APP_CACHE_ID__ : '';
 
-  if ('caches' in window) {
-    const cacheKeys = await caches.keys();
-    await Promise.all(
-      cacheKeys
-        .filter((key) => shouldDeleteCacheKey(key, appScopeUrl, cacheId))
-        .map((key) => caches.delete(key)),
-    );
-  }
+  pendingUpdatePromise = executePwaUpdateFlow({
+    appScopeUrl,
+    cacheId,
+    registration: activeRegistration,
+    serviceWorker: 'serviceWorker' in navigator ? navigator.serviceWorker : undefined,
+    cachesStorage: 'caches' in window ? window.caches : undefined,
+    reload: () => window.location.reload(),
+  }).finally(() => {
+    pendingUpdatePromise = null;
+  });
 
-  if ('serviceWorker' in navigator) {
-    const registrations = await navigator.serviceWorker.getRegistrations();
-    await Promise.all(
-      registrations
-        .filter((reg) => shouldUnregisterRegistration(reg.scope, appScopeUrl))
-        .map((reg) => reg.unregister()),
-    );
-  }
-
-  window.location.reload();
+  return pendingUpdatePromise;
 }
