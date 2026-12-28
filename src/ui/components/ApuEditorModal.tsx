@@ -9,6 +9,8 @@ import {
   calculateApuTotals,
   generateNextApuCode,
   normalizeApuCategoryPrefix,
+  parseDecimalInput,
+  sanitizeDecimalInput,
 } from '@/domain/apuCalculator';
 import { formatCLP } from '@/domain/currency';
 import type {
@@ -40,12 +42,19 @@ interface ApuEditorModalProps {
   onDelete?: (apu: Apu) => Promise<void>;
 }
 
-const createEmptyResource = (): ApuResourceInput => ({
+interface EditableApuResource extends ApuResourceInput {
+  quantityText: string;
+  wasteText: string;
+}
+
+const createEmptyResource = (): EditableApuResource => ({
   category: 'materiales',
   description: '',
   unit: 'Unid',
   quantity: 1,
+  quantityText: '1',
   wastePercent: 0,
+  wasteText: '',
   unitPrice: 0,
 });
 
@@ -65,7 +74,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
   const [unit, setUnit] = useState('Unid');
   const [category, setCategory] = useState('General');
   const [description, setDescription] = useState('');
-  const [resources, setResources] = useState<ApuResourceInput[]>([createEmptyResource()]);
+  const [resources, setResources] = useState<EditableApuResource[]>([createEmptyResource()]);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -83,7 +92,9 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
               description: r.description,
               unit: r.unit,
               quantity: r.quantity,
+              quantityText: r.quantity > 0 ? String(r.quantity) : '',
               wastePercent: r.wastePercent ?? 0,
+              wasteText: r.wastePercent && r.wastePercent > 0 ? String(r.wastePercent) : '',
               unitPrice: r.unitPrice,
               materialId: r.materialId ?? null,
               laborItemId: r.laborItemId ?? null,
@@ -150,7 +161,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
 
   const liveTotals = calculateApuTotals(effectiveResources.map((entry) => entry.resource));
 
-  const updateResource = (index: number, patch: Partial<ApuResourceInput>) => {
+  const updateResource = (index: number, patch: Partial<EditableApuResource>) => {
     setResources((prev) =>
       prev.map((row, idx) => (idx === index ? { ...row, ...patch } : row)),
     );
@@ -177,7 +188,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
           unit,
           category,
           description,
-          resources: effectiveResources.map((entry) => entry.resource),
+          resources: effectiveResources.map(({ resource: { quantityText: _q, wasteText: _w, ...clean } }) => clean),
         },
         apu?.id,
       );
@@ -392,6 +403,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                             description: mat.name,
                             unit: mat.unit,
                             quantity: autoQty !== null ? autoQty : 0,
+                            quantityText: autoQty !== null ? String(autoQty) : '',
                             unitPrice: mat.unitPrice,
                             materialId: mat.id,
                             equipmentItemId: null,
@@ -418,6 +430,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                             description: item.name,
                             unit: item.unit,
                             quantity: autoQty !== null ? autoQty : 0,
+                            quantityText: autoQty !== null ? String(autoQty) : '',
                             unitPrice: item.unitPrice,
                             equipmentItemId: item.id,
                             materialId: null,
@@ -443,6 +456,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                             description: item.name,
                             unit: item.unit,
                             quantity: res.quantity > 0 ? res.quantity : 0,
+                            quantityText: res.quantity > 0 ? res.quantityText : '',
                             unitPrice: item.unitPrice > 0 ? item.unitPrice : res.unitPrice,
                             laborItemId: item.id,
                             materialId: null,
@@ -477,29 +491,31 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                       Cantidad
                     </label>
                     <input
-                      type="number"
-                      min={0}
-                      step="any"
+                      type="text"
+                      inputMode="decimal"
                       disabled={readOnly || isAutoQuantity}
                       className="mac-input !py-1.5 text-right text-xs"
-                      placeholder="Cant."
+                      placeholder="0,000"
                       title={
                         isAutoQuantity
                           ? `Calculado automáticamente: 1 / ${linkedYield}`
-                          : 'Ingresa la cantidad manualmente'
+                          : 'Ingresa la cantidad (hasta 3 decimales)'
                       }
                       value={
                         isAutoQuantity
-                          ? (computedQty ?? '')
-                          : res.quantity > 0
-                            ? res.quantity
+                          ? computedQty !== null
+                            ? String(computedQty)
                             : ''
+                          : res.quantityText
                       }
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const sanitized = sanitizeDecimalInput(e.target.value, 3);
+                        if (sanitized === null) return;
                         updateResource(idx, {
-                          quantity: e.target.value.trim() === '' ? 0 : Number(e.target.value) || 0,
-                        })
-                      }
+                          quantityText: sanitized,
+                          quantity: parseDecimalInput(sanitized, 3),
+                        });
+                      }}
                     />
                   </div>
                   <div className="col-span-3 sm:col-span-1">
@@ -508,26 +524,21 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                     </label>
                     <div className="relative">
                       <input
-                        type="number"
-                        min={0}
-                        step="any"
+                        type="text"
+                        inputMode="decimal"
                         disabled={readOnly}
                         className="mac-input !py-1.5 pr-5 text-right text-xs"
                         placeholder="0"
                         title="Porcentaje de desperdicio que se suma al subtotal"
-                        value={
-                          res.wastePercent !== undefined && res.wastePercent > 0
-                            ? res.wastePercent
-                            : ''
-                        }
-                        onChange={(e) =>
+                        value={res.wasteText}
+                        onChange={(e) => {
+                          const sanitized = sanitizeDecimalInput(e.target.value, 2);
+                          if (sanitized === null) return;
                           updateResource(idx, {
-                            wastePercent:
-                              e.target.value.trim() === ''
-                                ? 0
-                                : Math.max(0, Number(e.target.value) || 0),
-                          })
-                        }
+                            wasteText: sanitized,
+                            wastePercent: parseDecimalInput(sanitized, 2),
+                          });
+                        }}
                       />
                       <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-[#8E8E93]">
                         %

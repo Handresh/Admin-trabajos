@@ -97,9 +97,37 @@ export function calculateApuQuantityFromYield(
   return Number((1 / yieldValue).toFixed(3));
 }
 
+/**
+ * Valida una entrada decimal controlada permitiendo coma o punto y estados
+ * intermedios mientras el usuario escribe (ej: "0", "0,", "0,0", "0,02").
+ * Retorna null si el texto es inválido o excede maxDecimals.
+ */
+export function sanitizeDecimalInput(raw: string, maxDecimals = 3): string | null {
+  const safeDecimals = Math.max(0, Math.floor(maxDecimals));
+  const pattern =
+    safeDecimals > 0 ? new RegExp(`^\\d*([.,]\\d{0,${safeDecimals}})?$`) : /^\d*$/;
+  if (!pattern.test(raw)) return null;
+  return raw;
+}
+
+/**
+ * Convierte un texto decimal (con coma o punto) a número >= 0 redondeado a maxDecimals.
+ */
+export function parseDecimalInput(raw: string, maxDecimals = 3): number {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '.' || trimmed === ',') return 0;
+  const normalized = trimmed.replace(',', '.');
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed) || parsed < 0) return 0;
+  const safeDecimals = Math.max(0, Math.floor(maxDecimals));
+  return Number(parsed.toFixed(safeDecimals));
+}
+
 export function calculateApuTotals(resources: ApuResourceInput[]): ApuTotalsResult {
   const resourcesWithSubtotal: ApuResource[] = resources.map((res, index) => {
-    const quantity = Number.isFinite(res.quantity) ? Math.max(0, res.quantity) : 0;
+    const quantity = Number.isFinite(res.quantity)
+      ? Number(Math.max(0, res.quantity).toFixed(3))
+      : 0;
     const wastePercent =
       res.wastePercent !== undefined && Number.isFinite(res.wastePercent)
         ? Math.max(0, Number(res.wastePercent.toFixed(2)))

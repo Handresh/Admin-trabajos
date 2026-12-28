@@ -127,6 +127,8 @@ import {
   APU_COMMON_UNITS,
   calculateApuQuantityFromYield,
   calculateApuTotals,
+  parseDecimalInput,
+  sanitizeDecimalInput,
   generateNextApuCode,
   normalizeApuCategoryPrefix,
 } from '../apuCalculator';
@@ -5023,5 +5025,36 @@ describe('Cálculo de Cantidad en APU desde Rendimiento', () => {
     expect(totals.laborTotal).toBe(10000);
     expect(totals.equipmentTotal).toBe(2000);
     expect(totals.unitPrice).toBe(23000);
+  });
+
+  it('permite ingresar decimales menores a 1 hasta 3 decimales en Cantidad', () => {
+    expect(sanitizeDecimalInput('', 3)).toBe('');
+    expect(sanitizeDecimalInput('0', 3)).toBe('0');
+    expect(sanitizeDecimalInput('0,', 3)).toBe('0,');
+    expect(sanitizeDecimalInput('0,0', 3)).toBe('0,0');
+    expect(sanitizeDecimalInput('0,02', 3)).toBe('0,02');
+    expect(sanitizeDecimalInput('0.025', 3)).toBe('0.025');
+    expect(sanitizeDecimalInput('0,0256', 3)).toBeNull();
+    expect(sanitizeDecimalInput('1.2.3', 3)).toBeNull();
+    expect(sanitizeDecimalInput('abc', 3)).toBeNull();
+
+    expect(parseDecimalInput('', 3)).toBe(0);
+    expect(parseDecimalInput('0,', 3)).toBe(0);
+    expect(parseDecimalInput('0,02', 3)).toBe(0.02);
+    expect(parseDecimalInput('0.025', 3)).toBe(0.025);
+    expect(parseDecimalInput('1,5', 2)).toBe(1.5);
+
+    const totals = calculateApuTotals([
+      {
+        category: 'materiales',
+        description: 'Tornillo drywall',
+        unit: 'Caja',
+        quantity: 0.02,
+        wastePercent: 0,
+        unitPrice: 10000,
+      },
+    ]);
+    expect(totals.resourcesWithSubtotal[0].quantity).toBe(0.02);
+    expect(totals.resourcesWithSubtotal[0].subtotal).toBe(200);
   });
 });
