@@ -29,6 +29,7 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
   onClose,
 }) => {
   const [url, setUrl] = useState<string | null>(null);
+  const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [textContent, setTextContent] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -41,6 +42,7 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
   useEffect(() => {
     if (!doc) {
       setUrl(null);
+      setPdfBlobUrl(null);
       setDownloadUrl(null);
       setTextContent(null);
       setError(null);
@@ -49,8 +51,10 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
     }
 
     let cancelled = false;
+    let createdBlobUrl: string | null = null;
     setLoading(true);
     setError(null);
+    setPdfBlobUrl(null);
     setTextContent(null);
     setZoom(1);
 
@@ -62,6 +66,29 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
         if (cancelled) return;
         setUrl(viewUrl);
         setDownloadUrl(dlUrl ?? viewUrl);
+
+        if (
+          kind === 'pdf' &&
+          viewUrl &&
+          (viewUrl.startsWith('https://') || viewUrl.startsWith('data:application/pdf;base64,'))
+        ) {
+          try {
+            const response = await fetch(viewUrl);
+            if (!response.ok) {
+              throw new Error('No se pudo descargar el PDF.');
+            }
+            const rawBlob = await response.blob();
+            const pdfBlob = new Blob([rawBlob], { type: 'application/pdf' });
+            createdBlobUrl = URL.createObjectURL(pdfBlob);
+            if (!cancelled) {
+              setPdfBlobUrl(createdBlobUrl);
+            } else {
+              URL.revokeObjectURL(createdBlobUrl);
+            }
+          } catch {
+            if (!cancelled) setPdfBlobUrl(null);
+          }
+        }
 
         if (
           kind === 'text' &&
@@ -90,6 +117,9 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
 
     return () => {
       cancelled = true;
+      if (createdBlobUrl) {
+        URL.revokeObjectURL(createdBlobUrl);
+      }
     };
   }, [doc, kind]);
 
@@ -191,15 +221,43 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
           !error &&
           url &&
           kind === 'pdf' &&
-          (url.startsWith('https://') || url.startsWith('data:application/pdf;base64,')) && (
+          (pdfBlobUrl ? (
             <iframe
-              src={url}
+              src={pdfBlobUrl}
               title={doc.name}
-              sandbox="allow-scripts allow-same-origin allow-downloads"
-              referrerPolicy="no-referrer"
               className="h-full w-full flex-1 rounded-lg border-0 bg-white"
             />
-          )}
+          ) : (
+            <div className="flex max-w-md flex-col items-center rounded-2xl border border-black/[0.07] bg-white p-6 text-center shadow-sm">
+              <p className="text-xs font-medium text-[#1D1D1F]">
+                No se pudo incrustar la vista previa del PDF en este navegador.
+              </p>
+              <p className="mt-1 text-[11px] text-[#6E6E73]">
+                Puedes abrirlo en una pestaña nueva o descargarlo para revisarlo.
+              </p>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                <a
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mac-btn-primary !px-3 !py-1.5 text-xs"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>Abrir en pestaña</span>
+                </a>
+                {downloadUrl && (
+                  <a
+                    href={downloadUrl}
+                    download={doc.name}
+                    className="mac-btn-secondary !px-3 !py-1.5 text-xs"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>Descargar archivo</span>
+                  </a>
+                )}
+              </div>
+            </div>
+          ))}
 
         {!loading && !error && url && kind === 'image' && (
           <img

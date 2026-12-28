@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, ZoomIn, ZoomOut } from 'lucide-react';
+import { Download, ExternalLink, ZoomIn, ZoomOut } from 'lucide-react';
 import { resolveReceiptImageUrl } from '@/infrastructure/supabase/receiptStorage';
 import { Modal } from './Modal';
 
@@ -19,6 +19,7 @@ export const ReceiptViewerModal: React.FC<ReceiptViewerModalProps> = ({
   onClose,
 }) => {
   const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
@@ -26,19 +27,46 @@ export const ReceiptViewerModal: React.FC<ReceiptViewerModalProps> = ({
   useEffect(() => {
     if (!open || !receiptPath) {
       setImageUrl(null);
+      setPdfBlobUrl(null);
       setError(null);
       setZoom(1);
       return;
     }
 
     let cancelled = false;
+    let createdBlobUrl: string | null = null;
     setLoading(true);
     setError(null);
+    setImageUrl(null);
+    setPdfBlobUrl(null);
     setZoom(1);
 
     resolveReceiptImageUrl(receiptPath)
-      .then((url) => {
-        if (!cancelled) setImageUrl(url);
+      .then(async (url) => {
+        if (cancelled) return;
+        setImageUrl(url);
+
+        const detectedPdf =
+          receiptPath.toLowerCase().endsWith('.pdf') ||
+          Boolean(url && url.startsWith('data:application/pdf'));
+        if (detectedPdf && url) {
+          try {
+            const response = await fetch(url);
+            if (!response.ok) {
+              throw new Error('No se pudo descargar el PDF del comprobante.');
+            }
+            const rawBlob = await response.blob();
+            const pdfBlob = new Blob([rawBlob], { type: 'application/pdf' });
+            createdBlobUrl = URL.createObjectURL(pdfBlob);
+            if (!cancelled) {
+              setPdfBlobUrl(createdBlobUrl);
+            } else {
+              URL.revokeObjectURL(createdBlobUrl);
+            }
+          } catch {
+            if (!cancelled) setPdfBlobUrl(null);
+          }
+        }
       })
       .catch((err) => {
         if (!cancelled) {
@@ -51,12 +79,16 @@ export const ReceiptViewerModal: React.FC<ReceiptViewerModalProps> = ({
 
     return () => {
       cancelled = true;
+      if (createdBlobUrl) {
+        URL.revokeObjectURL(createdBlobUrl);
+      }
     };
   }, [open, receiptPath]);
 
   const isPdf =
     receiptPath.toLowerCase().endsWith('.pdf') ||
     Boolean(imageUrl && imageUrl.startsWith('data:application/pdf'));
+  const activePdfUrl = pdfBlobUrl || imageUrl;
 
   return (
     <Modal
@@ -99,16 +131,26 @@ export const ReceiptViewerModal: React.FC<ReceiptViewerModalProps> = ({
             )}
           </div>
           <div className="flex items-center gap-2">
-            {imageUrl && (
+            {isPdf && activePdfUrl && (
+              <button
+                type="button"
+                onClick={() => window.open(activePdfUrl, '_blank', 'noopener')}
+                className="mac-btn-secondary !px-3 !py-1.5 text-xs"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>Abrir en pestaña</span>
+              </button>
+            )}
+            {(isPdf ? activePdfUrl : imageUrl) && (
               <a
-                href={imageUrl}
+                href={(isPdf ? activePdfUrl : imageUrl) ?? undefined}
                 target="_blank"
                 rel="noopener noreferrer"
                 download={isPdf ? 'comprobante.pdf' : 'comprobante.jpg'}
                 className="mac-btn-secondary !px-3 !py-1.5 text-xs"
               >
                 <Download className="h-3.5 w-3.5" />
-                <span>{isPdf ? 'Abrir / Descargar' : 'Descargar'}</span>
+                <span>{isPdf ? 'Descargar PDF' : 'Descargar'}</span>
               </a>
             )}
             <button type="button" onClick={onClose} className="mac-btn-primary !px-4 !py-1.5 text-xs">
@@ -127,13 +169,42 @@ export const ReceiptViewerModal: React.FC<ReceiptViewerModalProps> = ({
         {error && <p className="text-xs text-[#FF3B30]">{error}</p>}
         {!loading && !error && imageUrl &&
           (isPdf ? (
-            <iframe
-              src={imageUrl}
-              title={title}
-              sandbox="allow-scripts allow-same-origin allow-downloads"
-              referrerPolicy="no-referrer"
-              className="h-full w-full flex-1 rounded-lg border-0 bg-white"
-            />
+            pdfBlobUrl ? (
+              <iframe
+                src={pdfBlobUrl}
+                title={title}
+                className="h-full w-full flex-1 rounded-lg border-0 bg-white"
+              />
+            ) : (
+              <div className="flex max-w-md flex-col items-center rounded-2xl border border-black/[0.07] bg-white p-6 text-center shadow-sm">
+                <p className="text-xs font-medium text-[#1D1D1F]">
+                  No se pudo incrustar la vista previa del PDF en este navegador.
+                </p>
+                <p className="mt-1 text-[11px] text-[#6E6E73]">
+                  Puedes abrirlo en una pestaña nueva o descargarlo para revisarlo.
+                </p>
+                {activePdfUrl && (
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => window.open(activePdfUrl, '_blank', 'noopener')}
+                      className="mac-btn-primary !px-3 !py-1.5 text-xs"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>Abrir en pestaña</span>
+                    </button>
+                    <a
+                      href={activePdfUrl}
+                      download="comprobante.pdf"
+                      className="mac-btn-secondary !px-3 !py-1.5 text-xs"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Descargar PDF</span>
+                    </a>
+                  </div>
+                )}
+              </div>
+            )
           ) : (
             <img
               src={imageUrl}
