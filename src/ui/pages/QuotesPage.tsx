@@ -15,10 +15,12 @@ import {
   Search,
   Send,
   Trash2,
+  Wrench,
   XCircle,
 } from 'lucide-react';
 import { getClientDisplayName, getClientPrimaryAddress } from '@/domain/clientHelpers';
 import { DEFAULT_TAX_PERCENT, formatCLP, formatDateCL, getTodayISO } from '@/domain/currency';
+import { searchEquipmentItems } from '@/domain/equipmentHelpers';
 import {
   LABOR_CATEGORY_LABELS,
   searchLaborItems,
@@ -32,6 +34,7 @@ import {
   canDeleteQuote,
   canEditQuote,
   canManageApus,
+  canManageEquipmentItems,
   canManageLaborItems,
   canManageMaterials,
   canSubmitQuoteForReview,
@@ -57,6 +60,8 @@ import type {
   ApuInput,
   ConvertQuoteToProjectInput,
   DocumentAttachment,
+  EquipmentItem,
+  EquipmentItemInput,
   LaborCategory,
   LaborItem,
   LaborItemInput,
@@ -75,6 +80,7 @@ import { ApuPickerModal } from '@/ui/components/ApuPickerModal';
 import { CurrencyInput } from '@/ui/components/CurrencyInput';
 import { DocumentAttachmentsSection } from '@/ui/components/DocumentAttachmentsSection';
 import { EmptyState } from '@/ui/components/EmptyState';
+import { EquipmentEditorModal } from '@/ui/components/EquipmentEditorModal';
 import { LaborEditorModal } from '@/ui/components/LaborEditorModal';
 import { MacSelect } from '@/ui/components/MacSelect';
 import { MaterialEditorModal } from '@/ui/components/MaterialEditorModal';
@@ -83,7 +89,7 @@ import { QuotePreviewModal } from '@/ui/components/QuotePreviewModal';
 import { StatusBadge } from '@/ui/components/StatusBadge';
 
 type FilterStatus = 'all' | QuoteStatus;
-type SectionTab = 'quotes' | 'apus' | 'materials' | 'labor';
+type SectionTab = 'quotes' | 'apus' | 'materials' | 'equipment' | 'labor';
 
 interface QuoteFormState {
   clientId: string;
@@ -117,6 +123,9 @@ export const QuotesPage: React.FC = () => {
     createMaterial,
     updateMaterial,
     deleteMaterial,
+    createEquipmentItem,
+    updateEquipmentItem,
+    deleteEquipmentItem,
     createLaborItem,
     updateLaborItem,
     deleteLaborItem,
@@ -131,6 +140,9 @@ export const QuotesPage: React.FC = () => {
   const [materialSearch, setMaterialSearch] = useState('');
   const [materialEditorOpen, setMaterialEditorOpen] = useState(false);
   const [editingMaterial, setEditingMaterial] = useState<Material | null>(null);
+  const [equipmentSearch, setEquipmentSearch] = useState('');
+  const [equipmentEditorOpen, setEquipmentEditorOpen] = useState(false);
+  const [editingEquipmentItem, setEditingEquipmentItem] = useState<EquipmentItem | null>(null);
   const [laborSearch, setLaborSearch] = useState('');
   const [laborCategoryFilter, setLaborCategoryFilter] = useState<'all' | LaborCategory>('all');
   const [laborEditorOpen, setLaborEditorOpen] = useState(false);
@@ -206,11 +218,17 @@ export const QuotesPage: React.FC = () => {
     return searchMaterials(workspace.materials, materialSearch);
   }, [materialSearch, workspace]);
 
+  const filteredEquipmentItems = useMemo(() => {
+    if (!workspace) return [];
+    return searchEquipmentItems(workspace.equipmentItems ?? [], equipmentSearch);
+  }, [equipmentSearch, workspace]);
+
   if (!currentUser || !workspace) return null;
 
   const admin = isAdmin(currentUser);
   const manageApus = canManageApus(currentUser);
   const manageMaterials = canManageMaterials(currentUser);
+  const manageEquipment = canManageEquipmentItems(currentUser);
   const manageLabor = canManageLaborItems(currentUser);
   const clientById = new Map(workspace.clients.map((c) => [c.id, c]));
   const profileById = new Map(workspace.profiles.map((p) => [p.id, p]));
@@ -535,6 +553,17 @@ export const QuotesPage: React.FC = () => {
     }
   };
 
+  const handleSaveEquipmentItem = async (
+    input: EquipmentItemInput,
+    existingId?: string,
+  ) => {
+    if (existingId) {
+      await updateEquipmentItem(existingId, input);
+    } else {
+      await createEquipmentItem(input);
+    }
+  };
+
   const handleSaveLaborItem = async (input: LaborItemInput, existingId?: string) => {
     if (existingId) {
       await updateLaborItem(existingId, input);
@@ -756,6 +785,28 @@ export const QuotesPage: React.FC = () => {
 
           <button
             type="button"
+            onClick={() => setSectionTab('equipment')}
+            className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-xs font-semibold transition ${
+              sectionTab === 'equipment'
+                ? 'bg-[#0284C7] text-white shadow-sm'
+                : 'bg-[#0284C7]/12 text-[#0369A1] hover:bg-[#0284C7]/20'
+            }`}
+          >
+            <Wrench className="h-3.5 w-3.5" />
+            <span>Equipos y herramientas</span>
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                sectionTab === 'equipment'
+                  ? 'bg-white/25 text-white'
+                  : 'bg-[#0284C7]/15 text-[#0369A1]'
+              }`}
+            >
+              {(workspace.equipmentItems ?? []).length}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setSectionTab('labor')}
             className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-xs font-semibold transition ${
               sectionTab === 'labor'
@@ -809,6 +860,20 @@ export const QuotesPage: React.FC = () => {
           >
             <Plus className="h-4 w-4" />
             <span>Nuevo Material</span>
+          </button>
+        )}
+
+        {sectionTab === 'equipment' && manageEquipment && (
+          <button
+            type="button"
+            onClick={() => {
+              setEditingEquipmentItem(null);
+              setEquipmentEditorOpen(true);
+            }}
+            className="mac-btn-primary !bg-[#0284C7] hover:!bg-[#0369A1]"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Nuevo Equipo</span>
           </button>
         )}
 
@@ -969,6 +1034,141 @@ export const QuotesPage: React.FC = () => {
                                 className="mac-btn-secondary !p-2 text-[#FF3B30]"
                                 title="Eliminar"
                                 aria-label="Eliminar"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : sectionTab === 'equipment' ? (
+        <div className="space-y-4">
+          <div className="relative max-w-md">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8E8E93]" />
+            <input
+              type="text"
+              className="mac-input pl-9"
+              placeholder="Buscar equipo o herramienta por código, nombre, categoría o proveedor…"
+              value={equipmentSearch}
+              onChange={(e) => setEquipmentSearch(e.target.value)}
+            />
+          </div>
+
+          {filteredEquipmentItems.length === 0 ? (
+            <EmptyState
+              icon={<Wrench className="h-6 w-6" />}
+              title="No hay equipos ni herramientas guardados"
+              description={
+                manageEquipment
+                  ? 'Crea tu catálogo de equipos y herramientas con su unidad y precio CLP para autocompletarlos al armar APUs.'
+                  : 'Cuando el Administrador agregue equipos o herramientas aparecerán aquí para consultarlos y usarlos en tus APUs.'
+              }
+              action={
+                manageEquipment ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingEquipmentItem(null);
+                      setEquipmentEditorOpen(true);
+                    }}
+                    className="mac-btn-primary !bg-[#0284C7] hover:!bg-[#0369A1]"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Agregar primer equipo</span>
+                  </button>
+                ) : undefined
+              }
+            />
+          ) : (
+            <div className="mac-surface overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[740px] border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-black/[0.07] bg-[#FAFAFC] text-[11px] font-semibold uppercase tracking-wider text-[#6E6E73]">
+                      <th className="px-4 py-3">Código</th>
+                      <th className="px-4 py-3">Equipo / Categoría</th>
+                      <th className="px-4 py-3">Und.</th>
+                      <th className="px-4 py-3 text-right">Rend.</th>
+                      <th className="px-4 py-3">Proveedor</th>
+                      <th className="px-4 py-3 text-right">Precio Unit. CLP</th>
+                      <th className="px-4 py-3 text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-black/[0.06]">
+                    {filteredEquipmentItems.map((item) => (
+                      <tr
+                        key={item.id}
+                        onClick={() => {
+                          setEditingEquipmentItem(item);
+                          setEquipmentEditorOpen(true);
+                        }}
+                        className="cursor-pointer transition hover:bg-[#0284C7]/[0.04]"
+                      >
+                        <td className="px-4 py-3.5 font-semibold text-[#0369A1]">
+                          {item.code}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <p className="font-semibold text-[#1D1D1F]">{item.name}</p>
+                          <p className="text-[11px] text-[#6E6E73]">
+                            {item.category}
+                            {item.notes ? ` • ${item.notes}` : ''}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3.5 text-[#48484A]">{item.unit}</td>
+                        <td className="px-4 py-3.5 text-right text-[#48484A]">
+                          {(item.defaultYield ?? 1).toLocaleString('es-CL', {
+                            maximumFractionDigits: 3,
+                          })}
+                        </td>
+                        <td className="px-4 py-3.5 text-[#48484A]">
+                          {item.supplier || '—'}
+                        </td>
+                        <td className="px-4 py-3.5 text-right font-bold text-[#1D1D1F]">
+                          {formatCLP(item.unitPrice)}
+                        </td>
+                        <td
+                          className="px-4 py-3.5 text-right"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingEquipmentItem(item);
+                                setEquipmentEditorOpen(true);
+                              }}
+                              className="mac-btn-secondary !p-2"
+                              title={manageEquipment ? 'Editar equipo' : 'Ver detalle equipo'}
+                              aria-label={manageEquipment ? 'Editar equipo' : 'Ver detalle equipo'}
+                            >
+                              {manageEquipment ? (
+                                <Pencil className="h-3.5 w-3.5" />
+                              ) : (
+                                <Eye className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                            {manageEquipment && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (
+                                    window.confirm(
+                                      `¿Eliminar el equipo ${item.code} (${item.name})?`,
+                                    )
+                                  ) {
+                                    void deleteEquipmentItem(item.id);
+                                  }
+                                }}
+                                className="mac-btn-secondary !p-2 text-[#FF3B30]"
+                                title="Eliminar equipo"
+                                aria-label="Eliminar equipo"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -2265,6 +2465,7 @@ export const QuotesPage: React.FC = () => {
         apu={editingApu}
         existingApus={workspace.apus}
         materials={workspace.materials}
+        equipmentItems={workspace.equipmentItems ?? []}
         laborItems={workspace.laborItems}
         readOnly={!manageApus}
         onClose={() => setApuEditorOpen(false)}
@@ -2283,6 +2484,18 @@ export const QuotesPage: React.FC = () => {
         onSave={handleSaveMaterial}
         onDelete={async (mat) => {
           await deleteMaterial(mat.id);
+        }}
+      />
+
+      <EquipmentEditorModal
+        open={equipmentEditorOpen}
+        equipmentItem={editingEquipmentItem}
+        existingItems={workspace.equipmentItems ?? []}
+        readOnly={!manageEquipment}
+        onClose={() => setEquipmentEditorOpen(false)}
+        onSave={handleSaveEquipmentItem}
+        onDelete={async (item) => {
+          await deleteEquipmentItem(item.id);
         }}
       />
 

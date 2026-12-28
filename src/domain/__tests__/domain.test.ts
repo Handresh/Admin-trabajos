@@ -6,6 +6,12 @@ import {
   paginateTextLines,
 } from '../../infrastructure/pdf/quotePdfGenerator';
 import {
+  generateNextEquipmentCode,
+  normalizeEquipmentFields,
+  searchEquipmentItems,
+  validateEquipmentInput,
+} from '../equipmentHelpers';
+import {
   buildQuoteTableRows,
   DEFAULT_QUOTE_TERMS_TEMPLATE,
   DEFAULT_TRANSFER_INFO,
@@ -4799,5 +4805,148 @@ describe('Maquetación PDF estilo MAELSTROM', () => {
       },
     );
     expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('Catálogo de Equipos y herramientas', () => {
+  it('genera códigos EQP-<PREFIJO>-001, valida, normaliza y busca correctamente', () => {
+    expect(generateNextEquipmentCode('Eléctrico', ['EQP-ELE-001', 'EQP-ELE-004'])).toBe(
+      'EQP-ELE-005',
+    );
+    expect(generateNextEquipmentCode('General', [])).toBe('EQP-GEN-001');
+
+    expect(
+      validateEquipmentInput({
+        name: '',
+        unit: 'hr',
+        defaultYield: 1,
+        unitPrice: 1000,
+        category: 'General',
+        supplier: '',
+        notes: '',
+      }),
+    ).toBe('El nombre del equipo o herramienta es obligatorio.');
+
+    const normalized = normalizeEquipmentFields({
+      name: '  Esmeril angular 4.5"  ',
+      unit: '  hr ',
+      defaultYield: 1.5678,
+      unitPrice: 12500.4,
+      category: '',
+      supplier: '  Makita  ',
+      notes: '  Inalámbrico ',
+    });
+    expect(normalized).toEqual({
+      name: 'Esmeril angular 4.5"',
+      unit: 'hr',
+      defaultYield: 1.568,
+      unitPrice: 12500,
+      category: 'General',
+      supplier: 'Makita',
+      notes: 'Inalámbrico',
+    });
+
+    const items = [
+      {
+        id: 'eqp-a',
+        code: 'EQP-ELE-001',
+        name: 'Taladro percutor',
+        unit: 'hr',
+        defaultYield: 1,
+        unitPrice: 3000,
+        category: 'Eléctrico',
+        supplier: 'Bosch',
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-20T10:00:00Z',
+        updatedAt: '2026-12-20T10:00:00Z',
+      },
+      {
+        id: 'eqp-b',
+        code: 'EQP-GEN-001',
+        name: 'Andamio tubular',
+        unit: 'día',
+        defaultYield: 1,
+        unitPrice: 8000,
+        category: 'General',
+        supplier: 'Arriendo Sur',
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-21T10:00:00Z',
+        updatedAt: '2026-12-21T10:00:00Z',
+      },
+    ];
+    expect(searchEquipmentItems(items, 'taladro').map((i) => i.id)).toEqual(['eqp-a']);
+    expect(searchEquipmentItems(items, 'EQP-GEN').map((i) => i.id)).toEqual(['eqp-b']);
+    expect(searchEquipmentItems(items, 'bosch').map((i) => i.id)).toEqual(['eqp-a']);
+    expect(tablesToWorkspaceScopes(['equipment_items'])).toEqual(['equipment']);
+  });
+
+  it('aplica permisos de Admin/Empleado en CRUD de equipos', async () => {
+    const state = createCleanProductionSnapshot();
+    const repo = {
+      environment: 'demo' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => structuredClone(state),
+      saveEquipmentItem: async (item: (typeof state.equipmentItems)[number]) => {
+        const idx = state.equipmentItems.findIndex((i) => i.id === item.id);
+        if (idx >= 0) state.equipmentItems[idx] = item;
+        else state.equipmentItems.unshift(item);
+        return item;
+      },
+      deleteEquipmentItem: async (id: string) => {
+        state.equipmentItems = state.equipmentItems.filter((i) => i.id !== id);
+      },
+    } as unknown as DataRepository;
+    const useCases = new AppUseCases(repo);
+
+    await expect(
+      useCases.createEquipmentItem(employeeA, {
+        name: 'Generador 5kW',
+        unit: 'día',
+        defaultYield: 1,
+        unitPrice: 25000,
+        category: 'Eléctrico',
+        supplier: '',
+        notes: '',
+      }),
+    ).rejects.toThrow(/Administrador/);
+
+    const created = await useCases.createEquipmentItem(adminUser, {
+      name: 'Generador 5kW',
+      unit: 'día',
+      defaultYield: 1,
+      unitPrice: 25000,
+      category: 'Eléctrico',
+      supplier: 'Honda',
+      notes: '',
+    });
+    expect(created.code).toBe('EQP-ELE-001');
+
+    const updatedSamePrefix = await useCases.updateEquipmentItem(adminUser, created.id, {
+      name: 'Generador inverter 5kW',
+      unit: 'día',
+      defaultYield: 1,
+      unitPrice: 28000,
+      category: 'Eléctrico',
+      supplier: 'Honda',
+      notes: 'Silencioso',
+    });
+    expect(updatedSamePrefix.code).toBe('EQP-ELE-001');
+    expect(updatedSamePrefix.unitPrice).toBe(28000);
+
+    const updatedNewPrefix = await useCases.updateEquipmentItem(adminUser, created.id, {
+      name: 'Generador inverter 5kW',
+      unit: 'día',
+      defaultYield: 1,
+      unitPrice: 28000,
+      category: 'Obras civiles',
+      supplier: 'Honda',
+      notes: 'Silencioso',
+    });
+    expect(updatedNewPrefix.code).toBe('EQP-OBR-001');
+
+    await useCases.deleteEquipmentItem(adminUser, created.id);
+    expect(state.equipmentItems).toHaveLength(0);
   });
 });

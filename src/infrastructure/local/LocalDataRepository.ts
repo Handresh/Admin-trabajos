@@ -11,6 +11,7 @@ import type {
   Apu,
   Client,
   CompanySettings,
+  EquipmentItem,
   FinanceObligation,
   FinanceRecurringExpense,
   FinanceTransaction,
@@ -123,6 +124,18 @@ export class LocalDataRepository implements DataRepository {
           defaultYield:
             typeof m.defaultYield === 'number' && Number.isFinite(m.defaultYield)
               ? m.defaultYield
+              : 1,
+        })),
+        equipmentItems: (Array.isArray(parsed.equipmentItems)
+          ? parsed.equipmentItems
+          : this.environment === 'demo'
+            ? createSeedSnapshot().equipmentItems
+            : []
+        ).map((item) => ({
+          ...item,
+          defaultYield:
+            typeof item.defaultYield === 'number' && Number.isFinite(item.defaultYield)
+              ? item.defaultYield
               : 1,
         })),
         laborItems: Array.isArray(parsed.laborItems)
@@ -343,6 +356,32 @@ export class LocalDataRepository implements DataRepository {
     const snapshot = this.readSnapshot();
     const materials = (snapshot.materials ?? []).filter((m) => m.id !== materialId);
     this.writeSnapshot({ ...snapshot, materials }, summary);
+  }
+
+  async saveEquipmentItem(
+    item: EquipmentItem,
+    summary = 'Equipo guardado',
+  ): Promise<EquipmentItem> {
+    const snapshot = this.readSnapshot();
+    const currentItems = snapshot.equipmentItems ?? [];
+    const idx = currentItems.findIndex((entry) => entry.id === item.id);
+    const equipmentItems =
+      idx >= 0
+        ? currentItems.map((entry) => (entry.id === item.id ? item : entry))
+        : [item, ...currentItems];
+    this.writeSnapshot({ ...snapshot, equipmentItems }, summary);
+    return item;
+  }
+
+  async deleteEquipmentItem(
+    equipmentItemId: string,
+    summary = 'Equipo eliminado',
+  ): Promise<void> {
+    const snapshot = this.readSnapshot();
+    const equipmentItems = (snapshot.equipmentItems ?? []).filter(
+      (entry) => entry.id !== equipmentItemId,
+    );
+    this.writeSnapshot({ ...snapshot, equipmentItems }, summary);
   }
 
   async saveLaborItem(item: LaborItem, summary = 'Mano de obra guardada'): Promise<LaborItem> {

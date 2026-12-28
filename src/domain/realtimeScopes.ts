@@ -6,6 +6,7 @@ export type WorkspaceSyncScope =
   | 'projects'
   | 'apus'
   | 'materials'
+  | 'equipment'
   | 'labor'
   | 'logistics'
   | 'finance';
@@ -26,6 +27,7 @@ export const TABLE_TO_WORKSPACE_SCOPE: Record<string, WorkspaceSyncScope> = {
   apus: 'apus',
   apu_resources: 'apus',
   materials: 'materials',
+  equipment_items: 'equipment',
   labor_items: 'labor',
   stock_items: 'logistics',
   stock_movements: 'logistics',
@@ -64,5 +66,6 @@ export const MUTATION_SYNC_SCOPES: Record<string, WorkspaceSyncScope[]> = {
   updateApu: ['apus', 'projects'],
   deleteApu: ['apus', 'projects', 'quotes'],
   deleteMaterial: ['materials', 'apus'],
+  deleteEquipmentItem: ['equipment', 'apus'],
   deleteLaborItem: ['labor', 'apus'],
 };

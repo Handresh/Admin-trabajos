@@ -340,6 +340,7 @@ export interface ApuResource {
   subtotal: number;
   materialId?: string | null;
   laborItemId?: string | null;
+  equipmentItemId?: string | null;
 }
 
 export interface ApuResourceInput {
@@ -351,6 +352,7 @@ export interface ApuResourceInput {
   unitPrice: number;
   materialId?: string | null;
   laborItemId?: string | null;
+  equipmentItemId?: string | null;
 }
 
 export interface Material {
@@ -369,6 +371,31 @@ export interface Material {
 }
 
 export interface MaterialInput {
+  name: string;
+  unit: string;
+  defaultYield: number;
+  unitPrice: number;
+  category: string;
+  supplier: string;
+  notes: string;
+}
+
+export interface EquipmentItem {
+  id: string;
+  code: string;
+  name: string;
+  unit: string;
+  defaultYield: number;
+  unitPrice: number;
+  category: string;
+  supplier: string;
+  notes: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EquipmentItemInput {
   name: string;
   unit: string;
   defaultYield: number;
@@ -555,6 +582,7 @@ export interface WorkspaceSnapshot {
   projects: Project[];
   apus: Apu[];
   materials: Material[];
+  equipmentItems: EquipmentItem[];
   laborItems: LaborItem[];
   stockItems: StockItem[];
   stockMovements: StockMovement[];

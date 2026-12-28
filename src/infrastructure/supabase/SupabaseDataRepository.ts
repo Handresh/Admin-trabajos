@@ -27,6 +27,7 @@ import type {
   ApuResourceCategory,
   Client,
   CompanySettings,
+  EquipmentItem,
   FinanceDocumentType,
   FinanceObligation,
   FinanceObligationDirection,
@@ -942,6 +943,7 @@ export class SupabaseDataRepository implements DataRepository {
         subtotal: Number(row.subtotal),
         materialId: row.material_id ?? null,
         laborItemId: row.labor_item_id ?? null,
+        equipmentItemId: row.equipment_item_id ?? null,
       });
       resourcesByApu.set(row.apu_id, list);
     }
@@ -986,6 +988,29 @@ export class SupabaseDataRepository implements DataRepository {
       updatedAt: row.updated_at,
     }));
     return { materials };
+  }
+
+  private async fetchEquipmentSlice(): Promise<Pick<WorkspaceSnapshot, 'equipmentItems'>> {
+    const equipmentRes = await this.client
+      .from('equipment_items')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (equipmentRes.error) throw new Error(equipmentRes.error.message);
+    const equipmentItems: EquipmentItem[] = (equipmentRes.data ?? []).map((row) => ({
+      id: row.id,
+      code: row.code,
+      name: row.name,
+      unit: row.unit ?? 'Unid',
+      defaultYield: Number(row.default_yield ?? 1),
+      unitPrice: Number(row.unit_price ?? 0),
+      category: row.category ?? 'General',
+      supplier: row.supplier ?? '',
+      notes: row.notes ?? '',
+      createdBy: row.created_by,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+    return { equipmentItems };
   }
 
   private async fetchLaborSlice(): Promise<Pick<WorkspaceSnapshot, 'laborItems'>> {
@@ -1203,6 +1228,8 @@ export class SupabaseDataRepository implements DataRepository {
         return this.fetchApusSlice();
       case 'materials':
         return this.fetchMaterialsSlice();
+      case 'equipment':
+        return this.fetchEquipmentSlice();
       case 'labor':
         return this.fetchLaborSlice();
       case 'logistics':
@@ -1222,6 +1249,7 @@ export class SupabaseDataRepository implements DataRepository {
       projectsSlice,
       apusSlice,
       materialsSlice,
+      equipmentSlice,
       laborSlice,
       logisticsSlice,
       financeSlice,
@@ -1233,6 +1261,7 @@ export class SupabaseDataRepository implements DataRepository {
       this.fetchProjectsSlice(isAdmin),
       this.fetchApusSlice(),
       this.fetchMaterialsSlice(),
+      this.fetchEquipmentSlice(),
       this.fetchLaborSlice(),
       this.fetchLogisticsSlice(),
       this.fetchFinanceSlice(isAdmin),
@@ -1246,6 +1275,7 @@ export class SupabaseDataRepository implements DataRepository {
       ...projectsSlice,
       ...apusSlice,
       ...materialsSlice,
+      ...equipmentSlice,
       ...laborSlice,
       ...logisticsSlice,
       ...financeSlice,
@@ -1695,6 +1725,7 @@ export class SupabaseDataRepository implements DataRepository {
         subtotal: res.subtotal,
         material_id: res.materialId ?? null,
         labor_item_id: res.laborItemId ?? null,
+        equipment_item_id: res.equipmentItemId ?? null,
         position: idx,
       })),
     });
@@ -1727,6 +1758,32 @@ export class SupabaseDataRepository implements DataRepository {
 
   async deleteMaterial(materialId: string): Promise<void> {
     const { error } = await this.client.from('materials').delete().eq('id', materialId);
+    if (error) throw new Error(error.message);
+  }
+
+  async saveEquipmentItem(item: EquipmentItem): Promise<EquipmentItem> {
+    const { error } = await this.client.from('equipment_items').upsert({
+      id: item.id,
+      code: item.code,
+      name: item.name,
+      unit: item.unit,
+      default_yield: item.defaultYield,
+      unit_price: item.unitPrice,
+      category: item.category,
+      supplier: item.supplier,
+      notes: item.notes,
+      created_by: item.createdBy,
+      updated_at: item.updatedAt,
+    });
+    if (error) throw new Error(error.message);
+    return item;
+  }
+
+  async deleteEquipmentItem(equipmentItemId: string): Promise<void> {
+    const { error } = await this.client
+      .from('equipment_items')
+      .delete()
+      .eq('id', equipmentItemId);
     if (error) throw new Error(error.message);
   }
 
@@ -1958,6 +2015,7 @@ export class SupabaseDataRepository implements DataRepository {
       'apus',
       'apu_resources',
       'materials',
+      'equipment_items',
       'labor_items',
       'stock_items',
       'stock_movements',

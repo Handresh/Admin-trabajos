@@ -96,6 +96,7 @@ export function calculateApuTotals(resources: ApuResourceInput[]): ApuTotalsResu
       subtotal,
       materialId: res.materialId ?? null,
       laborItemId: res.laborItemId ?? null,
+      equipmentItemId: res.equipmentItemId ?? null,
     };
   });
 

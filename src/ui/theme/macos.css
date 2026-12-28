@@ -456,3 +456,15 @@ html.dark .bg-\[\#EEF2F7\] {
 html.dark .text-\[\#1B365D\] {
   color: #93C5FD !important;
 }
+
+html.dark .text-\[\#0369A1\] {
+  color: #7DD3FC !important;
+}
+
+html.dark .bg-\[\#0284C7\]\/12 {
+  background-color: rgba(2, 132, 199, 0.24) !important;
+}
+
+html.dark .bg-\[\#0284C7\]\/15 {
+  background-color: rgba(2, 132, 199, 0.30) !important;
+}

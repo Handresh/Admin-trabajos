@@ -125,6 +125,21 @@ create table if not exists public.materials (
   updated_at timestamptz not null default now()
 );
 
+create table if not exists public.equipment_items (
+  id uuid primary key default gen_random_uuid(),
+  code text not null unique,
+  name text not null,
+  unit text not null default 'Unid',
+  default_yield numeric(12,3) not null default 1,
+  unit_price bigint not null default 0,
+  category text not null default 'General',
+  supplier text not null default '',
+  notes text not null default '',
+  created_by uuid not null references public.profiles (id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 create table if not exists public.labor_items (
   id uuid primary key default gen_random_uuid(),
   code text not null unique,
@@ -150,6 +165,7 @@ create table if not exists public.apu_resources (
   subtotal bigint not null default 0,
   material_id uuid references public.materials (id) on delete set null,
   labor_item_id uuid references public.labor_items (id) on delete set null,
+  equipment_item_id uuid references public.equipment_items (id) on delete set null,
   position integer not null default 0
 );
 
@@ -412,6 +428,8 @@ create index if not exists idx_apu_resources_apu on public.apu_resources (apu_id
 create index if not exists idx_apu_resources_material on public.apu_resources (material_id);
 create index if not exists idx_apus_created_by on public.apus (created_by);
 create index if not exists idx_materials_created_by on public.materials (created_by);
+create index if not exists idx_equipment_items_created_by on public.equipment_items (created_by);
+create index if not exists idx_apu_resources_equipment_item_id on public.apu_resources (equipment_item_id);
 create index if not exists idx_labor_items_created_by on public.labor_items (created_by);
 create index if not exists idx_labor_items_category on public.labor_items (category);
 create index if not exists idx_apu_resources_labor_item on public.apu_resources (labor_item_id);
@@ -1059,6 +1077,7 @@ begin
       subtotal,
       material_id,
       labor_item_id,
+      equipment_item_id,
       position
     )
     select
@@ -1072,6 +1091,7 @@ begin
       coalesce((res ->> 'subtotal')::bigint, 0),
       nullif(res ->> 'material_id', '')::uuid,
       nullif(res ->> 'labor_item_id', '')::uuid,
+      nullif(res ->> 'equipment_item_id', '')::uuid,
       coalesce((res ->> 'position')::integer, (ord - 1)::integer)
     from jsonb_array_elements(p_resources) with ordinality as elem(res, ord);
   end if;
@@ -1112,6 +1132,10 @@ for each row execute function public.set_updated_at();
 
 drop trigger if exists trg_materials_updated_at on public.materials;
 create trigger trg_materials_updated_at before update on public.materials
+for each row execute function public.set_updated_at();
+
+drop trigger if exists trg_equipment_items_updated_at on public.equipment_items;
+create trigger trg_equipment_items_updated_at before update on public.equipment_items
 for each row execute function public.set_updated_at();
 
 drop trigger if exists trg_labor_items_updated_at on public.labor_items;
@@ -1197,6 +1221,7 @@ alter table public.project_advances enable row level security;
 alter table public.apus enable row level security;
 alter table public.apu_resources enable row level security;
 alter table public.materials enable row level security;
+alter table public.equipment_items enable row level security;
 alter table public.labor_items enable row level security;
 alter table public.stock_items enable row level security;
 alter table public.stock_movements enable row level security;
@@ -1444,6 +1469,16 @@ create policy "materials_admin_insert" on public.materials
 create policy "materials_admin_update" on public.materials
   for update to authenticated using (private.is_admin()) with check (private.is_admin());
 create policy "materials_admin_delete" on public.materials
+  for delete to authenticated using (private.is_admin());
+
+-- equipment_items: todos los activos leen; solo admin crea, edita y elimina
+create policy "equipment_items_read_all" on public.equipment_items
+  for select to authenticated using (private.is_active_user());
+create policy "equipment_items_admin_insert" on public.equipment_items
+  for insert to authenticated with check (private.is_admin());
+create policy "equipment_items_admin_update" on public.equipment_items
+  for update to authenticated using (private.is_admin()) with check (private.is_admin());
+create policy "equipment_items_admin_delete" on public.equipment_items
   for delete to authenticated using (private.is_admin());
 
 -- labor_items: todos los activos leen; solo admin crea, edita y elimina
@@ -1995,6 +2030,7 @@ alter publication supabase_realtime add table
   public.apus,
   public.apu_resources,
   public.materials,
+  public.equipment_items,
   public.labor_items,
   public.stock_items,
   public.stock_movements,

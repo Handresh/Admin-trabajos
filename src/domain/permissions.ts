@@ -129,6 +129,14 @@ export function canManageMaterials(user: Profile): boolean {
   return isAdmin(user);
 }
 
+export function canViewEquipmentItems(user: Profile): boolean {
+  return isActiveUser(user);
+}
+
+export function canManageEquipmentItems(user: Profile): boolean {
+  return isAdmin(user);
+}
+
 export function canViewLaborItems(user: Profile): boolean {
   return isActiveUser(user);
 }

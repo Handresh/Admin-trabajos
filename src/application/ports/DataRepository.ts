@@ -4,6 +4,7 @@ import type {
   Client,
   CompanySettings,
   DataMode,
+  EquipmentItem,
   FinanceObligation,
   FinanceRecurringExpense,
   FinanceTransaction,
@@ -82,6 +83,9 @@ export interface DataRepository {
 
   saveMaterial(material: Material, summary?: string): Promise<Material>;
   deleteMaterial(materialId: string, summary?: string): Promise<void>;
+
+  saveEquipmentItem(item: EquipmentItem, summary?: string): Promise<EquipmentItem>;
+  deleteEquipmentItem(equipmentItemId: string, summary?: string): Promise<void>;
 
   saveLaborItem(item: LaborItem, summary?: string): Promise<LaborItem>;
   deleteLaborItem(laborItemId: string, summary?: string): Promise<void>;

@@ -15,10 +15,12 @@ import type {
   ApuInput,
   ApuResourceCategory,
   ApuResourceInput,
+  EquipmentItem,
   LaborItem,
   Material,
 } from '@/domain/types';
 import { CurrencyInput } from './CurrencyInput';
+import { EquipmentAutocompleteInput } from './EquipmentAutocompleteInput';
 import { LaborAutocompleteInput } from './LaborAutocompleteInput';
 import { MacSelect } from './MacSelect';
 import { MaterialAutocompleteInput } from './MaterialAutocompleteInput';
@@ -29,6 +31,7 @@ interface ApuEditorModalProps {
   apu: Apu | null;
   existingApus: Apu[];
   materials: Material[];
+  equipmentItems: EquipmentItem[];
   laborItems: LaborItem[];
   readOnly: boolean;
   onClose: () => void;
@@ -49,6 +52,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
   apu,
   existingApus,
   materials,
+  equipmentItems,
   laborItems,
   readOnly,
   onClose,
@@ -80,6 +84,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
               unitPrice: r.unitPrice,
               materialId: r.materialId ?? null,
               laborItemId: r.laborItemId ?? null,
+              equipmentItemId: r.equipmentItemId ?? null,
             }))
           : [createEmptyResource()],
       );
@@ -318,6 +323,8 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                         updateResource(idx, {
                           category: nextCategory,
                           materialId: nextCategory === 'materiales' ? res.materialId : null,
+                          equipmentItemId:
+                            nextCategory === 'equipos' ? res.equipmentItemId : null,
                           laborItemId:
                             nextCategory === 'mano_obra' || nextCategory === 'otros'
                               ? res.laborItemId
@@ -351,6 +358,32 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                             quantity: mat.defaultYield ?? 1,
                             unitPrice: mat.unitPrice,
                             materialId: mat.id,
+                            equipmentItemId: null,
+                            laborItemId: null,
+                          })
+                        }
+                      />
+                    ) : res.category === 'equipos' && !readOnly ? (
+                      <EquipmentAutocompleteInput
+                        value={res.description}
+                        equipmentItems={equipmentItems}
+                        linkedEquipmentItemId={res.equipmentItemId}
+                        disabled={readOnly}
+                        placeholder="Buscar equipo guardado o escribir…"
+                        onChange={(nextDescription) =>
+                          updateResource(idx, {
+                            description: nextDescription,
+                            equipmentItemId: null,
+                          })
+                        }
+                        onSelectEquipmentItem={(item) =>
+                          updateResource(idx, {
+                            description: item.name,
+                            unit: item.unit,
+                            quantity: item.defaultYield ?? 1,
+                            unitPrice: item.unitPrice,
+                            equipmentItemId: item.id,
+                            materialId: null,
                             laborItemId: null,
                           })
                         }
@@ -376,6 +409,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
                             unitPrice: item.unitPrice > 0 ? item.unitPrice : res.unitPrice,
                             laborItemId: item.id,
                             materialId: null,
+                            equipmentItemId: null,
                           })
                         }
                       />

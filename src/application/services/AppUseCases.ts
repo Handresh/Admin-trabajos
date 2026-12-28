@@ -38,6 +38,11 @@ import {
   validateStockMovementInput,
 } from '@/domain/logisticsHelpers';
 import {
+  generateNextEquipmentCode,
+  normalizeEquipmentFields,
+  validateEquipmentInput,
+} from '@/domain/equipmentHelpers';
+import {
   generateNextMaterialCode,
   normalizeMaterialFields,
   validateMaterialInput,
@@ -59,6 +64,7 @@ import {
   canEditProjectDetails,
   canEditQuote,
   canManageApus,
+  canManageEquipmentItems,
   canManageLaborItems,
   canManageMaterials,
   canManageFinance,
@@ -96,6 +102,8 @@ import type {
   CompanySettings,
   ConvertQuoteToProjectInput,
   CreateProfileInput,
+  EquipmentItem,
+  EquipmentItemInput,
   FinanceObligation,
   FinanceObligationInput,
   FinanceObligationPaymentInput,
@@ -308,6 +316,7 @@ export class AppUseCases {
       projects: visibleProjects,
       apus: sortMostRecentFirst(snapshot.apus),
       materials: sortMostRecentFirst(snapshot.materials),
+      equipmentItems: sortMostRecentFirst(snapshot.equipmentItems ?? []),
       laborItems: sortMostRecentFirst(snapshot.laborItems),
       stockItems: sortMostRecentFirst(snapshot.stockItems),
       stockMovements: visibleStockMovements,
@@ -1871,6 +1880,110 @@ export class AppUseCases {
       throw new Error('Material no encontrado.');
     }
     await this.repo.deleteMaterial(materialId, `Material ${existing.code} eliminado`);
+  }
+
+  async createEquipmentItem(
+    user: Profile,
+    input: EquipmentItemInput,
+  ): Promise<EquipmentItem> {
+    if (!canManageEquipmentItems(user)) {
+      throw new Error('Solo el Administrador puede crear equipos o herramientas.');
+    }
+    const validationError = validateEquipmentInput(input);
+    if (validationError) {
+      throw new Error(validationError);
+    }
+
+    const clean = normalizeEquipmentFields(input);
+    const snapshot = await this.repo.getSnapshot();
+    const code = generateNextEquipmentCode(
+      clean.category,
+      (snapshot.equipmentItems ?? []).map((item) => item.code),
+    );
+
+    const timestamp = nowIso();
+    const item: EquipmentItem = {
+      id: createId(),
+      code,
+      name: clean.name,
+      unit: clean.unit,
+      defaultYield: clean.defaultYield,
+      unitPrice: clean.unitPrice,
+      category: clean.category,
+      supplier: clean.supplier,
+      notes: clean.notes,
+      createdBy: user.id,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+
+    return this.repo.saveEquipmentItem(
+      item,
+      `Nuevo equipo guardado: ${item.code} — ${item.name}`,
+    );
+  }
+
+  async updateEquipmentItem(
+    user: Profile,
+    equipmentItemId: string,
+    input: EquipmentItemInput,
+  ): Promise<EquipmentItem> {
+    if (!canManageEquipmentItems(user)) {
+      throw new Error('Solo el Administrador puede editar equipos o herramientas.');
+    }
+    const validationError = validateEquipmentInput(input);
+    if (validationError) {
+      throw new Error(validationError);
+    }
+
+    const snapshot = await this.repo.getSnapshot();
+    const existingItems = snapshot.equipmentItems ?? [];
+    const existing = existingItems.find((item) => item.id === equipmentItemId);
+    if (!existing) {
+      throw new Error('Equipo o herramienta no encontrado.');
+    }
+
+    const clean = normalizeEquipmentFields(input);
+    const nextPrefix = normalizeApuCategoryPrefix(clean.category);
+    const keepsSamePrefix = existing.code.toUpperCase().startsWith(`EQP-${nextPrefix}-`);
+    const code = keepsSamePrefix
+      ? existing.code
+      : generateNextEquipmentCode(
+          clean.category,
+          existingItems.filter((item) => item.id !== existing.id).map((item) => item.code),
+        );
+
+    const updated: EquipmentItem = {
+      ...existing,
+      code,
+      name: clean.name,
+      unit: clean.unit,
+      defaultYield: clean.defaultYield,
+      unitPrice: clean.unitPrice,
+      category: clean.category,
+      supplier: clean.supplier,
+      notes: clean.notes,
+      updatedAt: nowIso(),
+    };
+
+    return this.repo.saveEquipmentItem(updated, `Equipo actualizado: ${updated.code}`);
+  }
+
+  async deleteEquipmentItem(user: Profile, equipmentItemId: string): Promise<void> {
+    if (!canManageEquipmentItems(user)) {
+      throw new Error('Solo el Administrador puede eliminar equipos o herramientas.');
+    }
+    const snapshot = await this.repo.getSnapshot();
+    const existing = (snapshot.equipmentItems ?? []).find(
+      (item) => item.id === equipmentItemId,
+    );
+    if (!existing) {
+      throw new Error('Equipo o herramienta no encontrado.');
+    }
+    await this.repo.deleteEquipmentItem(
+      equipmentItemId,
+      `Equipo ${existing.code} eliminado`,
+    );
   }
 
   async createLaborItem(user: Profile, input: LaborItemInput): Promise<LaborItem> {

@@ -14,6 +14,7 @@ import type {
   ConvertQuoteToProjectInput,
   CreateProfileInput,
   DataMode,
+  EquipmentItemInput,
   FinanceObligationInput,
   FinanceObligationPaymentInput,
   FinanceRecurringExpenseInput,
@@ -119,6 +120,9 @@ interface AppContextValue {
   createMaterial: (input: MaterialInput) => Promise<void>;
   updateMaterial: (materialId: string, input: MaterialInput) => Promise<void>;
   deleteMaterial: (materialId: string) => Promise<void>;
+  createEquipmentItem: (input: EquipmentItemInput) => Promise<void>;
+  updateEquipmentItem: (equipmentItemId: string, input: EquipmentItemInput) => Promise<void>;
+  deleteEquipmentItem: (equipmentItemId: string) => Promise<void>;
   createLaborItem: (input: LaborItemInput) => Promise<void>;
   updateLaborItem: (laborItemId: string, input: LaborItemInput) => Promise<void>;
   deleteLaborItem: (laborItemId: string) => Promise<void>;
@@ -646,6 +650,18 @@ const AppProviderInner: React.FC<{
       runAction(async () => {
         await useCases.deleteMaterial(requireUser(), materialId);
       }, 'Material eliminado', MUTATION_SYNC_SCOPES.deleteMaterial),
+    createEquipmentItem: (input) =>
+      runAction(async () => {
+        await useCases.createEquipmentItem(requireUser(), input);
+      }, 'Equipo guardado', ['equipment']),
+    updateEquipmentItem: (equipmentItemId, input) =>
+      runAction(async () => {
+        await useCases.updateEquipmentItem(requireUser(), equipmentItemId, input);
+      }, 'Equipo actualizado', ['equipment']),
+    deleteEquipmentItem: (equipmentItemId) =>
+      runAction(async () => {
+        await useCases.deleteEquipmentItem(requireUser(), equipmentItemId);
+      }, 'Equipo eliminado', MUTATION_SYNC_SCOPES.deleteEquipmentItem),
     createLaborItem: (input) =>
       runAction(async () => {
         await useCases.createLaborItem(requireUser(), input);
