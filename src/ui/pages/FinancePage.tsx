@@ -4,6 +4,7 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
+  Calendar,
   CalendarClock,
   CheckCircle2,
   Download,
@@ -380,16 +381,19 @@ export const FinancePage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="month"
-            aria-label="Mes contable"
-            value={selectedMonth}
-            disabled={showAllHistory && !isMonthlyOnlyTab}
-            onChange={(e) => {
-              if (e.target.value) setSelectedMonth(e.target.value);
-            }}
-            className="mac-input !w-auto text-xs disabled:opacity-50"
-          />
+          <div className="relative inline-flex items-center">
+            <input
+              type="month"
+              aria-label="Mes contable"
+              value={selectedMonth}
+              disabled={showAllHistory && !isMonthlyOnlyTab}
+              onChange={(e) => {
+                if (e.target.value) setSelectedMonth(e.target.value);
+              }}
+              className="mac-input mac-month-input !w-auto cursor-pointer !pr-8 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+            />
+            <Calendar className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#6E6E73]" />
+          </div>
           {!isMonthlyOnlyTab && (
             <button
               type="button"
