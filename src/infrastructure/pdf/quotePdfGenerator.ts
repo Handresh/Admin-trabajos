@@ -554,21 +554,19 @@ function drawCompanyLogo(
   return drawDefaultBrandMark(doc, company, x, y, maxW);
 }
 
-interface RightSideCardSpec {
+interface InfoCardSpec {
+  width: number;
   height: number;
-  draw: (x: number, y: number, w: number) => void;
+  draw: (x: number, y: number, w: number, h: number) => void;
 }
 
-function buildRightSideCards(
+function buildInfoCards(
   doc: jsPDF,
   quote: Quote,
   company: CompanySettings,
-  cardWidth: number,
-): RightSideCardSpec[] {
-  const specs: RightSideCardSpec[] = [];
-  const innerPad = 4;
-  const textMaxW = cardWidth - innerPad * 2;
-
+  contentWidth: number,
+  cardGap: number,
+): InfoCardSpec[] {
   const advanceVal =
     quote.advancePercent !== undefined && Number.isFinite(quote.advancePercent)
       ? Math.max(0, Math.min(100, quote.advancePercent))
@@ -576,92 +574,11 @@ function buildRightSideCards(
         ? Math.max(0, Math.min(100, company.defaultAdvancePercent))
         : 0;
 
-  if (advanceVal > 0) {
-    const subLines = doc.splitTextToSize(
-      'Para dar inicio a la relación comercial y ejecución del servicio.',
-      textMaxW,
-    ) as string[];
-    const h = 25 + subLines.length * 3.3 + 2;
-    specs.push({
-      height: h,
-      draw: (x, y, w) => {
-        doc.setFillColor(...SOFT_BG);
-        doc.setDrawColor(...BORDER);
-        doc.setLineWidth(0.28);
-        doc.roundedRect(x, y, w, h, 2.2, 2.2, 'FD');
-
-        doc.setFillColor(...SECTION_BG);
-        doc.circle(x + 9.5, y + 10.5, 5.4, 'F');
-        drawIcon(doc, 'handshake', x + 6.1, y + 7.1, 6.8, NAVY);
-
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(8.2);
-        doc.setTextColor(...NAVY);
-        doc.text('ANTICIPO', x + 18, y + 8.5);
-
-        doc.setFontSize(15.5);
-        doc.text(`${formatPdfQuantity(advanceVal)}%`, x + 18, y + 16);
-
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7.1);
-        doc.setTextColor(...TEXT_MUTED);
-        subLines.forEach((line, idx) => {
-          doc.text(line, x + innerPad, y + 23.5 + idx * 3.3);
-        });
-      },
-    });
-  }
-
   const durationText = (
     quote.estimatedDuration?.trim() ||
     company.defaultEstimatedDuration?.trim() ||
     ''
   );
-  if (durationText) {
-    doc.setFont('helvetica', 'bold');
-    const durFontSize = durationText.length > 16 ? 10.5 : 12.2;
-    doc.setFontSize(durFontSize);
-    const durLines = doc.splitTextToSize(durationText, cardWidth - 21) as string[];
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.1);
-    const subLines = doc.splitTextToSize(
-      'Contados desde el cumplimiento de las condiciones de inicio indicadas anteriormente.',
-      textMaxW,
-    ) as string[];
-    const topBlockH = Math.max(21, 13 + durLines.length * 4.7);
-    const h = topBlockH + 2.5 + subLines.length * 3.3 + 3.5;
-
-    specs.push({
-      height: h,
-      draw: (x, y, w) => {
-        doc.setFillColor(...SOFT_BG);
-        doc.setDrawColor(...BORDER);
-        doc.setLineWidth(0.28);
-        doc.roundedRect(x, y, w, h, 2.2, 2.2, 'FD');
-
-        doc.setFillColor(...SECTION_BG);
-        doc.circle(x + 9.5, y + 10.5, 5.4, 'F');
-        drawIcon(doc, 'clock', x + 6.4, y + 7.4, 6.2, NAVY);
-
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(8.2);
-        doc.setTextColor(...NAVY);
-        doc.text('PLAZO ESTIMADO', x + 18, y + 8.5);
-
-        doc.setFontSize(durFontSize);
-        durLines.forEach((line, idx) => {
-          doc.text(line, x + 18, y + 15.2 + idx * 4.7);
-        });
-
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7.1);
-        doc.setTextColor(...TEXT_MUTED);
-        subLines.forEach((line, idx) => {
-          doc.text(line, x + innerPad, y + topBlockH + 3 + idx * 3.3);
-        });
-      },
-    });
-  }
 
   const transferLines: Array<{ icon: IconKind; text: string }> = [];
   if (company.transferHolder?.trim()) {
@@ -684,48 +601,150 @@ function buildRightSideCards(
     transferLines.push({ icon: 'mail', text: company.transferEmail.trim() });
   }
 
-  if (transferLines.length > 0) {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.1);
-    const wrappedRows = transferLines.map((row) => ({
-      icon: row.icon,
-      parts: doc.splitTextToSize(row.text, textMaxW - 5.2) as string[],
-    }));
-    const rowsHeight = wrappedRows.reduce((acc, r) => acc + r.parts.length * 3.4 + 1.1, 0);
-    const h = 21 + rowsHeight + 3;
+  const kinds: Array<'advance' | 'duration' | 'transfer'> = [];
+  if (advanceVal > 0) kinds.push('advance');
+  if (durationText) kinds.push('duration');
+  if (transferLines.length > 0) kinds.push('transfer');
+  if (kinds.length === 0) return [];
 
-    specs.push({
-      height: h,
-      draw: (x, y, w) => {
-        doc.setFillColor(...SOFT_BG);
-        doc.setDrawColor(...BORDER);
-        doc.setLineWidth(0.28);
-        doc.roundedRect(x, y, w, h, 2.2, 2.2, 'FD');
+  const widths: number[] =
+    kinds.length === 3
+      ? [58, 58, contentWidth - 116 - cardGap * 2]
+      : kinds.map(() => (contentWidth - cardGap * (kinds.length - 1)) / kinds.length);
 
-        doc.setFillColor(...SECTION_BG);
-        doc.circle(x + 9.5, y + 10.5, 5.4, 'F');
-        drawIcon(doc, 'bank', x + 6.5, y + 7.5, 6, NAVY);
+  const specs: InfoCardSpec[] = [];
+  const innerPad = 3.8;
 
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(8.2);
-        doc.setTextColor(...NAVY);
-        doc.text('DATOS DE', x + 18, y + 8.6);
-        doc.text('TRANSFERENCIA', x + 18, y + 12.6);
+  kinds.forEach((kind, idx) => {
+    const cardWidth = widths[idx];
+    const textMaxW = cardWidth - innerPad * 2;
 
-        let ry = y + 20.5;
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7.1);
-        doc.setTextColor(...TEXT_MUTED);
-        for (const row of wrappedRows) {
-          drawIcon(doc, row.icon, x + innerPad, ry - 2.3, 3.1, NAVY);
-          row.parts.forEach((part, idx) => {
-            doc.text(part, x + innerPad + 4.8, ry + idx * 3.4);
+    if (kind === 'advance') {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.9);
+      const subLines = doc.splitTextToSize(
+        'Para dar inicio a la relación comercial y ejecución del servicio.',
+        textMaxW,
+      ) as string[];
+      const h = 23 + subLines.length * 3.15 + 2.5;
+      specs.push({
+        width: cardWidth,
+        height: h,
+        draw: (x, y, w, drawH) => {
+          doc.setFillColor(...SOFT_BG);
+          doc.setDrawColor(...BORDER);
+          doc.setLineWidth(0.28);
+          doc.roundedRect(x, y, w, drawH, 2.2, 2.2, 'FD');
+
+          doc.setFillColor(...SECTION_BG);
+          doc.circle(x + 9.2, y + 9.8, 5.1, 'F');
+          drawIcon(doc, 'handshake', x + 5.9, y + 6.5, 6.6, NAVY);
+
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(8.0);
+          doc.setTextColor(...NAVY);
+          doc.text('ANTICIPO', x + 17.2, y + 8.0);
+
+          doc.setFontSize(15.0);
+          doc.text(`${formatPdfQuantity(advanceVal)}%`, x + 17.2, y + 15.0);
+
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(6.9);
+          doc.setTextColor(...TEXT_MUTED);
+          subLines.forEach((line, lineIdx) => {
+            doc.text(line, x + innerPad, y + 21.8 + lineIdx * 3.15);
           });
-          ry += row.parts.length * 3.4 + 1.1;
-        }
-      },
-    });
-  }
+        },
+      });
+    } else if (kind === 'duration') {
+      doc.setFont('helvetica', 'bold');
+      const durFontSize = durationText.length > 16 ? 10.2 : 11.8;
+      doc.setFontSize(durFontSize);
+      const durLines = doc.splitTextToSize(durationText, cardWidth - 20) as string[];
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.9);
+      const subLines = doc.splitTextToSize(
+        'Contados desde el cumplimiento de las condiciones de inicio indicadas anteriormente.',
+        textMaxW,
+      ) as string[];
+      const topBlockH = Math.max(19.5, 12.2 + durLines.length * 4.5);
+      const h = topBlockH + 2.2 + subLines.length * 3.15 + 3.2;
+
+      specs.push({
+        width: cardWidth,
+        height: h,
+        draw: (x, y, w, drawH) => {
+          doc.setFillColor(...SOFT_BG);
+          doc.setDrawColor(...BORDER);
+          doc.setLineWidth(0.28);
+          doc.roundedRect(x, y, w, drawH, 2.2, 2.2, 'FD');
+
+          doc.setFillColor(...SECTION_BG);
+          doc.circle(x + 9.2, y + 9.8, 5.1, 'F');
+          drawIcon(doc, 'clock', x + 6.2, y + 6.8, 6.0, NAVY);
+
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(8.0);
+          doc.setTextColor(...NAVY);
+          doc.text('PLAZO ESTIMADO', x + 17.2, y + 8.0);
+
+          doc.setFontSize(durFontSize);
+          durLines.forEach((line, lineIdx) => {
+            doc.text(line, x + 17.2, y + 14.4 + lineIdx * 4.5);
+          });
+
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(6.9);
+          doc.setTextColor(...TEXT_MUTED);
+          subLines.forEach((line, lineIdx) => {
+            doc.text(line, x + innerPad, y + topBlockH + 2.6 + lineIdx * 3.15);
+          });
+        },
+      });
+    } else {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.95);
+      const wrappedRows = transferLines.map((row) => ({
+        icon: row.icon,
+        parts: doc.splitTextToSize(row.text, textMaxW - 5.0) as string[],
+      }));
+      const rowsHeight = wrappedRows.reduce((acc, r) => acc + r.parts.length * 3.2 + 0.95, 0);
+      const h = 18.8 + rowsHeight + 2.6;
+
+      specs.push({
+        width: cardWidth,
+        height: h,
+        draw: (x, y, w, drawH) => {
+          doc.setFillColor(...SOFT_BG);
+          doc.setDrawColor(...BORDER);
+          doc.setLineWidth(0.28);
+          doc.roundedRect(x, y, w, drawH, 2.2, 2.2, 'FD');
+
+          doc.setFillColor(...SECTION_BG);
+          doc.circle(x + 9.2, y + 9.8, 5.1, 'F');
+          drawIcon(doc, 'bank', x + 6.3, y + 6.9, 5.8, NAVY);
+
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(7.9);
+          doc.setTextColor(...NAVY);
+          doc.text('DATOS DE', x + 17.2, y + 8.0);
+          doc.text('TRANSFERENCIA', x + 17.2, y + 11.7);
+
+          let ry = y + 18.8;
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(6.95);
+          doc.setTextColor(...TEXT_MUTED);
+          for (const row of wrappedRows) {
+            drawIcon(doc, row.icon, x + innerPad, ry - 2.2, 3.0, NAVY);
+            row.parts.forEach((part, lineIdx) => {
+              doc.text(part, x + innerPad + 4.6, ry + lineIdx * 3.2);
+            });
+            ry += row.parts.length * 3.2 + 0.95;
+          }
+        },
+      });
+    }
+  });
 
   return specs;
 }
@@ -1140,144 +1159,152 @@ export function buildQuotePdfDocument(
   });
 
   // =========================================================================
-  // PÁGINA 2+ — TÉRMINOS, PLAZOS, ANTICIPO, PLAZO Y DATOS DE TRANSFERENCIA
+  // FILA HORIZONTAL: ANTICIPO, PLAZO ESTIMADO Y DATOS DE TRANSFERENCIA
+  // =========================================================================
+  const infoCardGap = 4;
+  const infoCards = buildInfoCards(doc, quote, company, contentWidth, infoCardGap);
+  const pageAfterSummary = doc.getNumberOfPages();
+  let cardsPlacedOnNewPage = false;
+  let afterCardsY = summaryY + summaryH;
+
+  if (infoCards.length > 0) {
+    const rowHeight = Math.max(...infoCards.map((c) => c.height));
+    let cardsY = summaryY + summaryH + 4.5;
+    if (needsPageBreak(cardsY, rowHeight, safeBottomY)) {
+      doc.addPage();
+      drawContinuationHeader(doc, quote.quoteNumber, margin);
+      cardsY = newPageTopY;
+    }
+
+    let cursorX = margin;
+    for (const spec of infoCards) {
+      spec.draw(cursorX, cardsY, spec.width, rowHeight);
+      cursorX += spec.width + infoCardGap;
+    }
+
+    cardsPlacedOnNewPage = doc.getNumberOfPages() > pageAfterSummary;
+    afterCardsY = cardsY + rowHeight;
+  }
+
+  // =========================================================================
+  // TÉRMINOS, PLAZOS Y CONDICIONES COMERCIALES (ANCHO COMPLETO)
   // =========================================================================
   const notesText = quote.notes?.trim() || company.defaultQuoteNotes?.trim() || '';
   const clauses = parseQuoteTerms(notesText);
 
-  const rightColW = 61.5;
-  const sideGap = 5;
-  const rightCards = buildRightSideCards(doc, quote, company, rightColW);
+  if (clauses.length > 0) {
+    const canStartBelowCards =
+      cardsPlacedOnNewPage && safeBottomY - (afterCardsY + 5) >= 55;
+    let firstBoxY = 19;
 
-  if (clauses.length > 0 || rightCards.length > 0) {
-    doc.addPage();
-    drawContinuationHeader(doc, quote.quoteNumber, margin);
-
-    const hasRightCol = rightCards.length > 0;
-    const rightColX = pageWidth - margin - rightColW;
-    const page2TopY = 19;
-
-    // Dibujar columna derecha (tarjetas apiladas)
-    let rightBottomY = page2TopY;
-    if (hasRightCol) {
-      let rcy = page2TopY;
-      for (const spec of rightCards) {
-        spec.draw(rightColX, rcy, rightColW);
-        rcy += spec.height + 4.5;
-      }
-      rightBottomY = rcy - 4.5;
+    if (canStartBelowCards) {
+      firstBoxY = afterCardsY + 5;
+    } else {
+      doc.addPage();
+      drawContinuationHeader(doc, quote.quoteNumber, margin);
     }
 
-    // Dibujar cláusulas en columna izquierda (pág. 2) y ancho completo (pág. 3+)
-    if (clauses.length > 0) {
-      let remaining = [...clauses];
-      let isContinuationPage = false;
+    let remaining = [...clauses];
+    let isContinuationPage = false;
 
-      while (remaining.length > 0) {
-        if (isContinuationPage) {
-          doc.addPage();
-          drawContinuationHeader(doc, quote.quoteNumber, margin);
-        }
-
-        const boxX = margin;
-        const boxY = page2TopY;
-        const boxW = !isContinuationPage && hasRightCol
-          ? contentWidth - rightColW - sideGap
-          : contentWidth;
-        const headH = 8.4;
-        const bodyPadTop = 4.6;
-        const bodyPadBottom = 3.5;
-        const circleR = 2.45;
-        const textOffsetX = 11;
-        const textW = boxW - textOffsetX - 3.8;
-        const bodyLineH = 3.32;
-
-        // Primero calcular qué cláusulas caben en esta página
-        const fitted: Array<{
-          clause: QuoteTermClause;
-          titleLines: string[];
-          bodyLines: string[];
-          height: number;
-        }> = [];
-        let simY = boxY + headH + bodyPadTop;
-        let consumed = 0;
-
-        for (const clause of remaining) {
-          const measured = measureClauseHeight(doc, clause, textW, bodyLineH);
-          const fits = simY + measured.height + bodyPadBottom <= safeBottomY;
-          if (!fits && fitted.length > 0) {
-            break;
-          }
-          fitted.push({ clause, ...measured });
-          simY += measured.height + 1.1;
-          consumed += 1;
-          if (!fits) break;
-        }
-
-        const contentBottomY = Math.min(safeBottomY, simY + bodyPadBottom);
-        const boxH = !isContinuationPage && hasRightCol
-          ? Math.max(contentBottomY - boxY, Math.min(safeBottomY - boxY, Math.max(rightBottomY - boxY, 45)))
-          : contentBottomY - boxY;
-
-        doc.setFillColor(...WHITE);
-        doc.setDrawColor(...BORDER);
-        doc.setLineWidth(0.28);
-        doc.roundedRect(boxX, boxY, boxW, boxH, 2.2, 2.2, 'FD');
-
-        drawCardHeader(
-          doc,
-          boxX,
-          boxY,
-          boxW,
-          headH,
-          isContinuationPage
-            ? 'Términos, plazos y condiciones comerciales (continuación):'
-            : 'Términos, plazos y condiciones comerciales:',
-          'doc',
-          2.2,
-        );
-        doc.setDrawColor(...BORDER);
-        doc.setLineWidth(0.28);
-        doc.roundedRect(boxX, boxY, boxW, boxH, 2.2, 2.2, 'S');
-
-        let cursorY = boxY + headH + bodyPadTop;
-        for (const entry of fitted) {
-          // Círculo numerado
-          doc.setFillColor(...SECTION_BG);
-          doc.circle(boxX + 6.1, cursorY + 1.6, circleR, 'F');
-          doc.setFont('helvetica', 'bold');
-          doc.setFontSize(7.1);
-          doc.setTextColor(...NAVY);
-          doc.text(String(entry.clause.index), boxX + 6.1, cursorY + 2.55, {
-            align: 'center',
-          });
-
-          let textY = cursorY + 2.2;
-          if (entry.titleLines.length > 0) {
-            doc.setFont('helvetica', 'bold');
-            doc.setFontSize(7.55);
-            doc.setTextColor(...NAVY);
-            for (const tLine of entry.titleLines) {
-              doc.text(tLine, boxX + textOffsetX, textY);
-              textY += 3.45;
-            }
-          }
-          if (entry.bodyLines.length > 0) {
-            doc.setFont('helvetica', 'normal');
-            doc.setFontSize(7.25);
-            doc.setTextColor(...TEXT_MUTED);
-            for (const bLine of entry.bodyLines) {
-              doc.text(bLine, boxX + textOffsetX, textY);
-              textY += bodyLineH;
-            }
-          }
-
-          cursorY += entry.height + 1.1;
-        }
-
-        remaining = remaining.slice(consumed);
-        isContinuationPage = true;
+    while (remaining.length > 0) {
+      if (isContinuationPage) {
+        doc.addPage();
+        drawContinuationHeader(doc, quote.quoteNumber, margin);
       }
+
+      const boxX = margin;
+      const boxY = isContinuationPage ? 19 : firstBoxY;
+      const boxW = contentWidth;
+      const headH = 8.4;
+      const bodyPadTop = 4.6;
+      const bodyPadBottom = 3.5;
+      const circleR = 2.45;
+      const textOffsetX = 11;
+      const textW = boxW - textOffsetX - 3.8;
+      const bodyLineH = 3.32;
+
+      const fitted: Array<{
+        clause: QuoteTermClause;
+        titleLines: string[];
+        bodyLines: string[];
+        height: number;
+      }> = [];
+      let simY = boxY + headH + bodyPadTop;
+      let consumed = 0;
+
+      for (const clause of remaining) {
+        const measured = measureClauseHeight(doc, clause, textW, bodyLineH);
+        const fits = simY + measured.height + bodyPadBottom <= safeBottomY;
+        if (!fits && fitted.length > 0) {
+          break;
+        }
+        fitted.push({ clause, ...measured });
+        simY += measured.height + 1.1;
+        consumed += 1;
+        if (!fits) break;
+      }
+
+      const contentBottomY = Math.min(safeBottomY, simY + bodyPadBottom);
+      const boxH = contentBottomY - boxY;
+
+      doc.setFillColor(...WHITE);
+      doc.setDrawColor(...BORDER);
+      doc.setLineWidth(0.28);
+      doc.roundedRect(boxX, boxY, boxW, boxH, 2.2, 2.2, 'FD');
+
+      drawCardHeader(
+        doc,
+        boxX,
+        boxY,
+        boxW,
+        headH,
+        isContinuationPage
+          ? 'Términos, plazos y condiciones comerciales (continuación):'
+          : 'Términos, plazos y condiciones comerciales:',
+        'doc',
+        2.2,
+      );
+      doc.setDrawColor(...BORDER);
+      doc.setLineWidth(0.28);
+      doc.roundedRect(boxX, boxY, boxW, boxH, 2.2, 2.2, 'S');
+
+      let cursorY = boxY + headH + bodyPadTop;
+      for (const entry of fitted) {
+        doc.setFillColor(...SECTION_BG);
+        doc.circle(boxX + 6.1, cursorY + 1.6, circleR, 'F');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.1);
+        doc.setTextColor(...NAVY);
+        doc.text(String(entry.clause.index), boxX + 6.1, cursorY + 2.55, {
+          align: 'center',
+        });
+
+        let textY = cursorY + 2.2;
+        if (entry.titleLines.length > 0) {
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(7.55);
+          doc.setTextColor(...NAVY);
+          for (const tLine of entry.titleLines) {
+            doc.text(tLine, boxX + textOffsetX, textY);
+            textY += 3.45;
+          }
+        }
+        if (entry.bodyLines.length > 0) {
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(7.25);
+          doc.setTextColor(...TEXT_MUTED);
+          for (const bLine of entry.bodyLines) {
+            doc.text(bLine, boxX + textOffsetX, textY);
+            textY += bodyLineH;
+          }
+        }
+
+        cursorY += entry.height + 1.1;
+      }
+
+      remaining = remaining.slice(consumed);
+      isContinuationPage = true;
     }
   }
 
