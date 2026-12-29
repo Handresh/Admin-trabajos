@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CopyPlus, Plus, Trash2 } from 'lucide-react';
+import { CopyPlus, GripVertical, Plus, Trash2 } from 'lucide-react';
 import {
   APU_COMMON_CATEGORIES,
   APU_COMMON_UNITS,
@@ -11,6 +11,7 @@ import {
   generateNextApuCode,
   normalizeApuCategoryPrefix,
   parseDecimalInput,
+  reorderItems,
   sanitizeDecimalInput,
 } from '@/domain/apuCalculator';
 import { formatCLP } from '@/domain/currency';
@@ -46,11 +47,19 @@ interface ApuEditorModalProps {
 }
 
 interface EditableApuResource extends ApuResourceInput {
+  clientKey: string;
   quantityText: string;
   wasteText: string;
 }
 
+let apuRowKeyCounter = 0;
+const nextApuRowKey = (): string => {
+  apuRowKeyCounter += 1;
+  return `apu-row-${apuRowKeyCounter}`;
+};
+
 const createEmptyResource = (): EditableApuResource => ({
+  clientKey: nextApuRowKey(),
   category: 'materiales',
   description: '',
   unit: 'Unid',
@@ -81,11 +90,28 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
   const [description, setDescription] = useState('');
   const [resources, setResources] = useState<EditableApuResource[]>([createEmptyResource()]);
   const [saving, setSaving] = useState(false);
+  const [draggingKey, setDraggingKey] = useState<string | null>(null);
   const existingApusRef = useRef(existingApus);
   existingApusRef.current = existingApus;
+  const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const dragStateRef = useRef<{ key: string; startY: number; active: boolean } | null>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  const resourcesRef = useRef(resources);
+  resourcesRef.current = resources;
 
   useEffect(() => {
-    if (!open) return;
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+      return;
+    }
     if (apu) {
       setName(apu.name);
       setUnit(apu.unit);
@@ -94,6 +120,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
       setResources(
         apu.resources.length > 0
           ? apu.resources.map((r) => ({
+              clientKey: r.id || nextApuRowKey(),
               id: r.id,
               category: r.category,
               description: r.description,
@@ -118,6 +145,7 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
       setResources(
         draft.resources.length > 0
           ? draft.resources.map((r) => ({
+              clientKey: nextApuRowKey(),
               category: r.category,
               description: r.description,
               unit: r.unit,
@@ -207,6 +235,82 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
     );
   };
 
+  const startRowDrag = (e: React.PointerEvent, key: string, fromHandle: boolean) => {
+    if (readOnly || resourcesRef.current.length <= 1 || e.button !== 0) return;
+
+    if (!fromHandle) {
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.closest(
+          'input, textarea, select, button, a, [role="listbox"], [role="option"], [role="combobox"]',
+        )
+      ) {
+        return;
+      }
+    } else {
+      e.preventDefault();
+    }
+
+    dragCleanupRef.current?.();
+    dragStateRef.current = { key, startY: e.clientY, active: fromHandle };
+    if (fromHandle) {
+      setDraggingKey(key);
+    }
+
+    const handlePointerMove = (ev: PointerEvent) => {
+      const state = dragStateRef.current;
+      if (!state) return;
+
+      if (!state.active) {
+        if (Math.abs(ev.clientY - state.startY) < 5) return;
+        state.active = true;
+        setDraggingKey(state.key);
+      }
+
+      const list = resourcesRef.current;
+      const currentIdx = list.findIndex((item) => item.clientKey === state.key);
+      if (currentIdx === -1) return;
+
+      let targetIdx = currentIdx;
+      for (let i = 0; i < list.length; i += 1) {
+        if (i === currentIdx) continue;
+        const el = rowRefs.current.get(list[i].clientKey);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        const midY = rect.top + rect.height / 2;
+        if (i < currentIdx && ev.clientY < midY) {
+          targetIdx = i;
+          break;
+        }
+        if (i > currentIdx && ev.clientY > midY) {
+          targetIdx = i;
+        }
+      }
+
+      if (targetIdx !== currentIdx) {
+        setResources((prev) => {
+          const liveIdx = prev.findIndex((item) => item.clientKey === state.key);
+          if (liveIdx === -1 || liveIdx === targetIdx) return prev;
+          return reorderItems(prev, liveIdx, targetIdx);
+        });
+      }
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', cleanup);
+      window.removeEventListener('pointercancel', cleanup);
+      dragStateRef.current = null;
+      dragCleanupRef.current = null;
+      setDraggingKey(null);
+    };
+
+    dragCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', cleanup);
+    window.addEventListener('pointercancel', cleanup);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -218,7 +322,9 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
           unit,
           category,
           description,
-          resources: effectiveResources.map(({ resource: { quantityText: _q, wasteText: _w, ...clean } }) => clean),
+          resources: effectiveResources.map(
+            ({ resource: { clientKey: _ck, quantityText: _q, wasteText: _w, ...clean } }) => clean,
+          ),
         },
         apu?.id,
       );
@@ -383,7 +489,14 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
             )}
           </div>
 
-          <div className="hidden grid-cols-[114px_1fr_88px_78px_78px_106px_102px] gap-2 px-2 pb-1.5 text-[11px] font-semibold text-[#6E6E73] sm:grid">
+          <div
+            className={`hidden gap-2 px-2 pb-1.5 text-[11px] font-semibold text-[#6E6E73] sm:grid ${
+              readOnly
+                ? 'grid-cols-[114px_1fr_88px_78px_78px_106px_102px]'
+                : 'grid-cols-[24px_114px_1fr_88px_78px_78px_106px_102px]'
+            }`}
+          >
+            {!readOnly && <div aria-hidden="true" />}
             <div>Categoría</div>
             <div>Descripción del recurso</div>
             <div className="text-center">Und.</div>
@@ -400,15 +513,50 @@ export const ApuEditorModal: React.FC<ApuEditorModalProps> = ({
               const isAutoQuantity = entry?.isAutoQuantity ?? false;
               const computedQty = entry?.computedQty ?? null;
               const linkedYield = entry?.linkedYield ?? 0;
+              const isDragging = draggingKey === res.clientKey;
               const resourceUnitOptions: string[] = [...APU_COMMON_UNITS];
               if (res.unit && !resourceUnitOptions.includes(res.unit)) {
                 resourceUnitOptions.unshift(res.unit);
               }
               return (
                 <div
-                  key={idx}
-                  className="grid grid-cols-12 items-center gap-2 rounded-xl border border-black/[0.07] bg-[#FAFAFC] p-2 sm:grid-cols-[114px_1fr_88px_78px_78px_106px_102px]"
+                  key={res.clientKey}
+                  ref={(el) => {
+                    if (el) rowRefs.current.set(res.clientKey, el);
+                    else rowRefs.current.delete(res.clientKey);
+                  }}
+                  onPointerDown={(e) => startRowDrag(e, res.clientKey, false)}
+                  className={`grid grid-cols-12 items-center gap-2 rounded-xl border p-2 transition ${
+                    readOnly
+                      ? 'sm:grid-cols-[114px_1fr_88px_78px_78px_106px_102px]'
+                      : 'sm:grid-cols-[24px_114px_1fr_88px_78px_78px_106px_102px]'
+                  } ${
+                    isDragging
+                      ? 'z-10 cursor-grabbing select-none border-[#007AFF] bg-[#007AFF]/[0.05] shadow-md ring-2 ring-[#007AFF]/20'
+                      : 'border-black/[0.07] bg-[#FAFAFC]'
+                  }`}
                 >
+                  {!readOnly && (
+                    <div className="col-span-12 flex items-center gap-1.5 sm:col-span-1 sm:justify-center">
+                      <button
+                        type="button"
+                        disabled={resources.length <= 1}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          startRowDrag(e, res.clientKey, true);
+                        }}
+                        style={{ touchAction: 'none' }}
+                        className="flex h-7 w-6 cursor-grab items-center justify-center rounded-md text-[#8E8E93] transition hover:bg-black/5 hover:text-[#1D1D1F] active:cursor-grabbing disabled:cursor-default disabled:opacity-35"
+                        title="Mantén presionado y desliza hacia arriba o abajo para reordenar"
+                        aria-label="Reordenar recurso"
+                      >
+                        <GripVertical className="h-4 w-4" />
+                      </button>
+                      <span className="text-[10px] font-semibold text-[#6E6E73] sm:hidden">
+                        Ítem #{idx + 1}
+                      </span>
+                    </div>
+                  )}
                   <div className="col-span-12 sm:col-span-1">
                     <MacSelect
                       size="sm"

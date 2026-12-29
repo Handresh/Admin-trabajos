@@ -135,6 +135,7 @@ import {
   calculateApuQuantityFromYield,
   calculateApuTotals,
   parseDecimalInput,
+  reorderItems,
   sanitizeDecimalInput,
   generateNextApuCode,
   normalizeApuCategoryPrefix,
@@ -5256,6 +5257,16 @@ describe('Duplicación de APUs', () => {
     expect(created.resources[0].id).not.toBe(sourceApu.resources[0].id);
     expect(sourceApu.name).toBe('Instalación enchufe doble');
     expect(sourceApu.code).toBe('APU-ELE-001');
+  });
+
+  it('reordena recursos de APU de forma inmutable hacia arriba y hacia abajo', () => {
+    const original = ['A', 'B', 'C', 'D'];
+    expect(reorderItems(original, 0, 2)).toEqual(['B', 'C', 'A', 'D']);
+    expect(reorderItems(original, 3, 1)).toEqual(['A', 'D', 'B', 'C']);
+    expect(reorderItems(original, 1, 1)).toEqual(original);
+    expect(reorderItems(original, -1, 2)).toEqual(original);
+    expect(reorderItems(original, 1, 99)).toEqual(original);
+    expect(original).toEqual(['A', 'B', 'C', 'D']);
   });
 });
 
