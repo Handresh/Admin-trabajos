@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="es-CL">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#F5F5F7" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <title>WorkDesk — Gestión de Trabajos</title>
+    <script>
+      (function () {
+        try {
+          if (localStorage.getItem('workdesk_theme_v1') === 'dark') {
+            document.documentElement.classList.add('dark');
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', '#141416');
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <script type="module" crossorigin src="/Admin-trabajos/assets/index-CGMKSkuW.js"></script>
+    <link rel="modulepreload" crossorigin href="/Admin-trabajos/assets/vendor-react-Cp4CQckB.js">
+    <link rel="modulepreload" crossorigin href="/Admin-trabajos/assets/vendor-pdf-30VJ1Vuo.js">
+    <link rel="modulepreload" crossorigin href="/Admin-trabajos/assets/vendor-supabase-BrMsc3Or.js">
+    <link rel="modulepreload" crossorigin href="/Admin-trabajos/assets/vendor-icons-HsunOeXl.js">
+    <link rel="stylesheet" crossorigin href="/Admin-trabajos/assets/index-XX4ytXba.css">
+  <link rel="manifest" href="/Admin-trabajos/manifest.webmanifest"></head>
+  <body class="bg-[#F5F5F7] text-[#1D1D1F] antialiased selection:bg-[#007AFF]/20 selection:text-[#007AFF]">
+    <div id="root"></div>
+  </body>
+</html>
