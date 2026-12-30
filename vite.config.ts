@@ -23,9 +23,17 @@ function versionFilePlugin(buildId: string): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => {
-  const base = process.env.VITE_BASE_PATH || '/';
+function normalizeBasePath(raw?: string): string {
+  if (!raw || raw === '/') return '/';
+  const withLeading = raw.startsWith('/') ? raw : `/${raw}`;
+  return withLeading.endsWith('/') ? withLeading : `${withLeading}/`;
+}
+
+export default defineConfig(({ command, mode }) => {
   const isDemo = mode === 'demo' || process.env.VITE_APP_ENV === 'demo';
+  const defaultBase =
+    command === 'build' ? (isDemo ? '/Admin-trabajos/demo/' : '/Admin-trabajos/') : '/';
+  const base = normalizeBasePath(process.env.VITE_BASE_PATH || defaultBase);
   const buildId = String(Date.now());
   const cacheId = isDemo ? 'workdesk-demo' : 'workdesk-prod';
 
