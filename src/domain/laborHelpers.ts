@@ -1,4 +1,5 @@
 import { roundCLP } from './currency';
+import { normalizeSearchText, scoreMultiTokenMatch } from './searchHelpers';
 import { compareDescDate, sortMostRecentFirst } from './sorting';
 import type { LaborCategory, LaborItem, LaborItemInput } from './types';
 
@@ -8,14 +9,6 @@ export const LABOR_CATEGORY_LABELS: Record<LaborCategory, string> = {
 };
 
 export const LABOR_CATEGORY_ORDER: LaborCategory[] = ['mano_obra', 'servicios'];
-
-function normalizeSearchText(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim();
-}
 
 export function getLaborCodePrefix(category: LaborCategory): string {
   return category === 'servicios' ? 'SER' : 'MO';
@@ -87,21 +80,14 @@ export function searchLaborItems(
   const scored: { item: LaborItem; rank: number }[] = [];
 
   for (const item of pool) {
-    const normName = normalizeSearchText(item.name);
-    const normCode = normalizeSearchText(item.code);
-    const normCategory = normalizeSearchText(LABOR_CATEGORY_LABELS[item.category]);
-    const normNotes = normalizeSearchText(item.notes);
-
-    if (normName.startsWith(term)) {
-      scored.push({ item, rank: 0 });
-    } else if (normName.includes(term)) {
-      scored.push({ item, rank: 1 });
-    } else if (
-      normCode.includes(term) ||
-      normCategory.includes(term) ||
-      normNotes.includes(term)
-    ) {
-      scored.push({ item, rank: 2 });
+    const rank = scoreMultiTokenMatch(query, item.name, [
+      item.code,
+      LABOR_CATEGORY_LABELS[item.category],
+      item.notes,
+      item.unit,
+    ]);
+    if (rank !== null) {
+      scored.push({ item, rank });
     }
   }
 

@@ -1,15 +1,8 @@
 import { normalizeApuCategoryPrefix } from './apuCalculator';
 import { roundCLP } from './currency';
+import { normalizeSearchText, scoreMultiTokenMatch } from './searchHelpers';
 import { compareDescDate, sortMostRecentFirst } from './sorting';
 import type { EquipmentItem, EquipmentItemInput } from './types';
-
-function normalizeSearchText(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim();
-}
 
 export function generateNextEquipmentCode(category: string, existingCodes: string[]): string {
   const prefix = normalizeApuCategoryPrefix(category);
@@ -68,21 +61,14 @@ export function searchEquipmentItems(items: EquipmentItem[], query: string): Equ
   const scored: { item: EquipmentItem; rank: number }[] = [];
 
   for (const item of items) {
-    const normName = normalizeSearchText(item.name);
-    const normCode = normalizeSearchText(item.code);
-    const normCategory = normalizeSearchText(item.category);
-    const normSupplier = normalizeSearchText(item.supplier);
-
-    if (normName.startsWith(term)) {
-      scored.push({ item, rank: 0 });
-    } else if (normName.includes(term)) {
-      scored.push({ item, rank: 1 });
-    } else if (
-      normCode.includes(term) ||
-      normCategory.includes(term) ||
-      normSupplier.includes(term)
-    ) {
-      scored.push({ item, rank: 2 });
+    const rank = scoreMultiTokenMatch(query, item.name, [
+      item.code,
+      item.category,
+      item.supplier,
+      item.unit,
+    ]);
+    if (rank !== null) {
+      scored.push({ item, rank });
     }
   }
 

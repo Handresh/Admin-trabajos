@@ -1,15 +1,8 @@
 import { normalizeApuCategoryPrefix } from './apuCalculator';
 import { roundCLP } from './currency';
+import { normalizeSearchText, scoreMultiTokenMatch } from './searchHelpers';
 import { compareDescDate, sortMostRecentFirst } from './sorting';
 import type { Material, MaterialInput } from './types';
-
-function normalizeSearchText(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim();
-}
 
 export function generateNextMaterialCode(category: string, existingCodes: string[]): string {
   const prefix = normalizeApuCategoryPrefix(category);
@@ -68,21 +61,14 @@ export function searchMaterials(materials: Material[], query: string): Material[
   const scored: { material: Material; rank: number }[] = [];
 
   for (const material of materials) {
-    const normName = normalizeSearchText(material.name);
-    const normCode = normalizeSearchText(material.code);
-    const normCategory = normalizeSearchText(material.category);
-    const normSupplier = normalizeSearchText(material.supplier);
-
-    if (normName.startsWith(term)) {
-      scored.push({ material, rank: 0 });
-    } else if (normName.includes(term)) {
-      scored.push({ material, rank: 1 });
-    } else if (
-      normCode.includes(term) ||
-      normCategory.includes(term) ||
-      normSupplier.includes(term)
-    ) {
-      scored.push({ material, rank: 2 });
+    const rank = scoreMultiTokenMatch(query, material.name, [
+      material.code,
+      material.category,
+      material.supplier,
+      material.unit,
+    ]);
+    if (rank !== null) {
+      scored.push({ material, rank });
     }
   }
 

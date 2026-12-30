@@ -20,6 +20,7 @@ import {
   Wrench,
   XCircle,
 } from 'lucide-react';
+import { searchApus } from '@/domain/apuCalculator';
 import { getClientDisplayName, getClientPrimaryAddress } from '@/domain/clientHelpers';
 import {
   DEFAULT_TAX_PERCENT,
@@ -213,13 +214,7 @@ export const QuotesPage: React.FC = () => {
 
   const filteredApus = useMemo(() => {
     if (!workspace) return [];
-    const term = apuSearch.trim().toLowerCase();
-    if (!term) return workspace.apus;
-    return workspace.apus.filter((a) =>
-      [a.code, a.name, a.category, a.description].some((v) =>
-        v.toLowerCase().includes(term),
-      ),
-    );
+    return searchApus(workspace.apus, apuSearch);
   }, [apuSearch, workspace]);
 
   const filteredMaterials = useMemo(() => {

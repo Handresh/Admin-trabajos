@@ -1,3 +1,4 @@
+import { normalizeSearchText, scoreMultiTokenMatch } from './searchHelpers';
 import { compareDescDate, sortMostRecentFirst } from './sorting';
 import type {
   StockCategory,
@@ -161,14 +162,6 @@ export function computeRevertedStockQuantity(
   return Math.max(0, Number((currentQty - qty).toFixed(3)));
 }
 
-function normalizeSearchText(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim();
-}
-
 export function searchStockItems(
   items: StockItem[],
   query: string,
@@ -185,21 +178,14 @@ export function searchStockItems(
   const scored: { item: StockItem; rank: number }[] = [];
 
   for (const item of byCategory) {
-    const normName = normalizeSearchText(item.name);
-    const normCode = normalizeSearchText(item.code);
-    const normLocation = normalizeSearchText(item.location);
-    const normNotes = normalizeSearchText(item.notes);
-
-    if (normName.startsWith(term)) {
-      scored.push({ item, rank: 0 });
-    } else if (normName.includes(term)) {
-      scored.push({ item, rank: 1 });
-    } else if (
-      normCode.includes(term) ||
-      normLocation.includes(term) ||
-      normNotes.includes(term)
-    ) {
-      scored.push({ item, rank: 2 });
+    const rank = scoreMultiTokenMatch(query, item.name, [
+      item.code,
+      item.location,
+      item.notes,
+      item.unit,
+    ]);
+    if (rank !== null) {
+      scored.push({ item, rank });
     }
   }
 

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Check, Layers, Minus, Plus, Search } from 'lucide-react';
+import { searchApus } from '@/domain/apuCalculator';
 import { formatCLP } from '@/domain/currency';
 import type { Apu } from '@/domain/types';
 import { Modal } from './Modal';
@@ -23,15 +24,7 @@ export const ApuPickerModal: React.FC<ApuPickerModalProps> = ({
 }) => {
   const [search, setSearch] = useState('');
 
-  const filteredApus = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    if (!term) return apus;
-    return apus.filter((a) =>
-      [a.code, a.name, a.category, a.description].some((v) =>
-        v.toLowerCase().includes(term),
-      ),
-    );
-  }, [apus, search]);
+  const filteredApus = useMemo(() => searchApus(apus, search), [apus, search]);
 
   return (
     <Modal

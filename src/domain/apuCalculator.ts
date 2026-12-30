@@ -1,4 +1,5 @@
 import { roundCLP } from './currency';
+import { normalizeSearchText, scoreMultiTokenMatch } from './searchHelpers';
 import type { Apu, ApuInput, ApuResource, ApuResourceCategory, ApuResourceInput } from './types';
 
 export const APU_RESOURCE_CATEGORY_LABELS: Record<ApuResourceCategory, string> = {
@@ -260,4 +261,32 @@ export function validateApuInput(input: ApuInput): string | null {
     return 'Agrega al menos un recurso al desglose del APU.';
   }
   return null;
+}
+
+export function searchApus(apus: Apu[], query: string): Apu[] {
+  const term = normalizeSearchText(query);
+  if (!term) {
+    return apus;
+  }
+
+  const scored: { apu: Apu; rank: number }[] = [];
+
+  for (const apu of apus) {
+    const rank = scoreMultiTokenMatch(query, apu.name, [
+      apu.code,
+      apu.category,
+      apu.description,
+      apu.unit,
+    ]);
+    if (rank !== null) {
+      scored.push({ apu, rank });
+    }
+  }
+
+  scored.sort((a, b) => {
+    if (a.rank !== b.rank) return a.rank - b.rank;
+    return a.apu.name.localeCompare(b.apu.name, 'es');
+  });
+
+  return scored.map((entry) => entry.apu);
 }

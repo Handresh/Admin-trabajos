@@ -137,6 +137,7 @@ import {
   parseDecimalInput,
   reorderItems,
   sanitizeDecimalInput,
+  searchApus,
   generateNextApuCode,
   normalizeApuCategoryPrefix,
 } from '../apuCalculator';
@@ -5410,5 +5411,155 @@ describe('Comprobantes obligatorios y PDF firmado para ingresos en Finanzas', ()
     expect(doc.getNumberOfPages()).toBe(1);
     const buffer = doc.output('arraybuffer');
     expect(buffer.byteLength).toBeGreaterThan(1000);
+  });
+});
+
+describe('Búsqueda multi-palabra independiente del orden en insumos y APUs', () => {
+  it('encuentra materiales con palabras en cualquier orden, sin tildes/ñ y con campos secundarios', () => {
+    const materials = [
+      {
+        id: 'm-can-34',
+        code: 'MAT-GAS-001',
+        name: 'Cañería Cobre T-L Gas/Agua 3/4"x1 m',
+        unit: 'Tira',
+        defaultYield: 1,
+        unitPrice: 8900,
+        category: 'Gasfitería',
+        supplier: 'Sodimac',
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-20T10:00:00Z',
+        updatedAt: '2026-12-20T10:00:00Z',
+      },
+      {
+        id: 'm-can-12',
+        code: 'MAT-GAS-002',
+        name: 'Cañería Cobre T-L Gas/Agua 1/2"x1 m',
+        unit: 'Tira',
+        defaultYield: 1,
+        unitPrice: 6500,
+        category: 'Gasfitería',
+        supplier: 'Easy',
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-21T10:00:00Z',
+        updatedAt: '2026-12-21T10:00:00Z',
+      },
+      {
+        id: 'm-cobre-exact',
+        code: 'MAT-GAS-003',
+        name: 'Cobre 3/4 codo',
+        unit: 'Unid',
+        defaultYield: 1,
+        unitPrice: 1200,
+        category: 'Gasfitería',
+        supplier: 'Construmart',
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-19T10:00:00Z',
+        updatedAt: '2026-12-19T10:00:00Z',
+      },
+    ];
+
+    expect(searchMaterials(materials, 'cobre cañería 3/4').map((m) => m.id)).toEqual([
+      'm-can-34',
+    ]);
+    expect(searchMaterials(materials, 'cobre caneria 3/4').map((m) => m.id)).toEqual([
+      'm-can-34',
+    ]);
+    expect(searchMaterials(materials, '3/4 gas cobre').map((m) => m.id)).toEqual([
+      'm-can-34',
+      'm-cobre-exact',
+    ]);
+    expect(searchMaterials(materials, 'sodimac cobre 3/4').map((m) => m.id)).toEqual([
+      'm-can-34',
+    ]);
+    expect(searchMaterials(materials, 'cobre 3/4').map((m) => m.id)).toEqual([
+      'm-cobre-exact',
+      'm-can-34',
+    ]);
+    expect(searchMaterials(materials, 'cobre 1/2').map((m) => m.id)).toEqual(['m-can-12']);
+    expect(searchMaterials(materials, 'cobre 5/8')).toEqual([]);
+  });
+
+  it('funciona en equipos, mano de obra, stock y APUs con palabras fuera de orden', () => {
+    const equipment = [
+      {
+        id: 'e-1',
+        code: 'EQP-GEN-001',
+        name: 'Taladro Percutor Inalámbrico 18V Bosch',
+        unit: 'día',
+        defaultYield: 0,
+        unitPrice: 12000,
+        category: 'Herramientas',
+        supplier: 'Sodimac',
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-20T10:00:00Z',
+        updatedAt: '2026-12-20T10:00:00Z',
+      },
+    ];
+    expect(searchEquipmentItems(equipment, 'bosch 18v taladro').map((i) => i.id)).toEqual([
+      'e-1',
+    ]);
+    expect(searchEquipmentItems(equipment, 'bosch makita')).toEqual([]);
+
+    const labor = [
+      {
+        id: 'l-1',
+        code: 'MO-001',
+        name: 'Maestro Gasfiter Certificado SEC',
+        unit: 'hr',
+        category: 'mano_obra' as const,
+        defaultYield: 1,
+        unitPrice: 18000,
+        notes: 'Instalaciones de gas',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-20T10:00:00Z',
+        updatedAt: '2026-12-20T10:00:00Z',
+      },
+    ];
+    expect(searchLaborItems(labor, 'sec maestro', 'mano_obra').map((i) => i.id)).toEqual(['l-1']);
+    expect(searchLaborItems(labor, 'sec electrico', 'mano_obra')).toEqual([]);
+
+    const stock = [
+      {
+        id: 's-1',
+        code: 'STK-MAT-001',
+        name: 'Cañería Cobre T-L 3/4"x1 m',
+        category: 'materiales' as const,
+        unit: 'Tira',
+        quantity: 10,
+        minStock: 2,
+        location: 'Bodega Central',
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-20T10:00:00Z',
+        updatedAt: '2026-12-20T10:00:00Z',
+      },
+    ];
+    expect(searchStockItems(stock, 'bodega 3/4 cobre').map((i) => i.id)).toEqual(['s-1']);
+
+    const apus: Apu[] = [
+      {
+        id: 'apu-1',
+        code: 'APU-GAS-001',
+        name: 'Tendido cañería cobre 3/4 embutida',
+        unit: 'ml',
+        category: 'Gasfitería',
+        description: 'Incluye fijaciones y soldadura',
+        resources: [],
+        materialsTotal: 0,
+        laborTotal: 0,
+        equipmentTotal: 0,
+        otherTotal: 0,
+        unitPrice: 0,
+        createdBy: adminUser.id,
+        createdAt: '2026-12-20T10:00:00Z',
+        updatedAt: '2026-12-20T10:00:00Z',
+      },
+    ];
+    expect(searchApus(apus, 'cobre 3/4 gasfiteria').map((a) => a.id)).toEqual(['apu-1']);
+    expect(searchApus(apus, '3/4 pvc')).toEqual([]);
   });
 });
