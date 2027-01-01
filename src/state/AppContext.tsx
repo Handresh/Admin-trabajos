@@ -26,12 +26,14 @@ import type {
   ProjectExpenseInput,
   ProjectInput,
   ProjectStatus,
+  ProjectTaskInput,
   QuoteInput,
   QuoteStatus,
   RealtimeStatus,
   SessionAppName,
   StockItemInput,
   StockMovementInput,
+  UpdateProjectTaskProgressInput,
   UserRole,
   WorkspaceSnapshot,
   WorkspaceSyncScope,
@@ -104,7 +106,12 @@ interface AppContextValue {
   updateProjectDetails: (projectId: string, input: Partial<ProjectInput>) => Promise<void>;
   updateProjectStatus: (projectId: string, status: ProjectStatus) => Promise<void>;
   toggleProjectTask: (projectId: string, taskId: string) => Promise<void>;
-  addProjectTask: (projectId: string, title: string) => Promise<void>;
+  addProjectTask: (projectId: string, input: string | ProjectTaskInput) => Promise<void>;
+  updateProjectTaskProgress: (
+    projectId: string,
+    taskId: string,
+    input: UpdateProjectTaskProgressInput,
+  ) => Promise<void>;
   deleteProjectTask: (projectId: string, taskId: string) => Promise<void>;
   addProjectNote: (projectId: string, content: string) => Promise<void>;
   updateProjectEconomy: (
@@ -596,9 +603,13 @@ const AppProviderInner: React.FC<{
       runAction(async () => {
         await useCases.toggleProjectTask(requireUser(), projectId, taskId);
       }, undefined, ['projects']),
-    addProjectTask: (projectId, title) =>
+    addProjectTask: (projectId, input) =>
       runAction(async () => {
-        await useCases.addProjectTask(requireUser(), projectId, title);
+        await useCases.addProjectTask(requireUser(), projectId, input);
+      }, undefined, ['projects']),
+    updateProjectTaskProgress: (projectId, taskId, input) =>
+      runAction(async () => {
+        await useCases.updateProjectTaskProgress(requireUser(), projectId, taskId, input);
       }, undefined, ['projects']),
     deleteProjectTask: (projectId, taskId) =>
       runAction(async () => {

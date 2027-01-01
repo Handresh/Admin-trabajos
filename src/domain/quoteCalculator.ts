@@ -111,12 +111,63 @@ export function getClientFacingQuoteItems(
 }
 
 /**
- * Calcula el avance porcentual de un proyecto según su checklist de tareas.
+ * Redondea una cantidad de cubicación de partida a un máximo de 3 decimales.
+ */
+export function roundTaskQuantity(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Number(value.toFixed(3));
+}
+
+export function getTaskUnit(task: ProjectTask): string {
+  return task.unit?.trim() || 'Unid';
+}
+
+export function getTaskPlannedQuantity(task: ProjectTask): number {
+  if (
+    task.plannedQuantity !== undefined &&
+    Number.isFinite(task.plannedQuantity) &&
+    task.plannedQuantity > 0
+  ) {
+    return roundTaskQuantity(task.plannedQuantity);
+  }
+  return 1;
+}
+
+export function getTaskExecutedQuantity(task: ProjectTask): number {
+  const planned = getTaskPlannedQuantity(task);
+  if (
+    task.executedQuantity !== undefined &&
+    Number.isFinite(task.executedQuantity) &&
+    task.executedQuantity >= 0
+  ) {
+    return roundTaskQuantity(Math.min(planned, task.executedQuantity));
+  }
+  return task.completed ? planned : 0;
+}
+
+export function isTaskCompleted(task: ProjectTask): boolean {
+  return getTaskExecutedQuantity(task) >= getTaskPlannedQuantity(task) - 1e-6;
+}
+
+export function calculateTaskProgressRatio(task: ProjectTask): number {
+  const planned = getTaskPlannedQuantity(task);
+  const executed = getTaskExecutedQuantity(task);
+  return Math.min(1, Math.max(0, executed / planned));
+}
+
+export function calculateTaskProgressPercent(task: ProjectTask): number {
+  return Number((calculateTaskProgressRatio(task) * 100).toFixed(1));
+}
+
+/**
+ * Calcula el avance porcentual general de un proyecto promediando el porcentaje
+ * de ejecución de cada partida según su cubicación (compatible con tareas
+ * antiguas basadas únicamente en completed).
  */
 export function calculateProjectProgress(tasks: ProjectTask[], fallbackProgress = 0): number {
   if (tasks.length === 0) {
     return Math.min(100, Math.max(0, Math.round(fallbackProgress)));
   }
-  const completedCount = tasks.filter((task) => task.completed).length;
-  return Math.round((completedCount / tasks.length) * 100);
+  const sumRatios = tasks.reduce((acc, task) => acc + calculateTaskProgressRatio(task), 0);
+  return Math.min(100, Math.max(0, Math.round((sumRatios / tasks.length) * 100)));
 }

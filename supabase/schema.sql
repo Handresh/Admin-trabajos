@@ -221,6 +221,9 @@ create table if not exists public.project_tasks (
   id uuid primary key default gen_random_uuid(),
   project_id uuid not null references public.projects (id) on delete cascade,
   title text not null,
+  unit text not null default 'Unid',
+  planned_quantity numeric(12,3) not null default 1 check (planned_quantity > 0),
+  executed_quantity numeric(12,3) not null default 0 check (executed_quantity >= 0),
   completed boolean not null default false,
   created_at timestamptz not null default now()
 );

@@ -70,6 +70,12 @@ export interface DataRepository {
     progress: number,
     updatedAt: string,
   ): Promise<void>;
+  updateProjectTaskProgress?(
+    projectId: string,
+    task: ProjectTask,
+    progress: number,
+    updatedAt: string,
+  ): Promise<void>;
   deleteProjectTask?(
     projectId: string,
     taskId: string,

@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   Calendar,
-  CheckSquare,
   Eye,
   FileText,
   FolderKanban,
@@ -9,7 +8,6 @@ import {
   MessageSquare,
   Pencil,
   Plus,
-  Square,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -23,6 +21,7 @@ import {
   canViewProjectBudget,
 } from '@/domain/permissions';
 import { calculateProjectSupplies } from '@/domain/projectSupplies';
+import { isTaskCompleted } from '@/domain/quoteCalculator';
 import type { Project, ProjectInput, ProjectPriority, ProjectStatus } from '@/domain/types';
 import {
   PROJECT_PRIORITY_META,
@@ -38,6 +37,7 @@ import { MacSelect } from '@/ui/components/MacSelect';
 import { Modal } from '@/ui/components/Modal';
 import { ProjectEconomyPanel } from '@/ui/components/ProjectEconomyPanel';
 import { ProjectSuppliesPanel } from '@/ui/components/ProjectSuppliesPanel';
+import { ProjectTasksProgressSection } from '@/ui/components/ProjectTasksProgressSection';
 import { QuotePreviewModal } from '@/ui/components/QuotePreviewModal';
 import { SegmentedControl } from '@/ui/components/SegmentedControl';
 import { StatusBadge } from '@/ui/components/StatusBadge';
@@ -52,8 +52,8 @@ export const ProjectsPage: React.FC = () => {
     createDirectProject,
     updateProjectDetails,
     updateProjectStatus,
-    toggleProjectTask,
     addProjectTask,
+    updateProjectTaskProgress,
     deleteProjectTask,
     addProjectNote,
     updateProjectEconomy,
@@ -70,7 +70,6 @@ export const ProjectsPage: React.FC = () => {
   const [previewQuoteId, setPreviewQuoteId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
-  const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newNoteText, setNewNoteText] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -213,13 +212,6 @@ export const ProjectsPage: React.FC = () => {
       ? project.assignedUserIds.filter((id) => id !== userId)
       : [...project.assignedUserIds, userId];
     await updateProjectDetails(project.id, { assignedUserIds: next });
-  };
-
-  const handleAddTask = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedProject || !newTaskTitle.trim()) return;
-    await addProjectTask(selectedProject.id, newTaskTitle);
-    setNewTaskTitle('');
   };
 
   const handleAddNote = async (e: React.FormEvent) => {
@@ -553,6 +545,43 @@ export const ProjectsPage: React.FC = () => {
               </div>
             </div>
 
+            {/* Barra de avance general del proyecto */}
+            <div className="rounded-xl border border-black/[0.07] bg-white p-4">
+              <div className="flex flex-wrap items-end justify-between gap-2">
+                <div>
+                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#6E6E73]">
+                    Avance general del proyecto
+                  </span>
+                  <p className="mt-0.5 text-xs text-[#48484A]">
+                    {selectedProject.tasks.length === 0
+                      ? 'Agrega partidas cubicadas para calcular el avance automáticamente.'
+                      : `${selectedProject.tasks.filter((t) => isTaskCompleted(t)).length} de ${selectedProject.tasks.length} partida(s) completadas`}
+                  </p>
+                </div>
+                <span
+                  className={`text-2xl font-bold leading-none ${
+                    selectedProject.progress >= 100
+                      ? 'text-[#1E7E34]'
+                      : 'text-[#007AFF]'
+                  }`}
+                >
+                  {selectedProject.progress}%
+                </span>
+              </div>
+              <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-black/[0.07]">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    selectedProject.progress >= 100
+                      ? 'bg-[#34C759]'
+                      : 'bg-[#007AFF]'
+                  }`}
+                  style={{
+                    width: `${Math.min(100, Math.max(0, selectedProject.progress))}%`,
+                  }}
+                />
+              </div>
+            </div>
+
             {/* Cotización de origen vinculada */}
             {linkedQuote && canSeeBudget ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#007AFF]/20 bg-[#007AFF]/[0.05] px-4 py-3">
@@ -682,82 +711,19 @@ export const ProjectsPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Checklist de tareas y bitácora */}
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {/* Tareas */}
-              <div className="rounded-xl border border-black/[0.07] p-4">
-                <div className="mb-3 flex items-center justify-between">
-                  <h4 className="text-xs font-semibold text-[#1D1D1F]">
-                    Checklist de tareas ({selectedProject.progress}%)
-                  </h4>
-                </div>
-
-                <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-black/[0.07]">
-                  <div
-                    className="h-full rounded-full bg-[#34C759] transition-all"
-                    style={{ width: `${selectedProject.progress}%` }}
-                  />
-                </div>
-
-                <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
-                  {selectedProject.tasks.map((task) => (
-                    <div
-                      key={task.id}
-                      className="flex items-center justify-between gap-2 rounded-lg bg-[#FAFAFC] px-2.5 py-2 text-xs"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => void toggleProjectTask(selectedProject.id, task.id)}
-                        className="flex flex-1 items-center gap-2 text-left"
-                      >
-                        {task.completed ? (
-                          <CheckSquare className="h-4 w-4 shrink-0 text-[#34C759]" />
-                        ) : (
-                          <Square className="h-4 w-4 shrink-0 text-[#8E8E93]" />
-                        )}
-                        <span
-                          className={
-                            task.completed
-                              ? 'text-[#8E8E93] line-through'
-                              : 'text-[#1D1D1F]'
-                          }
-                        >
-                          {task.title}
-                        </span>
-                      </button>
-                      {canEditMeta && (
-                        <button
-                          type="button"
-                          onClick={() => void deleteProjectTask(selectedProject.id, task.id)}
-                          className="rounded p-1 text-[#8E8E93] hover:text-[#FF3B30]"
-                          title="Eliminar tarea"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                  {selectedProject.tasks.length === 0 && (
-                    <p className="py-3 text-center text-xs text-[#8E8E93]">
-                      Sin tareas registradas.
-                    </p>
-                  )}
-                </div>
-
-                {canUpdateProjectWork(currentUser, selectedProject) && (
-                  <form onSubmit={(e) => void handleAddTask(e)} className="mt-3 flex gap-2">
-                    <input
-                      className="mac-input !py-1.5 text-xs"
-                      placeholder="Nueva tarea o etapa…"
-                      value={newTaskTitle}
-                      onChange={(e) => setNewTaskTitle(e.target.value)}
-                    />
-                    <button type="submit" className="mac-btn-secondary !px-3 !py-1.5 text-xs">
-                      Agregar
-                    </button>
-                  </form>
-                )}
-              </div>
+            {/* Partidas por cubicación y bitácora */}
+            <div className="space-y-4">
+              <ProjectTasksProgressSection
+                project={selectedProject}
+                canUpdateWork={canUpdateProjectWork(currentUser, selectedProject)}
+                canEditMeta={canEditMeta}
+                onAddTask={(input) => addProjectTask(selectedProject.id, input)}
+                onUpdateTaskProgress={(taskId, input) =>
+                  updateProjectTaskProgress(selectedProject.id, taskId, input)
+                }
+                onDeleteTask={(taskId) => deleteProjectTask(selectedProject.id, taskId)}
+                onNotify={notify}
+              />
 
               {/* Notas en tiempo real */}
               <div className="rounded-xl border border-black/[0.07] p-4">

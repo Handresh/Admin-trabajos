@@ -481,7 +481,25 @@ export interface ProjectTask {
   id: string;
   title: string;
   completed: boolean;
+  unit?: string;
+  plannedQuantity?: number;
+  executedQuantity?: number;
   createdAt: string;
+}
+
+export interface ProjectTaskInput {
+  title: string;
+  unit?: string;
+  plannedQuantity?: number;
+  executedQuantity?: number;
+  completed?: boolean;
+}
+
+export interface UpdateProjectTaskProgressInput {
+  executedQuantity: number;
+  plannedQuantity?: number;
+  unit?: string;
+  title?: string;
 }
 
 export interface ProjectNote {
@@ -660,7 +678,7 @@ export interface ProjectInput {
   budgetAmount: number | null;
   budgetEstimates?: Partial<ProjectEconomyEstimates>;
   assignedUserIds: string[];
-  tasks?: { title: string; completed?: boolean }[];
+  tasks?: ProjectTaskInput[];
   attachments?: DocumentAttachment[];
 }
 

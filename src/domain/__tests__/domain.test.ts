@@ -165,7 +165,10 @@ import {
 import {
   calculateProjectProgress,
   calculateQuoteTotals,
+  calculateTaskProgressPercent,
   getClientFacingQuoteItems,
+  getTaskExecutedQuantity,
+  getTaskPlannedQuantity,
 } from '../quoteCalculator';
 import {
   calculateProjectEconomySummary,
@@ -371,6 +374,156 @@ describe('Moneda CLP y cálculos de presupuesto', () => {
       { id: 't3', title: 'T3', completed: true, createdAt: '' },
     ]);
     expect(progress).toBe(67);
+  });
+
+  it('calcula el progreso por cubicación de partidas y acota al 100%', () => {
+    const paving = {
+      id: 't1',
+      title: 'Pavimentación radier',
+      unit: 'm²',
+      plannedQuantity: 100,
+      executedQuantity: 25,
+      completed: false,
+      createdAt: '',
+    };
+    const gasLine = {
+      id: 't2',
+      title: 'Red de gas cobre 3/4',
+      unit: 'ml',
+      plannedQuantity: 20,
+      executedQuantity: 10,
+      completed: false,
+      createdAt: '',
+    };
+    const overflow = {
+      id: 't3',
+      title: 'Sellado',
+      unit: 'Unid',
+      plannedQuantity: 5,
+      executedQuantity: 8,
+      completed: true,
+      createdAt: '',
+    };
+
+    expect(calculateTaskProgressPercent(paving)).toBe(25);
+    expect(calculateTaskProgressPercent(gasLine)).toBe(50);
+    expect(getTaskExecutedQuantity(overflow)).toBe(5);
+    expect(calculateTaskProgressPercent(overflow)).toBe(100);
+    expect(calculateProjectProgress([paving, gasLine])).toBe(38);
+    expect(calculateProjectProgress([paving, gasLine, overflow])).toBe(58);
+  });
+
+  it('importa cubicación y unidad al convertir presupuesto y restringe edición de metas a Admin', async () => {
+    const state = createCleanProductionSnapshot();
+    const approvedQuote = makeQuote({
+      id: 'q-cub',
+      status: 'aprobado',
+      convertedProjectId: null,
+      items: [
+        {
+          id: 'qi-1',
+          description: 'Pavimentación',
+          unit: 'm²',
+          quantity: 100,
+          unitPrice: 15000,
+          subtotal: 1500000,
+        },
+        {
+          id: 'qi-2',
+          description: 'Red de gas',
+          unit: 'ml',
+          quantity: 20,
+          unitPrice: 20000,
+          subtotal: 400000,
+        },
+      ],
+    });
+    state.quotes = [approvedQuote];
+
+    const updatedTasksLog: string[] = [];
+    const repo = {
+      environment: 'demo' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => structuredClone(state),
+      saveProject: async (project: Project) => {
+        const idx = state.projects.findIndex((p) => p.id === project.id);
+        if (idx >= 0) state.projects[idx] = project;
+        else state.projects.push(project);
+        return project;
+      },
+      saveQuote: async (quote: Quote) => {
+        const idx = state.quotes.findIndex((q) => q.id === quote.id);
+        if (idx >= 0) state.quotes[idx] = quote;
+        return quote;
+      },
+      updateProjectTaskProgress: async (
+        _projectId: string,
+        task: Project['tasks'][number],
+        progress: number,
+      ) => {
+        updatedTasksLog.push(`${task.id}:${task.executedQuantity}/${task.plannedQuantity}:${progress}`);
+        const proj = state.projects[0];
+        proj.tasks = proj.tasks.map((t) => (t.id === task.id ? task : t));
+        proj.progress = progress;
+      },
+    } as unknown as DataRepository;
+
+    const useCases = new AppUseCases(repo);
+    const project = await useCases.convertQuoteToProject(adminUser, approvedQuote.id, {
+      title: 'Obra cubicada',
+      description: '',
+      address: '',
+      priority: 'media',
+      startDate: '2027-01-01',
+      dueDate: null,
+      assignedUserIds: [employeeA.id],
+      importItemsAsTasks: true,
+    });
+
+    expect(project.tasks).toHaveLength(2);
+    expect(getTaskPlannedQuantity(project.tasks[0])).toBe(100);
+    expect(project.tasks[0].unit).toBe('m²');
+    expect(project.tasks[0].executedQuantity).toBe(0);
+    expect(getTaskPlannedQuantity(project.tasks[1])).toBe(20);
+    expect(project.tasks[1].unit).toBe('ml');
+
+    // Empleado asignado puede registrar avance ejecutado
+    const afterEmp = await useCases.updateProjectTaskProgress(
+      employeeA,
+      project.id,
+      project.tasks[0].id,
+      { executedQuantity: 25 },
+    );
+    expect(afterEmp.tasks[0].executedQuantity).toBe(25);
+    expect(afterEmp.tasks[0].completed).toBe(false);
+    expect(afterEmp.progress).toBe(13);
+
+    // Empleado asignado NO puede alterar cubicación total ni título ni unidad
+    await expect(
+      useCases.updateProjectTaskProgress(employeeA, project.id, project.tasks[0].id, {
+        executedQuantity: 25,
+        plannedQuantity: 50,
+      }),
+    ).rejects.toThrow(/Administrador/);
+
+    // Admin sí puede reducir cubicación total y se acota executedQuantity + marca completed
+    const afterAdmin = await useCases.updateProjectTaskProgress(
+      adminUser,
+      project.id,
+      project.tasks[0].id,
+      {
+        title: 'Pavimentación acceso',
+        unit: 'm²',
+        plannedQuantity: 20,
+        executedQuantity: 25,
+      },
+    );
+    expect(afterAdmin.tasks[0].title).toBe('Pavimentación acceso');
+    expect(afterAdmin.tasks[0].plannedQuantity).toBe(20);
+    expect(afterAdmin.tasks[0].executedQuantity).toBe(20);
+    expect(afterAdmin.tasks[0].completed).toBe(true);
+    expect(afterAdmin.progress).toBe(50);
+    expect(updatedTasksLog).toHaveLength(2);
   });
 });
 

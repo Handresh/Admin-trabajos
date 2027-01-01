@@ -1,7 +1,12 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import type { DataRepository } from '@/application/ports/DataRepository';
 import { normalizeAttachments } from '@/domain/documentHelpers';
-import { calculateQuoteTotals } from '@/domain/quoteCalculator';
+import {
+  calculateQuoteTotals,
+  getTaskExecutedQuantity,
+  getTaskPlannedQuantity,
+  getTaskUnit,
+} from '@/domain/quoteCalculator';
 import { removeDocumentFiles } from './documentStorage';
 import { removeReceiptFiles } from './receiptStorage';
 import {
@@ -815,10 +820,27 @@ export class SupabaseDataRepository implements DataRepository {
     const tasksByProject = new Map<string, ProjectTask[]>();
     for (const row of tasksRes.data ?? []) {
       const list = tasksByProject.get(row.project_id) ?? [];
+      const plannedQuantity =
+        row.planned_quantity !== null &&
+        row.planned_quantity !== undefined &&
+        Number(row.planned_quantity) > 0
+          ? Number(row.planned_quantity)
+          : 1;
+      const completed = Boolean(row.completed);
+      const rawExecuted =
+        row.executed_quantity !== null && row.executed_quantity !== undefined
+          ? Number(row.executed_quantity)
+          : completed
+            ? plannedQuantity
+            : 0;
+      const executedQuantity = Math.max(0, Math.min(plannedQuantity, rawExecuted));
       list.push({
         id: row.id,
         title: row.title,
-        completed: Boolean(row.completed),
+        unit: typeof row.unit === 'string' && row.unit.trim() ? row.unit.trim() : 'Unid',
+        plannedQuantity,
+        executedQuantity,
+        completed,
         createdAt: row.created_at,
       });
       tasksByProject.set(row.project_id, list);
@@ -1490,6 +1512,9 @@ export class SupabaseDataRepository implements DataRepository {
           id: task.id,
           project_id: project.id,
           title: task.title,
+          unit: getTaskUnit(task),
+          planned_quantity: getTaskPlannedQuantity(task),
+          executed_quantity: getTaskExecutedQuantity(task),
           completed: task.completed,
           created_at: task.createdAt,
         })),
@@ -1619,6 +1644,9 @@ export class SupabaseDataRepository implements DataRepository {
       id: task.id,
       project_id: projectId,
       title: task.title,
+      unit: getTaskUnit(task),
+      planned_quantity: getTaskPlannedQuantity(task),
+      executed_quantity: getTaskExecutedQuantity(task),
       completed: task.completed,
       created_at: task.createdAt,
     });
@@ -1642,6 +1670,32 @@ export class SupabaseDataRepository implements DataRepository {
       .from('project_tasks')
       .update({ completed })
       .eq('id', taskId)
+      .eq('project_id', projectId);
+    if (error) throw new Error(error.message);
+
+    const { error: projectError } = await this.client
+      .from('projects')
+      .update({ progress, updated_at: updatedAt })
+      .eq('id', projectId);
+    if (projectError) throw new Error(projectError.message);
+  }
+
+  async updateProjectTaskProgress(
+    projectId: string,
+    task: ProjectTask,
+    progress: number,
+    updatedAt: string,
+  ): Promise<void> {
+    const { error } = await this.client
+      .from('project_tasks')
+      .update({
+        title: task.title,
+        unit: getTaskUnit(task),
+        planned_quantity: getTaskPlannedQuantity(task),
+        executed_quantity: getTaskExecutedQuantity(task),
+        completed: task.completed,
+      })
+      .eq('id', task.id)
       .eq('project_id', projectId);
     if (error) throw new Error(error.message);
 

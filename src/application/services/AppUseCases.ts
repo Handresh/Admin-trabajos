@@ -99,7 +99,13 @@ import {
   resolveProjectEstimates,
   validateProjectExpenseInput,
 } from '@/domain/projectEconomy';
-import { calculateProjectProgress, calculateQuoteTotals } from '@/domain/quoteCalculator';
+import {
+  calculateProjectProgress,
+  calculateQuoteTotals,
+  getTaskPlannedQuantity,
+  getTaskUnit,
+  roundTaskQuantity,
+} from '@/domain/quoteCalculator';
 import {
   generateNextNewQuoteNumber,
   generateNextQuoteVersion,
@@ -136,6 +142,7 @@ import type {
   ProjectNote,
   ProjectStatus,
   ProjectTask,
+  ProjectTaskInput,
   Quote,
   QuoteInput,
   QuoteStatus,
@@ -144,6 +151,7 @@ import type {
   StockItemInput,
   StockMovement,
   StockMovementInput,
+  UpdateProjectTaskProgressInput,
   UserRole,
   WorkspaceSnapshot,
   WorkspaceSyncScope,
@@ -944,12 +952,21 @@ export class AppUseCases {
           );
 
     const tasks: ProjectTask[] = input.importItemsAsTasks
-      ? quote.items.map((item) => ({
-          id: createId(),
-          title: item.description,
-          completed: false,
-          createdAt: timestamp,
-        }))
+      ? quote.items.map((item) => {
+          const plannedQuantity =
+            Number.isFinite(item.quantity) && item.quantity > 0
+              ? roundTaskQuantity(item.quantity)
+              : 1;
+          return {
+            id: createId(),
+            title: item.description,
+            unit: item.unit?.trim() || 'Unid',
+            plannedQuantity,
+            executedQuantity: 0,
+            completed: false,
+            createdAt: timestamp,
+          };
+        })
       : [];
 
     const initialNote: ProjectNote = {
@@ -1020,12 +1037,32 @@ export class AppUseCases {
     const timestamp = nowIso();
     const tasks: ProjectTask[] = (input.tasks ?? [])
       .filter((t) => t.title.trim().length > 0)
-      .map((t) => ({
-        id: createId(),
-        title: t.title.trim(),
-        completed: Boolean(t.completed),
-        createdAt: timestamp,
-      }));
+      .map((t) => {
+        const plannedQuantity =
+          t.plannedQuantity !== undefined &&
+          Number.isFinite(t.plannedQuantity) &&
+          t.plannedQuantity > 0
+            ? roundTaskQuantity(t.plannedQuantity)
+            : 1;
+        const executedQuantity =
+          t.executedQuantity !== undefined &&
+          Number.isFinite(t.executedQuantity) &&
+          t.executedQuantity >= 0
+            ? roundTaskQuantity(Math.min(plannedQuantity, t.executedQuantity))
+            : Boolean(t.completed)
+              ? plannedQuantity
+              : 0;
+        const completed = executedQuantity >= plannedQuantity - 1e-6;
+        return {
+          id: createId(),
+          title: t.title.trim(),
+          unit: t.unit?.trim() || 'Unid',
+          plannedQuantity,
+          executedQuantity,
+          completed,
+          createdAt: timestamp,
+        };
+      });
 
     const project: Project = {
       id: createId(),
@@ -1342,8 +1379,15 @@ export class AppUseCases {
     }
 
     const nextCompleted = !targetTask.completed;
+    const planned = getTaskPlannedQuantity(targetTask);
     const tasks = existing.tasks.map((task) =>
-      task.id === taskId ? { ...task, completed: nextCompleted } : task,
+      task.id === taskId
+        ? {
+            ...task,
+            completed: nextCompleted,
+            executedQuantity: nextCompleted ? planned : 0,
+          }
+        : task,
     );
     const nextProgress = calculateProjectProgress(tasks, existing.progress);
     const updatedAt = nowIso();
@@ -1365,25 +1409,47 @@ export class AppUseCases {
     );
   }
 
-  async addProjectTask(user: Profile, projectId: string, title: string): Promise<Project> {
+  async addProjectTask(
+    user: Profile,
+    projectId: string,
+    input: string | ProjectTaskInput,
+  ): Promise<Project> {
     const snapshot = await this.repo.getSnapshot();
     const existing = snapshot.projects.find((p) => p.id === projectId);
     if (!existing) {
       throw new Error('Proyecto no encontrado.');
     }
     if (!canUpdateProjectWork(user, existing)) {
-      throw new Error('No tienes permisos para agregar tareas en este proyecto.');
+      throw new Error('No tienes permisos para agregar partidas en este proyecto.');
     }
 
-    const cleanTitle = title.trim();
+    const rawTitle = typeof input === 'string' ? input : input.title;
+    const cleanTitle = rawTitle.trim();
     if (!cleanTitle) {
-      throw new Error('La descripción de la tarea no puede estar vacía.');
+      throw new Error('La descripción de la partida no puede estar vacía.');
+    }
+
+    const rawUnit = typeof input === 'string' ? 'Unid' : input.unit ?? 'Unid';
+    const cleanUnit = rawUnit.trim() || 'Unid';
+
+    let plannedQuantity = 1;
+    if (typeof input !== 'string' && input.plannedQuantity !== undefined) {
+      if (!Number.isFinite(input.plannedQuantity) || input.plannedQuantity <= 0) {
+        throw new Error('La cubicación debe ser un número mayor a 0.');
+      }
+      plannedQuantity = roundTaskQuantity(input.plannedQuantity);
+      if (plannedQuantity <= 0) {
+        throw new Error('La cubicación debe ser un número mayor a 0.');
+      }
     }
 
     const updatedAt = nowIso();
     const newTask: ProjectTask = {
       id: createId(),
       title: cleanTitle,
+      unit: cleanUnit,
+      plannedQuantity,
+      executedQuantity: 0,
       completed: false,
       createdAt: updatedAt,
     };
@@ -1404,7 +1470,94 @@ export class AppUseCases {
 
     return this.repo.saveProject(
       updated,
-      `Nueva tarea en ${updated.projectNumber}: ${cleanTitle}`,
+      `Nueva partida en ${updated.projectNumber}: ${cleanTitle}`,
+    );
+  }
+
+  async updateProjectTaskProgress(
+    user: Profile,
+    projectId: string,
+    taskId: string,
+    input: UpdateProjectTaskProgressInput,
+  ): Promise<Project> {
+    const snapshot = await this.repo.getSnapshot();
+    const existing = snapshot.projects.find((p) => p.id === projectId);
+    if (!existing) {
+      throw new Error('Proyecto no encontrado.');
+    }
+    if (!canUpdateProjectWork(user, existing)) {
+      throw new Error('No tienes permisos para actualizar partidas en este proyecto.');
+    }
+
+    const targetTask = existing.tasks.find((task) => task.id === taskId);
+    if (!targetTask) {
+      throw new Error('Partida no encontrada.');
+    }
+
+    const currentPlanned = getTaskPlannedQuantity(targetTask);
+    const currentUnit = getTaskUnit(targetTask);
+    const currentTitle = targetTask.title;
+
+    const nextTitle = input.title !== undefined ? input.title.trim() : currentTitle;
+    const nextUnit = input.unit !== undefined ? input.unit.trim() || 'Unid' : currentUnit;
+    const nextPlannedRaw =
+      input.plannedQuantity !== undefined ? input.plannedQuantity : currentPlanned;
+
+    const metadataChanged =
+      nextTitle !== currentTitle ||
+      nextUnit !== currentUnit ||
+      Math.abs(roundTaskQuantity(nextPlannedRaw) - currentPlanned) > 1e-6;
+
+    if (metadataChanged && !canEditProjectDetails(user)) {
+      throw new Error('Solo el Administrador puede modificar la cubicación o datos de la partida.');
+    }
+
+    if (!nextTitle) {
+      throw new Error('La descripción de la partida no puede estar vacía.');
+    }
+    if (!Number.isFinite(nextPlannedRaw) || nextPlannedRaw <= 0) {
+      throw new Error('La cubicación total debe ser un número mayor a 0.');
+    }
+    if (!Number.isFinite(input.executedQuantity) || input.executedQuantity < 0) {
+      throw new Error('La cantidad ejecutada debe ser un número mayor o igual a 0.');
+    }
+
+    const cleanPlanned = roundTaskQuantity(nextPlannedRaw);
+    if (cleanPlanned <= 0) {
+      throw new Error('La cubicación total debe ser un número mayor a 0.');
+    }
+    const cleanExecuted = roundTaskQuantity(
+      Math.min(cleanPlanned, Math.max(0, input.executedQuantity)),
+    );
+    const nextCompleted = cleanExecuted >= cleanPlanned - 1e-6;
+
+    const updatedTask: ProjectTask = {
+      ...targetTask,
+      title: nextTitle,
+      unit: nextUnit,
+      plannedQuantity: cleanPlanned,
+      executedQuantity: cleanExecuted,
+      completed: nextCompleted,
+    };
+
+    const tasks = existing.tasks.map((task) => (task.id === taskId ? updatedTask : task));
+    const nextProgress = calculateProjectProgress(tasks, existing.progress);
+    const updatedAt = nowIso();
+    const updated: Project = {
+      ...existing,
+      tasks,
+      progress: nextProgress,
+      updatedAt,
+    };
+
+    if (this.repo.updateProjectTaskProgress) {
+      await this.repo.updateProjectTaskProgress(projectId, updatedTask, nextProgress, updatedAt);
+      return updated;
+    }
+
+    return this.repo.saveProject(
+      updated,
+      `${user.fullName} actualizó avance de partida en ${updated.projectNumber}`,
     );
   }
 

@@ -2626,7 +2626,7 @@ export const QuotesPage: React.FC = () => {
               }
               className="h-4 w-4 rounded accent-[#007AFF]"
             />
-            <span>Importar los ítems del presupuesto como checklist de tareas iniciales</span>
+            <span>Importar las partidas y cubicaciones del presupuesto para el avance de obra</span>
           </label>
 
           {convertModalQuote && (convertModalQuote.attachments ?? []).length > 0 && (
