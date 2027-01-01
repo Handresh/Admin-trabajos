@@ -36,6 +36,11 @@ import type {
   WorkspaceSnapshot,
   WorkspaceSyncScope,
 } from '@/domain/types';
+import type {
+  EquipmentImportRow,
+  LaborImportRow,
+  MaterialImportRow,
+} from '@/domain/catalogExcelHelpers';
 import { MUTATION_SYNC_SCOPES } from '@/domain/realtimeScopes';
 import { SESSION_EXPIRED_MESSAGE } from '@/domain/sessionHelpers';
 import type { DataRepository } from '@/application/ports/DataRepository';
@@ -120,12 +125,21 @@ interface AppContextValue {
   createMaterial: (input: MaterialInput) => Promise<void>;
   updateMaterial: (materialId: string, input: MaterialInput) => Promise<void>;
   deleteMaterial: (materialId: string) => Promise<void>;
+  importMaterials: (
+    rows: MaterialImportRow[],
+  ) => Promise<{ updated: number; created: number; total: number }>;
   createEquipmentItem: (input: EquipmentItemInput) => Promise<void>;
   updateEquipmentItem: (equipmentItemId: string, input: EquipmentItemInput) => Promise<void>;
   deleteEquipmentItem: (equipmentItemId: string) => Promise<void>;
+  importEquipmentItems: (
+    rows: EquipmentImportRow[],
+  ) => Promise<{ updated: number; created: number; total: number }>;
   createLaborItem: (input: LaborItemInput) => Promise<void>;
   updateLaborItem: (laborItemId: string, input: LaborItemInput) => Promise<void>;
   deleteLaborItem: (laborItemId: string) => Promise<void>;
+  importLaborItems: (
+    rows: LaborImportRow[],
+  ) => Promise<{ updated: number; created: number; total: number }>;
   createStockItem: (input: StockItemInput) => Promise<void>;
   updateStockItem: (stockItemId: string, input: StockItemInput) => Promise<void>;
   deleteStockItem: (stockItemId: string) => Promise<void>;
@@ -650,6 +664,21 @@ const AppProviderInner: React.FC<{
       runAction(async () => {
         await useCases.deleteMaterial(requireUser(), materialId);
       }, 'Material eliminado', MUTATION_SYNC_SCOPES.deleteMaterial),
+    importMaterials: async (rows) => {
+      let result = { updated: 0, created: 0, total: 0 };
+      await runAction(
+        async () => {
+          result = await useCases.importMaterials(requireUser(), rows);
+          notify(
+            `Materiales actualizados: ${result.updated} actualizado(s), ${result.created} nuevo(s).`,
+            'success',
+          );
+        },
+        undefined,
+        ['materials'],
+      );
+      return result;
+    },
     createEquipmentItem: (input) =>
       runAction(async () => {
         await useCases.createEquipmentItem(requireUser(), input);
@@ -662,6 +691,21 @@ const AppProviderInner: React.FC<{
       runAction(async () => {
         await useCases.deleteEquipmentItem(requireUser(), equipmentItemId);
       }, 'Equipo eliminado', MUTATION_SYNC_SCOPES.deleteEquipmentItem),
+    importEquipmentItems: async (rows) => {
+      let result = { updated: 0, created: 0, total: 0 };
+      await runAction(
+        async () => {
+          result = await useCases.importEquipmentItems(requireUser(), rows);
+          notify(
+            `Equipos actualizados: ${result.updated} actualizado(s), ${result.created} nuevo(s).`,
+            'success',
+          );
+        },
+        undefined,
+        ['equipment'],
+      );
+      return result;
+    },
     createLaborItem: (input) =>
       runAction(async () => {
         await useCases.createLaborItem(requireUser(), input);
@@ -674,6 +718,21 @@ const AppProviderInner: React.FC<{
       runAction(async () => {
         await useCases.deleteLaborItem(requireUser(), laborItemId);
       }, 'Registro eliminado', MUTATION_SYNC_SCOPES.deleteLaborItem),
+    importLaborItems: async (rows) => {
+      let result = { updated: 0, created: 0, total: 0 };
+      await runAction(
+        async () => {
+          result = await useCases.importLaborItems(requireUser(), rows);
+          notify(
+            `Mano de obra actualizada: ${result.updated} actualizado(s), ${result.created} nuevo(s).`,
+            'success',
+          );
+        },
+        undefined,
+        ['labor'],
+      );
+      return result;
+    },
     createStockItem: (input) =>
       runAction(async () => {
         await useCases.createStockItem(requireUser(), input);

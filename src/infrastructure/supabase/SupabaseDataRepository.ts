@@ -1758,6 +1758,26 @@ export class SupabaseDataRepository implements DataRepository {
     return material;
   }
 
+  async saveMaterialsBatch(materials: Material[]): Promise<Material[]> {
+    if (materials.length === 0) return [];
+    const rows = materials.map((material) => ({
+      id: material.id,
+      code: material.code,
+      name: material.name,
+      unit: material.unit,
+      default_yield: material.defaultYield,
+      unit_price: material.unitPrice,
+      category: material.category,
+      supplier: material.supplier,
+      notes: material.notes,
+      created_by: material.createdBy,
+      updated_at: material.updatedAt,
+    }));
+    const { error } = await this.client.from('materials').upsert(rows);
+    if (error) throw new Error(error.message);
+    return materials;
+  }
+
   async deleteMaterial(materialId: string): Promise<void> {
     const { error } = await this.client.from('materials').delete().eq('id', materialId);
     if (error) throw new Error(error.message);
@@ -1779,6 +1799,26 @@ export class SupabaseDataRepository implements DataRepository {
     });
     if (error) throw new Error(error.message);
     return item;
+  }
+
+  async saveEquipmentItemsBatch(items: EquipmentItem[]): Promise<EquipmentItem[]> {
+    if (items.length === 0) return [];
+    const rows = items.map((item) => ({
+      id: item.id,
+      code: item.code,
+      name: item.name,
+      unit: item.unit,
+      default_yield: item.defaultYield,
+      unit_price: item.unitPrice,
+      category: item.category,
+      supplier: item.supplier,
+      notes: item.notes,
+      created_by: item.createdBy,
+      updated_at: item.updatedAt,
+    }));
+    const { error } = await this.client.from('equipment_items').upsert(rows);
+    if (error) throw new Error(error.message);
+    return items;
   }
 
   async deleteEquipmentItem(equipmentItemId: string): Promise<void> {
@@ -1804,6 +1844,25 @@ export class SupabaseDataRepository implements DataRepository {
     });
     if (error) throw new Error(error.message);
     return item;
+  }
+
+  async saveLaborItemsBatch(items: LaborItem[]): Promise<LaborItem[]> {
+    if (items.length === 0) return [];
+    const rows = items.map((item) => ({
+      id: item.id,
+      code: item.code,
+      name: item.name,
+      unit: item.unit,
+      category: item.category,
+      default_yield: item.defaultYield,
+      unit_price: item.unitPrice,
+      notes: item.notes,
+      created_by: item.createdBy,
+      updated_at: item.updatedAt,
+    }));
+    const { error } = await this.client.from('labor_items').upsert(rows);
+    if (error) throw new Error(error.message);
+    return items;
   }
 
   async deleteLaborItem(laborItemId: string): Promise<void> {

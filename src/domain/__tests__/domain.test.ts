@@ -1,4 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import {
+  parseEquipmentExcelRows,
+  parseLaborExcelRows,
+  parseMaterialsExcelRows,
+  planEquipmentImport,
+  planLaborImport,
+  planMaterialsImport,
+} from '../catalogExcelHelpers';
 import { compareDescDate, sortMostRecentFirst } from '../sorting';
 import {
   buildQuotePdfDocument,
@@ -5904,5 +5912,224 @@ describe('Insumos a comprar del proyecto desde última cotización aprobada', ()
     expect(plain).toContain('PROY-2026-010');
     expect(plain).toContain('COT-2026-010-V01');
     expect(plain).toContain('- 1 Tira · Cañería Cobre T-L 3/4"x1 m (Sodimac)');
+  });
+});
+
+describe('Respaldo e importación Excel de catálogos (solo Admin)', () => {
+  it('parsea encabezados en español, precios chilenos, rendimientos decimales y reporta errores', () => {
+    const matParsed = parseMaterialsExcelRows([
+      ['Codigo', 'Nombre', 'Categoria', 'Unidad', 'Rendimiento', 'Precio Unitario (CLP)', 'Proveedor', 'Notas'],
+      ['MAT-GAS-001', 'Cañería cobre 3/4', 'Gasfitería', 'Tira', '0,5', '$12.500', 'Sodimac', 'T-L'],
+      ['', '', '', '', '', '', '', ''],
+      ['', 'Material precio malo', 'General', 'Unid', '1', 'abc', '', ''],
+      ['', 'Material nuevo', 'Eléctrico', 'Rollo', 2.5, 4500, 'Easy', ''],
+    ]);
+
+    expect(matParsed.skippedEmptyRows).toBe(1);
+    expect(matParsed.errors).toHaveLength(1);
+    expect(matParsed.errors[0].rowNumber).toBe(4);
+    expect(matParsed.rows).toHaveLength(2);
+    expect(matParsed.rows[0].code).toBe('MAT-GAS-001');
+    expect(matParsed.rows[0].input.defaultYield).toBe(0.5);
+    expect(matParsed.rows[0].input.unitPrice).toBe(12500);
+    expect(matParsed.rows[1].input.defaultYield).toBe(2.5);
+    expect(matParsed.rows[1].input.unitPrice).toBe(4500);
+
+    const eqParsed = parseEquipmentExcelRows([
+      ['Código', 'Nombre', 'Categoría', 'Unidad', 'Rendimiento', 'Precio Unitario (CLP)', 'Proveedor'],
+      ['EQP-GEN-001', 'Taladro percutor', 'General', 'día', 0, '$15.000', 'Arriendo Pro'],
+    ]);
+    expect(eqParsed.errors).toHaveLength(0);
+    expect(eqParsed.rows).toHaveLength(1);
+    expect(eqParsed.rows[0].input.unitPrice).toBe(15000);
+
+    const labParsed = parseLaborExcelRows([
+      ['Código', 'Nombre', 'Tipo', 'Unidad', 'Rendimiento', 'Precio Unitario (CLP)', 'Notas'],
+      ['MO-001', 'Maestro gasfiter', 'MO', 'hr', 1, 18000, 'SEC'],
+      ['', 'Certificación TC6', 'Servicios', 'GL', 1, '$45.000', ''],
+      ['', 'Tipo inválido', 'Otro', 'hr', 1, 10000, ''],
+    ]);
+    expect(labParsed.errors).toHaveLength(1);
+    expect(labParsed.errors[0].rowNumber).toBe(4);
+    expect(labParsed.rows).toHaveLength(2);
+    expect(labParsed.rows[0].input.category).toBe('mano_obra');
+    expect(labParsed.rows[1].input.category).toBe('servicios');
+    expect(labParsed.rows[1].input.unitPrice).toBe(45000);
+  });
+
+  it('reconcilia actualizaciones por código/nombre y crea códigos correlativos sin colisiones', () => {
+    let seq = 0;
+    const nextId = () => `new-${++seq}`;
+    const existingMaterials = [
+      {
+        id: 'm-1',
+        code: 'MAT-GAS-001',
+        name: 'Cañería cobre 3/4',
+        unit: 'Tira',
+        defaultYield: 1,
+        unitPrice: 9000,
+        category: 'Gasfitería',
+        supplier: 'Sodimac',
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-01T10:00:00Z',
+        updatedAt: '2026-12-01T10:00:00Z',
+      },
+      {
+        id: 'm-2',
+        code: 'MAT-GEN-001',
+        name: 'Cinta teflón',
+        unit: 'Unid',
+        defaultYield: 1,
+        unitPrice: 800,
+        category: 'General',
+        supplier: 'Easy',
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-01T10:00:00Z',
+        updatedAt: '2026-12-01T10:00:00Z',
+      },
+    ];
+
+    const parsed = parseMaterialsExcelRows([
+      ['Código', 'Nombre', 'Categoría', 'Unidad', 'Rendimiento', 'Precio Unitario (CLP)', 'Proveedor'],
+      ['MAT-GAS-001', 'Cañería cobre 3/4', 'Gasfitería', 'Tira', 1, 10500, 'Sodimac'],
+      ['', 'Cinta teflón', 'General', 'Unid', 2, 950, 'Easy'],
+      ['', 'Llave paso 3/4', 'Gasfitería', 'Unid', 1, 7500, 'Sodimac'],
+      ['', 'Llave paso 1/2', 'Gasfitería', 'Unid', 1, 6200, 'Sodimac'],
+      ['', 'Llave paso 3/4', 'Gasfitería', 'Unid', 1, 7900, 'Sodimac'],
+    ]);
+
+    const plan = planMaterialsImport(
+      parsed.rows,
+      existingMaterials,
+      adminUser.id,
+      '2027-01-01T12:00:00Z',
+      nextId,
+    );
+    expect(plan.toUpdateCount).toBe(2);
+    expect(plan.toCreateCount).toBe(2);
+    const updated1 = plan.items.find((i) => i.entity.id === 'm-1');
+    expect(updated1?.entity.unitPrice).toBe(10500);
+    const updated2 = plan.items.find((i) => i.entity.id === 'm-2');
+    expect(updated2?.entity.unitPrice).toBe(950);
+    const createdCodes = plan.items
+      .filter((i) => i.action === 'create')
+      .map((i) => i.entity.code);
+    expect(createdCodes).toEqual(['MAT-GAS-002', 'MAT-GAS-003']);
+    const llave34 = plan.items.find((i) => i.entity.name === 'Llave paso 3/4');
+    expect(llave34?.entity.unitPrice).toBe(7900);
+
+    const eqPlan = planEquipmentImport(
+      parseEquipmentExcelRows([
+        ['Nombre', 'Categoría', 'Unidad', 'Rendimiento', 'Precio Unitario (CLP)'],
+        ['Generador eléctrico', 'General', 'día', 0, 35000],
+      ]).rows,
+      [],
+      adminUser.id,
+      '2027-01-01T12:00:00Z',
+      nextId,
+    );
+    expect(eqPlan.toCreateCount).toBe(1);
+    expect(eqPlan.items[0].entity.code).toBe('EQP-GEN-001');
+
+    const labPlan = planLaborImport(
+      parseLaborExcelRows([
+        ['Nombre', 'Tipo', 'Unidad', 'Rendimiento', 'Precio Unitario (CLP)'],
+        ['Instalador SEC', 'Mano de Obra', 'hr', 1, 20000],
+      ]).rows,
+      [],
+      adminUser.id,
+      '2027-01-01T12:00:00Z',
+      nextId,
+    );
+    expect(labPlan.toCreateCount).toBe(1);
+    expect(labPlan.items[0].entity.code).toBe('MO-001');
+  });
+
+  it('restringe importación Excel exclusivamente a Administrador y preserva registros existentes', async () => {
+    const state = createCleanProductionSnapshot();
+    const repo = {
+      environment: 'demo' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => structuredClone(state),
+      saveMaterial: async (m: (typeof state.materials)[number]) => {
+        const idx = state.materials.findIndex((x) => x.id === m.id);
+        if (idx >= 0) state.materials[idx] = m;
+        else state.materials.push(m);
+        return m;
+      },
+      saveMaterialsBatch: async (items: (typeof state.materials)[number][]) => {
+        for (const m of items) {
+          const idx = state.materials.findIndex((x) => x.id === m.id);
+          if (idx >= 0) state.materials[idx] = m;
+          else state.materials.push(m);
+        }
+        return items;
+      },
+      saveEquipmentItem: async (e: (typeof state.equipmentItems)[number]) => e,
+      saveEquipmentItemsBatch: async (items: (typeof state.equipmentItems)[number][]) => {
+        for (const e of items) {
+          const idx = state.equipmentItems.findIndex((x) => x.id === e.id);
+          if (idx >= 0) state.equipmentItems[idx] = e;
+          else state.equipmentItems.push(e);
+        }
+        return items;
+      },
+      saveLaborItem: async (l: (typeof state.laborItems)[number]) => l,
+      saveLaborItemsBatch: async (items: (typeof state.laborItems)[number][]) => {
+        for (const l of items) {
+          const idx = state.laborItems.findIndex((x) => x.id === l.id);
+          if (idx >= 0) state.laborItems[idx] = l;
+          else state.laborItems.push(l);
+        }
+        return items;
+      },
+    } as unknown as DataRepository;
+
+    const useCases = new AppUseCases(repo);
+
+    state.materials.push({
+      id: 'mat-keep',
+      code: 'MAT-GEN-001',
+      name: 'Material existente',
+      unit: 'Unid',
+      defaultYield: 1,
+      unitPrice: 1000,
+      category: 'General',
+      supplier: '',
+      notes: '',
+      createdBy: adminUser.id,
+      createdAt: '2026-12-01T10:00:00Z',
+      updatedAt: '2026-12-01T10:00:00Z',
+    });
+
+    const matRows = parseMaterialsExcelRows([
+      ['Nombre', 'Categoría', 'Unidad', 'Rendimiento', 'Precio Unitario (CLP)'],
+      ['Nuevo cable EVA', 'Eléctrico', 'ml', 1, 1200],
+    ]).rows;
+    const eqRows = parseEquipmentExcelRows([
+      ['Nombre', 'Categoría', 'Unidad', 'Rendimiento', 'Precio Unitario (CLP)'],
+      ['Rotomartillo', 'Herramientas', 'día', 0, 18000],
+    ]).rows;
+    const labRows = parseLaborExcelRows([
+      ['Nombre', 'Tipo', 'Unidad', 'Rendimiento', 'Precio Unitario (CLP)'],
+      ['Ayudante eléctrico', 'Mano de Obra', 'hr', 1, 9000],
+    ]).rows;
+
+    await expect(useCases.importMaterials(employeeA, matRows)).rejects.toThrow(/Administrador/);
+    await expect(useCases.importEquipmentItems(employeeA, eqRows)).rejects.toThrow(/Administrador/);
+    await expect(useCases.importLaborItems(employeeA, labRows)).rejects.toThrow(/Administrador/);
+
+    const matRes = await useCases.importMaterials(adminUser, matRows);
+    expect(matRes).toEqual({ updated: 0, created: 1, total: 1 });
+    expect(state.materials.some((m) => m.id === 'mat-keep')).toBe(true);
+    expect(state.materials).toHaveLength(2);
+
+    const eqRes = await useCases.importEquipmentItems(adminUser, eqRows);
+    expect(eqRes).toEqual({ updated: 0, created: 1, total: 1 });
+
+    const labRes = await useCases.importLaborItems(adminUser, labRows);
+    expect(labRes).toEqual({ updated: 0, created: 1, total: 1 });
   });
 });

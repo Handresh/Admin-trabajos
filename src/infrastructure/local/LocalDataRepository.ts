@@ -352,6 +352,20 @@ export class LocalDataRepository implements DataRepository {
     return material;
   }
 
+  async saveMaterialsBatch(
+    materials: Material[],
+    summary = 'Materiales importados',
+  ): Promise<Material[]> {
+    if (materials.length === 0) return [];
+    const snapshot = this.readSnapshot();
+    const map = new Map((snapshot.materials ?? []).map((m) => [m.id, m]));
+    for (const item of materials) {
+      map.set(item.id, item);
+    }
+    this.writeSnapshot({ ...snapshot, materials: Array.from(map.values()) }, summary);
+    return materials;
+  }
+
   async deleteMaterial(materialId: string, summary = 'Material eliminado'): Promise<void> {
     const snapshot = this.readSnapshot();
     const materials = (snapshot.materials ?? []).filter((m) => m.id !== materialId);
@@ -371,6 +385,20 @@ export class LocalDataRepository implements DataRepository {
         : [item, ...currentItems];
     this.writeSnapshot({ ...snapshot, equipmentItems }, summary);
     return item;
+  }
+
+  async saveEquipmentItemsBatch(
+    items: EquipmentItem[],
+    summary = 'Equipos importados',
+  ): Promise<EquipmentItem[]> {
+    if (items.length === 0) return [];
+    const snapshot = this.readSnapshot();
+    const map = new Map((snapshot.equipmentItems ?? []).map((entry) => [entry.id, entry]));
+    for (const item of items) {
+      map.set(item.id, item);
+    }
+    this.writeSnapshot({ ...snapshot, equipmentItems: Array.from(map.values()) }, summary);
+    return items;
   }
 
   async deleteEquipmentItem(
@@ -394,6 +422,20 @@ export class LocalDataRepository implements DataRepository {
         : [item, ...currentItems];
     this.writeSnapshot({ ...snapshot, laborItems }, summary);
     return item;
+  }
+
+  async saveLaborItemsBatch(
+    items: LaborItem[],
+    summary = 'Mano de obra importada',
+  ): Promise<LaborItem[]> {
+    if (items.length === 0) return [];
+    const snapshot = this.readSnapshot();
+    const map = new Map((snapshot.laborItems ?? []).map((entry) => [entry.id, entry]));
+    for (const item of items) {
+      map.set(item.id, item);
+    }
+    this.writeSnapshot({ ...snapshot, laborItems: Array.from(map.values()) }, summary);
+    return items;
   }
 
   async deleteLaborItem(laborItemId: string, summary = 'Registro eliminado'): Promise<void> {

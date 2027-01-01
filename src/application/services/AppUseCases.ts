@@ -6,6 +6,14 @@ import {
   validateApuInput,
 } from '@/domain/apuCalculator';
 import {
+  planEquipmentImport,
+  planLaborImport,
+  planMaterialsImport,
+  type EquipmentImportRow,
+  type LaborImportRow,
+  type MaterialImportRow,
+} from '@/domain/catalogExcelHelpers';
+import {
   getClientDisplayName,
   normalizeClientFields,
   validateClientInput,
@@ -2077,6 +2085,96 @@ export class AppUseCases {
       throw new Error('Registro de mano de obra o servicio no encontrado.');
     }
     await this.repo.deleteLaborItem(laborItemId, `Registro ${existing.code} eliminado`);
+  }
+
+  async importMaterials(
+    user: Profile,
+    rows: MaterialImportRow[],
+  ): Promise<{ updated: number; created: number; total: number }> {
+    if (!canManageMaterials(user)) {
+      throw new Error('Solo el Administrador puede importar materiales desde Excel.');
+    }
+    const snapshot = await this.repo.getSnapshot();
+    const plan = planMaterialsImport(rows, snapshot.materials, user.id, nowIso(), createId);
+    if (plan.items.length === 0) {
+      throw new Error('No hay registros válidos para importar.');
+    }
+    const entities = plan.items.map((item) => item.entity);
+    const summary = `Excel materiales: ${plan.toUpdateCount} actualizado(s), ${plan.toCreateCount} nuevo(s)`;
+    if (this.repo.saveMaterialsBatch) {
+      await this.repo.saveMaterialsBatch(entities, summary);
+    } else {
+      for (const entity of entities) {
+        await this.repo.saveMaterial(entity, summary);
+      }
+    }
+    return {
+      updated: plan.toUpdateCount,
+      created: plan.toCreateCount,
+      total: plan.items.length,
+    };
+  }
+
+  async importEquipmentItems(
+    user: Profile,
+    rows: EquipmentImportRow[],
+  ): Promise<{ updated: number; created: number; total: number }> {
+    if (!canManageEquipmentItems(user)) {
+      throw new Error('Solo el Administrador puede importar equipos desde Excel.');
+    }
+    const snapshot = await this.repo.getSnapshot();
+    const plan = planEquipmentImport(
+      rows,
+      snapshot.equipmentItems ?? [],
+      user.id,
+      nowIso(),
+      createId,
+    );
+    if (plan.items.length === 0) {
+      throw new Error('No hay registros válidos para importar.');
+    }
+    const entities = plan.items.map((item) => item.entity);
+    const summary = `Excel equipos: ${plan.toUpdateCount} actualizado(s), ${plan.toCreateCount} nuevo(s)`;
+    if (this.repo.saveEquipmentItemsBatch) {
+      await this.repo.saveEquipmentItemsBatch(entities, summary);
+    } else {
+      for (const entity of entities) {
+        await this.repo.saveEquipmentItem(entity, summary);
+      }
+    }
+    return {
+      updated: plan.toUpdateCount,
+      created: plan.toCreateCount,
+      total: plan.items.length,
+    };
+  }
+
+  async importLaborItems(
+    user: Profile,
+    rows: LaborImportRow[],
+  ): Promise<{ updated: number; created: number; total: number }> {
+    if (!canManageLaborItems(user)) {
+      throw new Error('Solo el Administrador puede importar mano de obra desde Excel.');
+    }
+    const snapshot = await this.repo.getSnapshot();
+    const plan = planLaborImport(rows, snapshot.laborItems, user.id, nowIso(), createId);
+    if (plan.items.length === 0) {
+      throw new Error('No hay registros válidos para importar.');
+    }
+    const entities = plan.items.map((item) => item.entity);
+    const summary = `Excel mano de obra: ${plan.toUpdateCount} actualizado(s), ${plan.toCreateCount} nuevo(s)`;
+    if (this.repo.saveLaborItemsBatch) {
+      await this.repo.saveLaborItemsBatch(entities, summary);
+    } else {
+      for (const entity of entities) {
+        await this.repo.saveLaborItem(entity, summary);
+      }
+    }
+    return {
+      updated: plan.toUpdateCount,
+      created: plan.toCreateCount,
+      total: plan.items.length,
+    };
   }
 
   async createStockItem(user: Profile, input: StockItemInput): Promise<StockItem> {

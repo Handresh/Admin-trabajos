@@ -82,12 +82,15 @@ export interface DataRepository {
   deleteApu(apuId: string, summary?: string): Promise<void>;
 
   saveMaterial(material: Material, summary?: string): Promise<Material>;
+  saveMaterialsBatch?(materials: Material[], summary?: string): Promise<Material[]>;
   deleteMaterial(materialId: string, summary?: string): Promise<void>;
 
   saveEquipmentItem(item: EquipmentItem, summary?: string): Promise<EquipmentItem>;
+  saveEquipmentItemsBatch?(items: EquipmentItem[], summary?: string): Promise<EquipmentItem[]>;
   deleteEquipmentItem(equipmentItemId: string, summary?: string): Promise<void>;
 
   saveLaborItem(item: LaborItem, summary?: string): Promise<LaborItem>;
+  saveLaborItemsBatch?(items: LaborItem[], summary?: string): Promise<LaborItem[]>;
   deleteLaborItem(laborItemId: string, summary?: string): Promise<void>;
 
   saveStockItem(item: StockItem, summary?: string): Promise<StockItem>;

@@ -3,6 +3,7 @@ import {
   Calculator,
   CheckCircle2,
   CopyPlus,
+  Download,
   Eye,
   FileText,
   FolderPlus,
@@ -17,10 +18,17 @@ import {
   Search,
   Send,
   Trash2,
+  Upload,
   Wrench,
   XCircle,
 } from 'lucide-react';
 import { searchApus } from '@/domain/apuCalculator';
+import type {
+  CatalogExcelKind,
+  EquipmentImportRow,
+  LaborImportRow,
+  MaterialImportRow,
+} from '@/domain/catalogExcelHelpers';
 import { getClientDisplayName, getClientPrimaryAddress } from '@/domain/clientHelpers';
 import {
   DEFAULT_TAX_PERCENT,
@@ -86,6 +94,7 @@ import { useApp } from '@/state/AppContext';
 import { removeDocumentFiles } from '@/infrastructure/supabase/documentStorage';
 import { ApuEditorModal } from '@/ui/components/ApuEditorModal';
 import { ApuPickerModal } from '@/ui/components/ApuPickerModal';
+import { CatalogExcelImportModal } from '@/ui/components/CatalogExcelImportModal';
 import { CurrencyInput } from '@/ui/components/CurrencyInput';
 import { DocumentAttachmentsSection } from '@/ui/components/DocumentAttachmentsSection';
 import { EmptyState } from '@/ui/components/EmptyState';
@@ -132,16 +141,21 @@ export const QuotesPage: React.FC = () => {
     createMaterial,
     updateMaterial,
     deleteMaterial,
+    importMaterials,
     createEquipmentItem,
     updateEquipmentItem,
     deleteEquipmentItem,
+    importEquipmentItems,
     createLaborItem,
     updateLaborItem,
     deleteLaborItem,
+    importLaborItems,
     notify,
   } = useApp();
 
   const [sectionTab, setSectionTab] = useState<SectionTab>('quotes');
+  const [excelImportKind, setExcelImportKind] = useState<CatalogExcelKind | null>(null);
+  const [exportingExcel, setExportingExcel] = useState(false);
   const [apuSearch, setApuSearch] = useState('');
   const [apuEditorOpen, setApuEditorOpen] = useState(false);
   const [editingApu, setEditingApu] = useState<Apu | null>(null);
@@ -226,6 +240,35 @@ export const QuotesPage: React.FC = () => {
     if (!workspace) return [];
     return searchEquipmentItems(workspace.equipmentItems ?? [], equipmentSearch);
   }, [equipmentSearch, workspace]);
+
+  const handleExportCatalogExcel = async (
+    kind: CatalogExcelKind,
+    templateOnly = false,
+  ) => {
+    if (!admin || !workspace) return;
+    setExportingExcel(true);
+    try {
+      const excel = await import('@/infrastructure/excel/catalogExcel');
+      if (kind === 'materials') {
+        await excel.exportMaterialsToExcel(workspace.materials, { templateOnly });
+      } else if (kind === 'equipment') {
+        await excel.exportEquipmentToExcel(workspace.equipmentItems ?? [], { templateOnly });
+      } else {
+        await excel.exportLaborToExcel(workspace.laborItems, { templateOnly });
+      }
+      notify(
+        templateOnly ? 'Plantilla Excel descargada.' : 'Respaldo Excel descargado.',
+        'success',
+      );
+    } catch (err) {
+      notify(
+        err instanceof Error ? err.message : 'No se pudo generar el archivo Excel.',
+        'error',
+      );
+    } finally {
+      setExportingExcel(false);
+    }
+  };
 
   if (!currentUser || !workspace) return null;
 
@@ -876,45 +919,102 @@ export const QuotesPage: React.FC = () => {
         )}
 
         {sectionTab === 'materials' && manageMaterials && (
-          <button
-            type="button"
-            onClick={() => {
-              setEditingMaterial(null);
-              setMaterialEditorOpen(true);
-            }}
-            className="mac-btn-primary !bg-[#0D9488] hover:!bg-[#0F766E]"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Nuevo Material</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={exportingExcel}
+              onClick={() => void handleExportCatalogExcel('materials')}
+              className="mac-btn-secondary !px-3 !py-1.5 text-xs"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Respaldo Excel</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setExcelImportKind('materials')}
+              className="mac-btn-secondary !px-3 !py-1.5 text-xs"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>Subir Excel</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingMaterial(null);
+                setMaterialEditorOpen(true);
+              }}
+              className="mac-btn-primary !bg-[#0D9488] hover:!bg-[#0F766E]"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Nuevo Material</span>
+            </button>
+          </div>
         )}
 
         {sectionTab === 'equipment' && manageEquipment && (
-          <button
-            type="button"
-            onClick={() => {
-              setEditingEquipmentItem(null);
-              setEquipmentEditorOpen(true);
-            }}
-            className="mac-btn-primary !bg-[#0284C7] hover:!bg-[#0369A1]"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Nuevo Equipo</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={exportingExcel}
+              onClick={() => void handleExportCatalogExcel('equipment')}
+              className="mac-btn-secondary !px-3 !py-1.5 text-xs"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Respaldo Excel</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setExcelImportKind('equipment')}
+              className="mac-btn-secondary !px-3 !py-1.5 text-xs"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>Subir Excel</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingEquipmentItem(null);
+                setEquipmentEditorOpen(true);
+              }}
+              className="mac-btn-primary !bg-[#0284C7] hover:!bg-[#0369A1]"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Nuevo Equipo</span>
+            </button>
+          </div>
         )}
 
         {sectionTab === 'labor' && manageLabor && (
-          <button
-            type="button"
-            onClick={() => {
-              setEditingLaborItem(null);
-              setLaborEditorOpen(true);
-            }}
-            className="mac-btn-primary !bg-[#D97706] hover:!bg-[#B45309]"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Nueva Mano de Obra</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={exportingExcel}
+              onClick={() => void handleExportCatalogExcel('labor')}
+              className="mac-btn-secondary !px-3 !py-1.5 text-xs"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Respaldo Excel</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setExcelImportKind('labor')}
+              className="mac-btn-secondary !px-3 !py-1.5 text-xs"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>Subir Excel</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingLaborItem(null);
+                setLaborEditorOpen(true);
+              }}
+              className="mac-btn-primary !bg-[#D97706] hover:!bg-[#B45309]"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Nueva Mano de Obra</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -2594,6 +2694,33 @@ export const QuotesPage: React.FC = () => {
         onRemoveApu={handleRemoveApuFromQuote}
         onClose={() => setApuPickerOpen(false)}
       />
+
+      {admin && (
+        <CatalogExcelImportModal
+          open={excelImportKind !== null}
+          kind={excelImportKind ?? 'materials'}
+          existingMaterials={workspace.materials}
+          existingEquipment={workspace.equipmentItems ?? []}
+          existingLabor={workspace.laborItems}
+          currentUserId={currentUser.id}
+          onClose={() => setExcelImportKind(null)}
+          onDownloadBackup={() =>
+            handleExportCatalogExcel(excelImportKind ?? 'materials', false)
+          }
+          onDownloadTemplate={() =>
+            handleExportCatalogExcel(excelImportKind ?? 'materials', true)
+          }
+          onConfirmImport={async (rows) => {
+            if (excelImportKind === 'materials') {
+              await importMaterials(rows as MaterialImportRow[]);
+            } else if (excelImportKind === 'equipment') {
+              await importEquipmentItems(rows as EquipmentImportRow[]);
+            } else if (excelImportKind === 'labor') {
+              await importLaborItems(rows as LaborImportRow[]);
+            }
+          }}
+        />
+      )}
     </div>
   );
 };
