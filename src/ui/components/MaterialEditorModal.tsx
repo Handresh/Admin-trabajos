@@ -81,6 +81,23 @@ export const MaterialEditorModal: React.FC<MaterialEditorModalProps> = ({
     return list;
   }, [unit]);
 
+  const categoryOptions = useMemo(() => {
+    const list: string[] = [...APU_COMMON_CATEGORIES];
+    const seen = new Set(list.map((c) => c.toLowerCase()));
+    for (const existing of existingMaterials) {
+      const cat = existing.category?.trim();
+      if (cat && !seen.has(cat.toLowerCase())) {
+        seen.add(cat.toLowerCase());
+        list.push(cat);
+      }
+    }
+    const current = category.trim();
+    if (current && !seen.has(current.toLowerCase())) {
+      list.unshift(current);
+    }
+    return list;
+  }, [category, existingMaterials]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -226,19 +243,13 @@ export const MaterialEditorModal: React.FC<MaterialEditorModalProps> = ({
           </div>
           <div className="sm:col-span-3">
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Categoría</label>
-            <input
+            <MacSelect
+              required
               disabled={readOnly}
-              list="material-common-categories"
-              className="mac-input"
-              placeholder="Ej: Eléctrico, Gasfitería"
               value={category}
-              onChange={(e) => setCategory(e.target.value)}
+              onChange={(val) => setCategory(val)}
+              options={categoryOptions.map((cat) => ({ value: cat, label: cat }))}
             />
-            <datalist id="material-common-categories">
-              {APU_COMMON_CATEGORIES.map((cat) => (
-                <option key={cat} value={cat} />
-              ))}
-            </datalist>
           </div>
         </div>
 
