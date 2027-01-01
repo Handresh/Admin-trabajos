@@ -464,6 +464,8 @@ export const ProjectsPage: React.FC = () => {
               <ProjectSuppliesPanel
                 project={selectedProject}
                 result={projectSupplies}
+                client={clientById.get(selectedProject.clientId)}
+                company={workspace.company}
                 onPreviewQuote={(quoteId) => setPreviewQuoteId(quoteId)}
                 onNotify={notify}
               />

@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Check,
   Copy,
+  Download,
   Eye,
   FileText,
   Package,
@@ -16,11 +17,13 @@ import {
   type ProjectSupplyCategory,
 } from '@/domain/projectSupplies';
 import { scoreMultiTokenMatch } from '@/domain/searchHelpers';
-import type { Project } from '@/domain/types';
+import type { Client, CompanySettings, Project } from '@/domain/types';
 
 interface ProjectSuppliesPanelProps {
   project: Project;
   result: ProjectSuppliesResult;
+  client?: Client;
+  company: CompanySettings;
   onPreviewQuote?: (quoteId: string) => void;
   onNotify?: (message: string, tone?: 'info' | 'success' | 'error') => void;
 }
@@ -30,12 +33,15 @@ type SupplyFilter = 'all' | ProjectSupplyCategory;
 export const ProjectSuppliesPanel: React.FC<ProjectSuppliesPanelProps> = ({
   project,
   result,
+  client,
+  company,
   onPreviewQuote,
   onNotify,
 }) => {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<SupplyFilter>('all');
   const [copied, setCopied] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   const filteredItems = useMemo(() => {
     const byCategory =
@@ -54,7 +60,6 @@ export const ProjectSuppliesPanel: React.FC<ProjectSuppliesPanelProps> = ({
           item.catalogCategory,
           item.supplier,
           item.unit,
-          ...item.apuCodes,
         ]),
       }))
       .filter((entry): entry is { item: typeof entry.item; rank: number } => entry.rank !== null);
@@ -84,6 +89,22 @@ export const ProjectSuppliesPanel: React.FC<ProjectSuppliesPanelProps> = ({
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
       onNotify?.('No se pudo copiar la lista al portapapeles.', 'error');
+    }
+  };
+
+  const handleDownloadPdf = async () => {
+    if (result.items.length === 0) return;
+    setDownloadingPdf(true);
+    try {
+      const { downloadProjectSuppliesPdf } = await import(
+        '@/infrastructure/pdf/projectSuppliesPdfGenerator'
+      );
+      downloadProjectSuppliesPdf({ project, result, client, company });
+      onNotify?.('PDF de insumos descargado.', 'success');
+    } catch {
+      onNotify?.('No se pudo generar el PDF de insumos.', 'error');
+    } finally {
+      setDownloadingPdf(false);
     }
   };
 
@@ -127,23 +148,34 @@ export const ProjectSuppliesPanel: React.FC<ProjectSuppliesPanelProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           {result.items.length > 0 && (
-            <button
-              type="button"
-              onClick={() => void handleCopyList()}
-              className="mac-btn-secondary !px-3 !py-1.5 text-xs"
-            >
-              {copied ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-[#1E7E34]" />
-                  <span>Copiado</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5" />
-                  <span>Copiar lista</span>
-                </>
-              )}
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={downloadingPdf}
+                onClick={() => void handleDownloadPdf()}
+                className="mac-btn-secondary !px-3 !py-1.5 text-xs"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>{downloadingPdf ? 'Generando PDF…' : 'Descargar PDF'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopyList()}
+                className="mac-btn-secondary !px-3 !py-1.5 text-xs"
+              >
+                {copied ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-[#1E7E34]" />
+                    <span>Copiado</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>Copiar lista</span>
+                  </>
+                )}
+              </button>
+            </>
           )}
           {onPreviewQuote && (
             <button
@@ -215,7 +247,7 @@ export const ProjectSuppliesPanel: React.FC<ProjectSuppliesPanelProps> = ({
               <input
                 type="search"
                 className="mac-input !pl-8 text-xs"
-                placeholder="Buscar insumo, código, proveedor o APU…"
+                placeholder="Buscar insumo, código o proveedor…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -286,18 +318,13 @@ export const ProjectSuppliesPanel: React.FC<ProjectSuppliesPanelProps> = ({
                             )}
                             <span className="font-semibold text-[#1D1D1F]">{item.name}</span>
                           </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-[#6E6E73]">
-                            {item.catalogCategory && <span>{item.catalogCategory}</span>}
-                            {item.supplier && <span>• {item.supplier}</span>}
-                            {item.apuCodes.map((code) => (
-                              <span
-                                key={code}
-                                className="rounded bg-[#5856D6]/10 px-1.5 py-0.5 font-mono font-semibold text-[#4B49C8]"
-                              >
-                                {code}
-                              </span>
-                            ))}
-                          </div>
+                          {(item.catalogCategory || item.supplier) && (
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-[#6E6E73]">
+                              {item.catalogCategory && <span>{item.catalogCategory}</span>}
+                              {item.catalogCategory && item.supplier && <span>•</span>}
+                              {item.supplier && <span>{item.supplier}</span>}
+                            </div>
+                          )}
                         </td>
                         <td className="whitespace-nowrap px-3 py-3">
                           <span

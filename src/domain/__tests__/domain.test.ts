@@ -16,6 +16,10 @@ import {
   paginateTextLines,
 } from '../../infrastructure/pdf/quotePdfGenerator';
 import {
+  buildProjectSuppliesPdfDocument,
+  buildProjectSuppliesPdfFilename,
+} from '../../infrastructure/pdf/projectSuppliesPdfGenerator';
+import {
   generateNextEquipmentCode,
   normalizeEquipmentFields,
   searchEquipmentItems,
@@ -5958,6 +5962,121 @@ describe('Insumos a comprar del proyecto desde última cotización aprobada', ()
     expect(plain).toContain('PROY-2026-010');
     expect(plain).toContain('COT-2026-010-V01');
     expect(plain).toContain('- 1 Tira · Cañería Cobre T-L 3/4"x1 m (Sodimac)');
+  });
+
+  it('genera PDF del listado de insumos sin referencias a códigos de APU', () => {
+    expect(buildProjectSuppliesPdfFilename('PROY-2026/010')).toBe('Insumos-PROY-2026-010.pdf');
+
+    const quote = makeQuote({
+      id: 'q-pdf',
+      quoteNumber: 'COT-2026-010-V01',
+      title: 'Red de gas domicilio',
+      convertedProjectId: baseProject.id,
+      items: [
+        {
+          id: 'qi-1',
+          description: 'Tendido línea A',
+          unit: 'ml',
+          quantity: 1,
+          unitPrice: 20000,
+          subtotal: 20000,
+          apuId: 'apu-pdf',
+          apuCode: 'APU-GAS-099',
+        },
+      ],
+    });
+
+    const result = calculateProjectSupplies({
+      project: baseProject,
+      quotes: [quote],
+      apus: [
+        {
+          id: 'apu-pdf',
+          code: 'APU-GAS-099',
+          name: 'APU confidencial de prueba',
+          unit: 'ml',
+          category: 'Gasfitería',
+          description: '',
+          resources: [
+            {
+              id: 'res-1',
+              category: 'materiales',
+              description: 'Caneria cobre 3/4',
+              unit: 'Tira',
+              quantity: 1.2,
+              wastePercent: 0,
+              unitPrice: 9000,
+              subtotal: 10800,
+              materialId: 'mat-1',
+              equipmentItemId: null,
+              laborItemId: null,
+            },
+          ],
+          materialsTotal: 10800,
+          laborTotal: 0,
+          equipmentTotal: 0,
+          otherTotal: 0,
+          unitPrice: 10800,
+          createdBy: adminUser.id,
+          createdAt: '2026-12-01T10:00:00Z',
+          updatedAt: '2026-12-01T10:00:00Z',
+        },
+      ],
+      materials: [
+        {
+          id: 'mat-1',
+          code: 'MAT-GAS-001',
+          name: 'Caneria cobre 3/4',
+          unit: 'Tira',
+          defaultYield: 1,
+          unitPrice: 9000,
+          category: 'Gasfitería',
+          supplier: 'Sodimac',
+          notes: '',
+          createdBy: adminUser.id,
+          createdAt: '2026-12-01T10:00:00Z',
+          updatedAt: '2026-12-01T10:00:00Z',
+        },
+      ],
+      equipmentItems: [],
+    });
+
+    const doc = buildProjectSuppliesPdfDocument({
+      project: baseProject,
+      result,
+      company: {
+        id: 'default',
+        companyName: 'MAELSTROM SpA',
+        rut: '77.123.456-7',
+        email: 'contacto@maelstrom.cl',
+        phone: '+56 9 1234 5678',
+        address: 'Santiago, Chile',
+        logoDataUrl: '',
+        defaultTaxPercent: 19,
+        defaultQuoteNotes: '',
+        defaultAdvancePercent: 40,
+        defaultEstimatedDuration: '5 días',
+        transferHolder: '',
+        transferRut: '',
+        transferBank: '',
+        transferAccountType: '',
+        transferAccountNumber: '',
+        transferEmail: '',
+        updatedAt: '2026-12-01T10:00:00Z',
+      },
+    });
+
+    expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(1);
+    const rawPages = (doc.internal as unknown as { pages: Array<string[] | undefined> }).pages
+      .filter(Boolean)
+      .map((p) => (p ?? []).join('\n'))
+      .join('\n');
+
+    expect(rawPages).toContain('PROY-2026-010');
+    expect(rawPages).toContain('Caneria cobre 3/4');
+    expect(rawPages).toContain('MAT-GAS-001');
+    expect(rawPages).not.toContain('APU-GAS-099');
+    expect(rawPages).not.toContain('APU confidencial');
   });
 });
 
