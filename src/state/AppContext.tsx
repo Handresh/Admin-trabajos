@@ -37,6 +37,7 @@ import type {
   WorkspaceSyncScope,
 } from '@/domain/types';
 import type {
+  ApuImportRow,
   EquipmentImportRow,
   LaborImportRow,
   MaterialImportRow,
@@ -122,6 +123,9 @@ interface AppContextValue {
   createApu: (input: ApuInput) => Promise<void>;
   updateApu: (apuId: string, input: ApuInput) => Promise<void>;
   deleteApu: (apuId: string) => Promise<void>;
+  importApus: (
+    rows: ApuImportRow[],
+  ) => Promise<{ updated: number; created: number; total: number }>;
   createMaterial: (input: MaterialInput) => Promise<void>;
   updateMaterial: (materialId: string, input: MaterialInput) => Promise<void>;
   deleteMaterial: (materialId: string) => Promise<void>;
@@ -652,6 +656,21 @@ const AppProviderInner: React.FC<{
       runAction(async () => {
         await useCases.deleteApu(requireUser(), apuId);
       }, 'APU eliminado', MUTATION_SYNC_SCOPES.deleteApu),
+    importApus: async (rows) => {
+      let result = { updated: 0, created: 0, total: 0 };
+      await runAction(
+        async () => {
+          result = await useCases.importApus(requireUser(), rows);
+          notify(
+            `APUs actualizados: ${result.updated} actualizado(s), ${result.created} nuevo(s).`,
+            'success',
+          );
+        },
+        undefined,
+        MUTATION_SYNC_SCOPES.updateApu,
+      );
+      return result;
+    },
     createMaterial: (input) =>
       runAction(async () => {
         await useCases.createMaterial(requireUser(), input);

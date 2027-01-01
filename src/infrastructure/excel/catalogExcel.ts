@@ -1,8 +1,9 @@
 import writeXlsxFile, { type Row } from 'write-excel-file/browser';
 import { readSheet } from 'read-excel-file/browser';
+import { APU_RESOURCE_CATEGORY_LABELS } from '@/domain/apuCalculator';
 import { getTodayISO } from '@/domain/currency';
 import { LABOR_CATEGORY_LABELS } from '@/domain/laborHelpers';
-import type { EquipmentItem, LaborItem, Material } from '@/domain/types';
+import type { Apu, EquipmentItem, LaborItem, Material } from '@/domain/types';
 
 const MAX_EXCEL_BYTES = 5 * 1024 * 1024; // 5 MB
 
@@ -253,6 +254,142 @@ export async function exportLaborToExcel(
     buildInstructionsSheet(
       'Plantilla de Mano de obra y Servicios — WorkDesk',
       'En la columna "Tipo" usa únicamente "Mano de Obra" o "Servicios".',
+    ),
+  ]).toFile(fileName);
+}
+
+export async function exportApusToExcel(
+  apus: Apu[],
+  catalogs: {
+    materials: Material[];
+    equipmentItems: EquipmentItem[];
+    laborItems: LaborItem[];
+  },
+  options?: { templateOnly?: boolean },
+): Promise<void> {
+  const templateOnly = Boolean(options?.templateOnly);
+  const headers = [
+    'Código APU',
+    'Nombre APU',
+    'Categoría APU',
+    'Unidad APU',
+    'Descripción APU',
+    'Tipo Recurso',
+    'Código Catálogo',
+    'Recurso',
+    'Unidad Recurso',
+    'Cantidad',
+    'Desperdicio (%)',
+    'Precio Unitario (CLP)',
+  ];
+
+  const materialCodeById = new Map(catalogs.materials.map((m) => [m.id, m.code]));
+  const equipmentCodeById = new Map(catalogs.equipmentItems.map((e) => [e.id, e.code]));
+  const laborCodeById = new Map(catalogs.laborItems.map((l) => [l.id, l.code]));
+
+  const dataRows: Row[] = [];
+
+  if (templateOnly) {
+    dataRows.push(
+      [
+        { value: '', type: String },
+        { value: 'Ejemplo: Tendido cañería cobre 3/4"', type: String },
+        { value: 'Gasfitería', type: String },
+        { value: 'ml', type: String },
+        { value: 'Incluye fijaciones y soldadura', type: String },
+        { value: 'Materiales', type: String },
+        { value: '', type: String },
+        { value: 'Cañería Cobre T-L 3/4"x1 m', type: String },
+        { value: 'Tira', type: String },
+        { value: 1, type: Number, format: '0.###' },
+        { value: 5, type: Number, format: '0.##' },
+        { value: 8900, type: Number, format: '#,##0' },
+      ],
+      [
+        { value: '', type: String },
+        { value: 'Ejemplo: Tendido cañería cobre 3/4"', type: String },
+        { value: 'Gasfitería', type: String },
+        { value: 'ml', type: String },
+        { value: '', type: String },
+        { value: 'Equipos', type: String },
+        { value: '', type: String },
+        { value: 'Soplete soldadura gas', type: String },
+        { value: 'día', type: String },
+        { value: 0.25, type: Number, format: '0.###' },
+        { value: 0, type: Number, format: '0.##' },
+        { value: 12000, type: Number, format: '#,##0' },
+      ],
+      [
+        { value: '', type: String },
+        { value: 'Ejemplo: Tendido cañería cobre 3/4"', type: String },
+        { value: 'Gasfitería', type: String },
+        { value: 'ml', type: String },
+        { value: '', type: String },
+        { value: 'Mano de obra', type: String },
+        { value: '', type: String },
+        { value: 'Maestro gasfiter', type: String },
+        { value: 'hr', type: String },
+        { value: 0.5, type: Number, format: '0.###' },
+        { value: 0, type: Number, format: '0.##' },
+        { value: 18000, type: Number, format: '#,##0' },
+      ],
+    );
+  } else {
+    for (const apu of apus) {
+      for (const res of apu.resources ?? []) {
+        const catalogCode =
+          res.category === 'materiales' && res.materialId
+            ? materialCodeById.get(res.materialId) ?? ''
+            : res.category === 'equipos' && res.equipmentItemId
+              ? equipmentCodeById.get(res.equipmentItemId) ?? ''
+              : res.category === 'mano_obra' && res.laborItemId
+                ? laborCodeById.get(res.laborItemId) ?? ''
+                : '';
+
+        dataRows.push([
+          { value: apu.code, type: String },
+          { value: apu.name, type: String },
+          { value: apu.category, type: String },
+          { value: apu.unit, type: String },
+          { value: apu.description || '', type: String },
+          { value: APU_RESOURCE_CATEGORY_LABELS[res.category] ?? 'Materiales', type: String },
+          { value: catalogCode, type: String },
+          { value: res.description, type: String },
+          { value: res.unit, type: String },
+          { value: res.quantity ?? 0, type: Number, format: '0.###' },
+          { value: res.wastePercent ?? 0, type: Number, format: '0.##' },
+          { value: res.unitPrice ?? 0, type: Number, format: '#,##0' },
+        ]);
+      }
+    }
+  }
+
+  const fileName = templateOnly
+    ? 'Plantilla-APUs.xlsx'
+    : `Respaldo-APUs-${getTodayISO()}.xlsx`;
+
+  await writeXlsxFile([
+    {
+      sheet: 'APUs',
+      columns: [
+        { width: 15 },
+        { width: 32 },
+        { width: 16 },
+        { width: 12 },
+        { width: 28 },
+        { width: 15 },
+        { width: 16 },
+        { width: 32 },
+        { width: 13 },
+        { width: 12 },
+        { width: 14 },
+        { width: 20 },
+      ],
+      data: [buildHeaderRow(headers, '#5856D6'), ...dataRows],
+    },
+    buildInstructionsSheet(
+      'Plantilla de APUs (Análisis de Precios Unitarios) — WorkDesk',
+      'Cada fila representa un recurso dentro de un APU. Repite el "Código APU" o "Nombre APU" para agrupar sus recursos. En "Tipo Recurso" usa: Materiales, Equipos, Mano de obra u Otros. Si indicas "Código Catálogo" (o coincide el nombre), WorkDesk re-vincula el recurso automáticamente.',
     ),
   ]).toFile(fileName);
 }

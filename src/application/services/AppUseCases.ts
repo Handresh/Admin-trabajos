@@ -6,9 +6,11 @@ import {
   validateApuInput,
 } from '@/domain/apuCalculator';
 import {
+  planApusImport,
   planEquipmentImport,
   planLaborImport,
   planMaterialsImport,
+  type ApuImportRow,
   type EquipmentImportRow,
   type LaborImportRow,
   type MaterialImportRow,
@@ -1793,6 +1795,81 @@ export class AppUseCases {
     }
 
     await this.repo.deleteApu(apuId, `APU ${existing.code} eliminado`);
+  }
+
+  async importApus(
+    user: Profile,
+    rows: ApuImportRow[],
+  ): Promise<{ updated: number; created: number; total: number }> {
+    if (!canManageApus(user)) {
+      throw new Error('Solo el Administrador puede importar APUs desde Excel.');
+    }
+    const snapshot = await this.repo.getSnapshot();
+    const plan = planApusImport(
+      rows,
+      snapshot.apus,
+      {
+        materials: snapshot.materials,
+        equipmentItems: snapshot.equipmentItems ?? [],
+        laborItems: snapshot.laborItems,
+      },
+      user.id,
+      nowIso(),
+      createId,
+    );
+    if (plan.items.length === 0) {
+      throw new Error('No hay APUs válidos para importar.');
+    }
+
+    const summary = `Excel APUs: ${plan.toUpdateCount} actualizado(s), ${plan.toCreateCount} nuevo(s)`;
+    const updatedApuCodes = new Set<string>();
+    const updatedApuIds = new Set<string>();
+    const nextApusMap = new Map(snapshot.apus.map((a) => [a.id, a]));
+
+    for (const item of plan.items) {
+      const saved = await this.repo.saveApu(item.entity, summary);
+      nextApusMap.set(saved.id, saved);
+      if (item.action === 'update') {
+        updatedApuIds.add(saved.id);
+        updatedApuCodes.add(saved.code.trim().toLowerCase());
+        if (item.previousCode) {
+          updatedApuCodes.add(item.previousCode.trim().toLowerCase());
+        }
+      }
+    }
+
+    if (updatedApuIds.size > 0) {
+      const nextApus = Array.from(nextApusMap.values());
+      const quoteById = new Map(snapshot.quotes.map((q) => [q.id, q]));
+
+      for (const project of snapshot.projects) {
+        if (!project.quoteId) continue;
+        const linkedQuote = quoteById.get(project.quoteId);
+        if (!linkedQuote) continue;
+
+        const usesUpdatedApu = linkedQuote.items.some(
+          (item) =>
+            (item.apuId && updatedApuIds.has(item.apuId)) ||
+            (item.apuCode && updatedApuCodes.has(item.apuCode.trim().toLowerCase())),
+        );
+        if (!usesUpdatedApu) continue;
+
+        await this.repo.saveProject(
+          {
+            ...project,
+            budgetEstimates: deriveEstimatesFromQuote(linkedQuote, nextApus),
+            updatedAt: nowIso(),
+          },
+          `Estimados de ${project.projectNumber} actualizados por importación Excel de APUs`,
+        );
+      }
+    }
+
+    return {
+      updated: plan.toUpdateCount,
+      created: plan.toCreateCount,
+      total: plan.items.length,
+    };
   }
 
   async createMaterial(user: Profile, input: MaterialInput): Promise<Material> {

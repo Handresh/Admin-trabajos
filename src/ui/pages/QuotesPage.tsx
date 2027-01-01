@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { searchApus } from '@/domain/apuCalculator';
 import type {
+  ApuImportRow,
   CatalogExcelKind,
   EquipmentImportRow,
   LaborImportRow,
@@ -138,6 +139,7 @@ export const QuotesPage: React.FC = () => {
     createApu,
     updateApu,
     deleteApu,
+    importApus,
     createMaterial,
     updateMaterial,
     deleteMaterial,
@@ -253,6 +255,16 @@ export const QuotesPage: React.FC = () => {
         await excel.exportMaterialsToExcel(workspace.materials, { templateOnly });
       } else if (kind === 'equipment') {
         await excel.exportEquipmentToExcel(workspace.equipmentItems ?? [], { templateOnly });
+      } else if (kind === 'apus') {
+        await excel.exportApusToExcel(
+          workspace.apus,
+          {
+            materials: workspace.materials,
+            equipmentItems: workspace.equipmentItems ?? [],
+            laborItems: workspace.laborItems,
+          },
+          { templateOnly },
+        );
       } else {
         await excel.exportLaborToExcel(workspace.laborItems, { templateOnly });
       }
@@ -908,14 +920,33 @@ export const QuotesPage: React.FC = () => {
         )}
 
         {sectionTab === 'apus' && manageApus && (
-          <button
-            type="button"
-            onClick={openCreateApu}
-            className="mac-btn-primary !bg-[#5856D6] hover:!bg-[#4745B8]"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Nuevo APU</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={exportingExcel}
+              onClick={() => void handleExportCatalogExcel('apus')}
+              className="mac-btn-secondary !px-3 !py-1.5 text-xs"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Respaldo Excel</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setExcelImportKind('apus')}
+              className="mac-btn-secondary !px-3 !py-1.5 text-xs"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>Subir Excel</span>
+            </button>
+            <button
+              type="button"
+              onClick={openCreateApu}
+              className="mac-btn-primary !bg-[#5856D6] hover:!bg-[#4745B8]"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Nuevo APU</span>
+            </button>
+          </div>
         )}
 
         {sectionTab === 'materials' && manageMaterials && (
@@ -2699,6 +2730,7 @@ export const QuotesPage: React.FC = () => {
         <CatalogExcelImportModal
           open={excelImportKind !== null}
           kind={excelImportKind ?? 'materials'}
+          existingApus={workspace.apus}
           existingMaterials={workspace.materials}
           existingEquipment={workspace.equipmentItems ?? []}
           existingLabor={workspace.laborItems}
@@ -2717,6 +2749,8 @@ export const QuotesPage: React.FC = () => {
               await importEquipmentItems(rows as EquipmentImportRow[]);
             } else if (excelImportKind === 'labor') {
               await importLaborItems(rows as LaborImportRow[]);
+            } else if (excelImportKind === 'apus') {
+              await importApus(rows as ApuImportRow[]);
             }
           }}
         />

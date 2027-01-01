@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  parseApusExcelRows,
   parseEquipmentExcelRows,
   parseLaborExcelRows,
   parseMaterialsExcelRows,
+  planApusImport,
   planEquipmentImport,
   planLaborImport,
   planMaterialsImport,
@@ -6131,5 +6133,187 @@ describe('Respaldo e importación Excel de catálogos (solo Admin)', () => {
 
     const labRes = await useCases.importLaborItems(adminUser, labRows);
     expect(labRes).toEqual({ updated: 0, created: 1, total: 1 });
+  });
+
+  it('parsea, reconcilia con re-vinculación de catálogos y restringe importApus a Administrador', async () => {
+    const parsed = parseApusExcelRows([
+      [
+        'Código APU',
+        'Nombre APU',
+        'Categoría APU',
+        'Unidad APU',
+        'Descripción APU',
+        'Tipo Recurso',
+        'Código Catálogo',
+        'Recurso',
+        'Unidad Recurso',
+        'Cantidad',
+        'Desperdicio (%)',
+        'Precio Unitario (CLP)',
+      ],
+      ['APU-GAS-001', 'Tendido cañería cobre 3/4', 'Gasfitería', 'ml', 'Red gas', 'Materiales', 'MAT-GAS-001', 'Cañería cobre 3/4', 'Tira', '1', '10%', ''],
+      ['', '', '', '', '', 'Equipos', 'EQP-GAS-001', 'Soplete soldadura', 'día', '0,5', '0', '$12.000'],
+      ['', '', '', '', '', 'Mano de obra', 'MO-001', 'Maestro gasfiter', 'hr', 0.5, 0, ''],
+      ['', 'Arreglo llave paso', 'Gasfitería', 'Unid', '', 'Materiales', '', 'Llave paso 3/4', 'Unid', 1, 0, 7500],
+      ['', 'Arreglo llave paso', 'Gasfitería', 'Unid', '', 'Otros', '', 'Sellante', 'Unid', 1, 0, 2000],
+      ['', 'APU con recurso malo', 'Gasfitería', 'Unid', '', 'TipoInvalido', '', 'Algo', 'Unid', 1, 0, 1000],
+    ]);
+
+    expect(parsed.errors).toHaveLength(1);
+    expect(parsed.errors[0].rowNumber).toBe(7);
+    expect(parsed.rows).toHaveLength(2);
+    expect(parsed.rows[0].resources).toHaveLength(3);
+    expect(parsed.rows[1].resources).toHaveLength(2);
+
+    const catalogs = {
+      materials: [
+        {
+          id: 'mat-c1',
+          code: 'MAT-GAS-001',
+          name: 'Cañería cobre 3/4',
+          unit: 'Tira',
+          defaultYield: 1,
+          unitPrice: 9000,
+          category: 'Gasfitería',
+          supplier: 'Sodimac',
+          notes: '',
+          createdBy: adminUser.id,
+          createdAt: '2026-12-01T10:00:00Z',
+          updatedAt: '2026-12-01T10:00:00Z',
+        },
+      ],
+      equipmentItems: [
+        {
+          id: 'eqp-s1',
+          code: 'EQP-GAS-001',
+          name: 'Soplete soldadura',
+          unit: 'día',
+          defaultYield: 0,
+          unitPrice: 10000,
+          category: 'Herramientas',
+          supplier: '',
+          notes: '',
+          createdBy: adminUser.id,
+          createdAt: '2026-12-01T10:00:00Z',
+          updatedAt: '2026-12-01T10:00:00Z',
+        },
+      ],
+      laborItems: [
+        {
+          id: 'mo-1',
+          code: 'MO-001',
+          name: 'Maestro gasfiter',
+          unit: 'hr',
+          category: 'mano_obra' as const,
+          defaultYield: 1,
+          unitPrice: 18000,
+          notes: '',
+          createdBy: adminUser.id,
+          createdAt: '2026-12-01T10:00:00Z',
+          updatedAt: '2026-12-01T10:00:00Z',
+        },
+      ],
+    };
+
+    const existingApus: Apu[] = [
+      {
+        id: 'apu-existing-1',
+        code: 'APU-GAS-001',
+        name: 'Tendido cañería cobre 3/4',
+        unit: 'ml',
+        category: 'Gasfitería',
+        description: 'Anterior',
+        resources: [],
+        materialsTotal: 0,
+        laborTotal: 0,
+        equipmentTotal: 0,
+        otherTotal: 0,
+        unitPrice: 0,
+        createdBy: adminUser.id,
+        createdAt: '2026-12-01T10:00:00Z',
+        updatedAt: '2026-12-01T10:00:00Z',
+      },
+      {
+        id: 'apu-keep',
+        code: 'APU-ELE-001',
+        name: 'Punto enchufe',
+        unit: 'Unid',
+        category: 'Eléctrico',
+        description: '',
+        resources: [],
+        materialsTotal: 0,
+        laborTotal: 0,
+        equipmentTotal: 0,
+        otherTotal: 0,
+        unitPrice: 0,
+        createdBy: adminUser.id,
+        createdAt: '2026-12-01T10:00:00Z',
+        updatedAt: '2026-12-01T10:00:00Z',
+      },
+    ];
+
+    let seq = 0;
+    const plan = planApusImport(
+      parsed.rows,
+      existingApus,
+      catalogs,
+      adminUser.id,
+      '2027-01-01T15:00:00Z',
+      () => `apu-gen-${++seq}`,
+    );
+
+    expect(plan.errors).toHaveLength(0);
+    expect(plan.toUpdateCount).toBe(1);
+    expect(plan.toCreateCount).toBe(1);
+
+    const updated = plan.items.find((i) => i.entity.id === 'apu-existing-1')?.entity;
+    expect(updated).toBeDefined();
+    expect(updated?.code).toBe('APU-GAS-001');
+    expect(updated?.resources[0].materialId).toBe('mat-c1');
+    expect(updated?.resources[0].unitPrice).toBe(9000);
+    expect(updated?.materialsTotal).toBe(9900);
+    expect(updated?.resources[1].equipmentItemId).toBe('eqp-s1');
+    expect(updated?.resources[1].unitPrice).toBe(12000);
+    expect(updated?.equipmentTotal).toBe(6000);
+    expect(updated?.resources[2].laborItemId).toBe('mo-1');
+    expect(updated?.resources[2].unitPrice).toBe(18000);
+    expect(updated?.laborTotal).toBe(9000);
+    expect(updated?.unitPrice).toBe(24900);
+
+    const created = plan.items.find((i) => i.action === 'create')?.entity;
+    expect(created?.code).toBe('APU-GAS-002');
+    expect(created?.unitPrice).toBe(9500);
+
+    const state = createCleanProductionSnapshot();
+    state.materials = catalogs.materials;
+    state.equipmentItems = catalogs.equipmentItems;
+    state.laborItems = catalogs.laborItems;
+    state.apus = structuredClone(existingApus);
+
+    const repo = {
+      environment: 'demo' as const,
+      mode: 'local' as const,
+      getSnapshot: async () => structuredClone(state),
+      saveApu: async (apu: Apu) => {
+        const idx = state.apus.findIndex((a) => a.id === apu.id);
+        if (idx >= 0) state.apus[idx] = apu;
+        else state.apus.push(apu);
+        return apu;
+      },
+      saveProject: async (project: Project) => {
+        const idx = state.projects.findIndex((p) => p.id === project.id);
+        if (idx >= 0) state.projects[idx] = project;
+        else state.projects.push(project);
+        return project;
+      },
+    } as unknown as DataRepository;
+
+    const useCases = new AppUseCases(repo);
+    await expect(useCases.importApus(employeeA, parsed.rows)).rejects.toThrow(/Administrador/);
+
+    const importRes = await useCases.importApus(adminUser, parsed.rows);
+    expect(importRes).toEqual({ updated: 1, created: 1, total: 2 });
+    expect(state.apus.some((a) => a.id === 'apu-keep')).toBe(true);
+    expect(state.apus).toHaveLength(3);
   });
 });

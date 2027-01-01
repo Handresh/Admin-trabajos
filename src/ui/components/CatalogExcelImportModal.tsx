@@ -7,12 +7,15 @@ import {
   Upload,
 } from 'lucide-react';
 import {
+  parseApusExcelRows,
   parseEquipmentExcelRows,
   parseLaborExcelRows,
   parseMaterialsExcelRows,
+  planApusImport,
   planEquipmentImport,
   planLaborImport,
   planMaterialsImport,
+  type ApuImportRow,
   type CatalogExcelKind,
   type CatalogExcelRowError,
   type EquipmentImportRow,
@@ -21,12 +24,13 @@ import {
 } from '@/domain/catalogExcelHelpers';
 import { formatCLP } from '@/domain/currency';
 import { LABOR_CATEGORY_LABELS } from '@/domain/laborHelpers';
-import type { EquipmentItem, LaborItem, Material } from '@/domain/types';
+import type { Apu, EquipmentItem, LaborItem, Material } from '@/domain/types';
 import { Modal } from './Modal';
 
 interface CatalogExcelImportModalProps {
   open: boolean;
   kind: CatalogExcelKind;
+  existingApus: Apu[];
   existingMaterials: Material[];
   existingEquipment: EquipmentItem[];
   existingLabor: LaborItem[];
@@ -35,7 +39,7 @@ interface CatalogExcelImportModalProps {
   onDownloadBackup: () => Promise<void>;
   onDownloadTemplate: () => Promise<void>;
   onConfirmImport: (
-    rows: MaterialImportRow[] | EquipmentImportRow[] | LaborImportRow[],
+    rows: MaterialImportRow[] | EquipmentImportRow[] | LaborImportRow[] | ApuImportRow[],
   ) => Promise<void>;
 }
 
@@ -47,6 +51,7 @@ interface PreviewRow {
   categoryLabel: string;
   unit: string;
   defaultYield: number;
+  resourceCount?: number;
   unitPrice: number;
 }
 
@@ -72,11 +77,18 @@ const KIND_META: Record<
     accent: '#D97706',
     accentBg: 'bg-[#D97706]',
   },
+  apus: {
+    title: 'Importar APUs desde Excel',
+    subtitle: 'Sube una plantilla .xlsx para actualizar o agregar Análisis de Precios Unitarios y sus recursos.',
+    accent: '#5856D6',
+    accentBg: 'bg-[#5856D6]',
+  },
 };
 
 export const CatalogExcelImportModal: React.FC<CatalogExcelImportModalProps> = ({
   open,
   kind,
+  existingApus,
   existingMaterials,
   existingEquipment,
   existingLabor,
@@ -94,7 +106,7 @@ export const CatalogExcelImportModal: React.FC<CatalogExcelImportModalProps> = (
   const [dragOver, setDragOver] = useState(false);
 
   const [parsedRows, setParsedRows] = useState<
-    MaterialImportRow[] | EquipmentImportRow[] | LaborImportRow[]
+    MaterialImportRow[] | EquipmentImportRow[] | LaborImportRow[] | ApuImportRow[]
   >([]);
   const [previewRows, setPreviewRows] = useState<PreviewRow[]>([]);
   const [rowErrors, setRowErrors] = useState<CatalogExcelRowError[]>([]);
@@ -198,6 +210,38 @@ export const CatalogExcelImportModal: React.FC<CatalogExcelImportModalProps> = (
             categoryLabel: item.entity.category,
             unit: item.entity.unit,
             defaultYield: item.entity.defaultYield,
+            unitPrice: item.entity.unitPrice,
+          })),
+        );
+      } else if (kind === 'apus') {
+        const parsed = parseApusExcelRows(rawRows);
+        const plan = planApusImport(
+          parsed.rows,
+          existingApus,
+          {
+            materials: existingMaterials,
+            equipmentItems: existingEquipment,
+            laborItems: existingLabor,
+          },
+          currentUserId,
+          previewTimestamp,
+          nextPreviewId,
+        );
+        setParsedRows(parsed.rows);
+        setRowErrors([...parsed.errors, ...plan.errors]);
+        setSkippedEmptyRows(parsed.skippedEmptyRows);
+        setToUpdateCount(plan.toUpdateCount);
+        setToCreateCount(plan.toCreateCount);
+        setPreviewRows(
+          plan.items.map((item) => ({
+            key: item.entity.id,
+            action: item.action,
+            code: item.entity.code,
+            name: item.entity.name,
+            categoryLabel: item.entity.category,
+            unit: item.entity.unit,
+            defaultYield: 0,
+            resourceCount: item.entity.resources.length,
             unitPrice: item.entity.unitPrice,
           })),
         );
@@ -414,7 +458,9 @@ export const CatalogExcelImportModal: React.FC<CatalogExcelImportModalProps> = (
                       <th className="px-3 py-2">Nombre</th>
                       <th className="px-3 py-2">{kind === 'labor' ? 'Tipo' : 'Categoría'}</th>
                       <th className="px-3 py-2 text-center">Unidad</th>
-                      <th className="px-3 py-2 text-right">Rend.</th>
+                      <th className="px-3 py-2 text-right">
+                        {kind === 'apus' ? 'Recursos' : 'Rend.'}
+                      </th>
                       <th className="px-3 py-2 text-right">Precio CLP</th>
                     </tr>
                   </thead>
@@ -443,9 +489,11 @@ export const CatalogExcelImportModal: React.FC<CatalogExcelImportModalProps> = (
                           {row.unit}
                         </td>
                         <td className="whitespace-nowrap px-3 py-2 text-right text-[#48484A]">
-                          {row.defaultYield.toLocaleString('es-CL', {
-                            maximumFractionDigits: 3,
-                          })}
+                          {kind === 'apus'
+                            ? `${row.resourceCount ?? 0} ítems`
+                            : row.defaultYield.toLocaleString('es-CL', {
+                                maximumFractionDigits: 3,
+                              })}
                         </td>
                         <td className="whitespace-nowrap px-3 py-2 text-right font-semibold text-[#1D1D1F]">
                           {formatCLP(row.unitPrice)}
