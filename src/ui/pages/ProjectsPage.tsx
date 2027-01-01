@@ -22,6 +22,7 @@ import {
   canUpdateProjectWork,
   canViewProjectBudget,
 } from '@/domain/permissions';
+import { calculateProjectSupplies } from '@/domain/projectSupplies';
 import type { Project, ProjectInput, ProjectPriority, ProjectStatus } from '@/domain/types';
 import {
   PROJECT_PRIORITY_META,
@@ -36,12 +37,13 @@ import { EmptyState } from '@/ui/components/EmptyState';
 import { MacSelect } from '@/ui/components/MacSelect';
 import { Modal } from '@/ui/components/Modal';
 import { ProjectEconomyPanel } from '@/ui/components/ProjectEconomyPanel';
+import { ProjectSuppliesPanel } from '@/ui/components/ProjectSuppliesPanel';
 import { QuotePreviewModal } from '@/ui/components/QuotePreviewModal';
 import { SegmentedControl } from '@/ui/components/SegmentedControl';
 import { StatusBadge } from '@/ui/components/StatusBadge';
 
 type ViewMode = 'board' | 'list';
-type ProjectDetailTab = 'progress' | 'economy';
+type ProjectDetailTab = 'progress' | 'economy' | 'supplies';
 
 export const ProjectsPage: React.FC = () => {
   const {
@@ -104,6 +106,17 @@ export const ProjectsPage: React.FC = () => {
     if (!workspace || !selectedProjectId) return null;
     return workspace.projects.find((p) => p.id === selectedProjectId) ?? null;
   }, [selectedProjectId, workspace]);
+
+  const projectSupplies = useMemo(() => {
+    if (!workspace || !selectedProject) return null;
+    return calculateProjectSupplies({
+      project: selectedProject,
+      quotes: workspace.quotes,
+      apus: workspace.apus,
+      materials: workspace.materials,
+      equipmentItems: workspace.equipmentItems ?? [],
+    });
+  }, [selectedProject, workspace]);
 
   if (!currentUser || !workspace) return null;
 
@@ -425,6 +438,11 @@ export const ProjectsPage: React.FC = () => {
                       label: 'Economía del proyecto',
                       count: selectedProject.expenses.length,
                     },
+                    {
+                      value: 'supplies',
+                      label: 'Insumos',
+                      count: projectSupplies?.items.length ?? 0,
+                    },
                   ]}
                 />
               </div>
@@ -441,6 +459,13 @@ export const ProjectsPage: React.FC = () => {
                 onAddExpense={addProjectExpense}
                 onDeleteExpense={deleteProjectExpense}
                 onDeleteAdvance={deleteProjectAdvance}
+              />
+            ) : canSeeBudget && detailTab === 'supplies' && projectSupplies ? (
+              <ProjectSuppliesPanel
+                project={selectedProject}
+                result={projectSupplies}
+                onPreviewQuote={(quoteId) => setPreviewQuoteId(quoteId)}
+                onNotify={notify}
               />
             ) : (
               <>

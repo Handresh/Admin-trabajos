@@ -12,6 +12,12 @@ import {
   validateEquipmentInput,
 } from '../equipmentHelpers';
 import {
+  calculateProjectSupplies,
+  ceilSupplyQuantity,
+  findLatestApprovedProjectQuote,
+  formatProjectSuppliesPlainText,
+} from '../projectSupplies';
+import {
   buildQuoteTableRows,
   DEFAULT_QUOTE_TERMS_TEMPLATE,
   DEFAULT_TRANSFER_INFO,
@@ -5561,5 +5567,342 @@ describe('Búsqueda multi-palabra independiente del orden en insumos y APUs', ()
     ];
     expect(searchApus(apus, 'cobre 3/4 gasfiteria').map((a) => a.id)).toEqual(['apu-1']);
     expect(searchApus(apus, '3/4 pvc')).toEqual([]);
+  });
+});
+
+describe('Insumos a comprar del proyecto desde última cotización aprobada', () => {
+  const baseProject: Project = {
+    id: 'proj-sup-1',
+    projectNumber: 'PROY-2026-010',
+    clientId: 'cli-1',
+    quoteId: 'q-v1',
+    title: 'Red de gas departamento',
+    description: '',
+    address: 'Providencia 123',
+    status: 'pendiente',
+    priority: 'media',
+    startDate: '2026-12-20',
+    dueDate: '2026-12-30',
+    budgetAmount: 500000,
+    budgetEstimates: {
+      mano_obra: 0,
+      materiales: 0,
+      maquinarias_herramientas: 0,
+      servicios: 0,
+    },
+    expenses: [],
+    advances: [],
+    progress: 0,
+    assignedUserIds: [],
+    tasks: [],
+    notes: [],
+    attachments: [],
+    createdBy: adminUser.id,
+    createdAt: '2026-12-20T10:00:00Z',
+    updatedAt: '2026-12-20T10:00:00Z',
+  };
+
+  const makeQuote = (overrides: Partial<Quote>): Quote => ({
+    id: 'q-base',
+    quoteNumber: 'COT-2026-010-V01',
+    clientId: 'cli-1',
+    title: 'Red de gas',
+    description: '',
+    status: 'aprobado',
+    validUntil: null,
+    currency: 'CLP',
+    items: [],
+    subtotal: 0,
+    profitMarginPercent: 0,
+    profitAmount: 0,
+    discountPercent: 0,
+    discountAmount: 0,
+    netTotal: 0,
+    taxPercent: 19,
+    taxAmount: 0,
+    total: 0,
+    notes: '',
+    createdBy: adminUser.id,
+    approvedBy: adminUser.id,
+    convertedProjectId: null,
+    versionGroupId: 'grp-010',
+    versionNumber: 1,
+    parentQuoteId: null,
+    attachments: [],
+    createdAt: '2026-12-10T10:00:00Z',
+    updatedAt: '2026-12-10T10:00:00Z',
+    ...overrides,
+  });
+
+  it('aproxima cantidades siempre al entero superior limpiando ruido decimal IEEE 754', () => {
+    expect(ceilSupplyQuantity(0.02)).toBe(1);
+    expect(ceilSupplyQuantity(1.001)).toBe(2);
+    expect(ceilSupplyQuantity(2.5)).toBe(3);
+    expect(ceilSupplyQuantity(4)).toBe(4);
+    expect(ceilSupplyQuantity(0)).toBe(0);
+    expect(ceilSupplyQuantity(-1)).toBe(0);
+    expect(ceilSupplyQuantity(10 * 1.1)).toBe(11);
+  });
+
+  it('selecciona siempre la última cotización aprobada vinculada al proyecto', () => {
+    const q1 = makeQuote({
+      id: 'q-v1',
+      quoteNumber: 'COT-2026-010-V01',
+      versionNumber: 1,
+      status: 'aprobado',
+      convertedProjectId: baseProject.id,
+    });
+    const q2 = makeQuote({
+      id: 'q-v2',
+      quoteNumber: 'COT-2026-010-V02',
+      versionNumber: 2,
+      status: 'aprobado',
+      updatedAt: '2026-12-12T10:00:00Z',
+    });
+    const q3 = makeQuote({
+      id: 'q-v3',
+      quoteNumber: 'COT-2026-010-V03',
+      versionNumber: 3,
+      status: 'borrador',
+      updatedAt: '2026-12-15T10:00:00Z',
+    });
+
+    expect(findLatestApprovedProjectQuote(baseProject, [q1, q2, q3])?.id).toBe('q-v2');
+
+    const onlyDraft = makeQuote({ id: 'q-v1', status: 'borrador' });
+    expect(findLatestApprovedProjectQuote(baseProject, [onlyDraft])).toBeNull();
+  });
+
+  it('consolida materiales y equipos entre APUs, aplica desperdicio, redondea al alza y genera texto', () => {
+    const materials = [
+      {
+        id: 'mat-cobre',
+        code: 'MAT-GAS-001',
+        name: 'Cañería Cobre T-L 3/4"x1 m',
+        unit: 'Tira',
+        defaultYield: 1,
+        unitPrice: 9000,
+        category: 'Gasfitería',
+        supplier: 'Sodimac',
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-01T10:00:00Z',
+        updatedAt: '2026-12-01T10:00:00Z',
+      },
+    ];
+    const equipmentItems = [
+      {
+        id: 'eqp-soplete',
+        code: 'EQP-GAS-001',
+        name: 'Soplete soldadura gas',
+        unit: 'día',
+        defaultYield: 0,
+        unitPrice: 12000,
+        category: 'Herramientas',
+        supplier: 'Arriendo Pro',
+        notes: '',
+        createdBy: adminUser.id,
+        createdAt: '2026-12-01T10:00:00Z',
+        updatedAt: '2026-12-01T10:00:00Z',
+      },
+    ];
+
+    const apus: Apu[] = [
+      {
+        id: 'apu-a',
+        code: 'APU-GAS-001',
+        name: 'Tendido línea A',
+        unit: 'ml',
+        category: 'Gasfitería',
+        description: '',
+        resources: [
+          {
+            id: 'r1',
+            category: 'materiales',
+            description: 'Cañería Cobre T-L 3/4"x1 m',
+            unit: 'Tira',
+            quantity: 0.4,
+            wastePercent: 0,
+            unitPrice: 9000,
+            subtotal: 3600,
+            materialId: 'mat-cobre',
+            equipmentItemId: null,
+            laborItemId: null,
+          },
+          {
+            id: 'r2',
+            category: 'materiales',
+            description: 'Pasta soldar',
+            unit: 'Unid',
+            quantity: 0.6,
+            wastePercent: 10,
+            unitPrice: 2500,
+            subtotal: 1650,
+            materialId: null,
+            equipmentItemId: null,
+            laborItemId: null,
+          },
+          {
+            id: 'r3',
+            category: 'mano_obra',
+            description: 'Maestro gasfiter',
+            unit: 'hr',
+            quantity: 1,
+            wastePercent: 0,
+            unitPrice: 18000,
+            subtotal: 18000,
+            materialId: null,
+            equipmentItemId: null,
+            laborItemId: 'mo-1',
+          },
+        ],
+        materialsTotal: 5250,
+        laborTotal: 18000,
+        equipmentTotal: 0,
+        otherTotal: 0,
+        unitPrice: 23250,
+        createdBy: adminUser.id,
+        createdAt: '2026-12-01T10:00:00Z',
+        updatedAt: '2026-12-01T10:00:00Z',
+      },
+      {
+        id: 'apu-b',
+        code: 'APU-GAS-002',
+        name: 'Tendido línea B',
+        unit: 'ml',
+        category: 'Gasfitería',
+        description: '',
+        resources: [
+          {
+            id: 'r4',
+            category: 'materiales',
+            description: 'Cañería Cobre T-L 3/4"x1 m',
+            unit: 'Tira',
+            quantity: 0.4,
+            wastePercent: 0,
+            unitPrice: 9000,
+            subtotal: 3600,
+            materialId: 'mat-cobre',
+            equipmentItemId: null,
+            laborItemId: null,
+          },
+          {
+            id: 'r5',
+            category: 'equipos',
+            description: 'Soplete soldadura gas',
+            unit: 'día',
+            quantity: 0.5,
+            wastePercent: 0,
+            unitPrice: 12000,
+            subtotal: 6000,
+            materialId: null,
+            equipmentItemId: 'eqp-soplete',
+            laborItemId: null,
+          },
+          {
+            id: 'r6',
+            category: 'otros',
+            description: 'Flete menor',
+            unit: 'GL',
+            quantity: 1,
+            wastePercent: 0,
+            unitPrice: 10000,
+            subtotal: 10000,
+            materialId: null,
+            equipmentItemId: null,
+            laborItemId: null,
+          },
+        ],
+        materialsTotal: 3600,
+        laborTotal: 0,
+        equipmentTotal: 6000,
+        otherTotal: 10000,
+        unitPrice: 19600,
+        createdBy: adminUser.id,
+        createdAt: '2026-12-01T10:00:00Z',
+        updatedAt: '2026-12-01T10:00:00Z',
+      },
+    ];
+
+    const approvedQuote = makeQuote({
+      id: 'q-v1',
+      quoteNumber: 'COT-2026-010-V01',
+      items: [
+        {
+          id: 'qi-1',
+          description: 'Tendido línea A',
+          unit: 'ml',
+          quantity: 1,
+          unitPrice: 23250,
+          subtotal: 23250,
+          apuId: 'apu-a',
+          apuCode: 'APU-GAS-001',
+        },
+        {
+          id: 'qi-2',
+          description: 'Tendido línea B',
+          unit: 'ml',
+          quantity: 1,
+          unitPrice: 19600,
+          subtotal: 19600,
+          apuId: 'apu-b',
+          apuCode: 'APU-GAS-002',
+        },
+        {
+          id: 'qi-3',
+          description: 'Trámite SEC manual',
+          unit: 'GL',
+          quantity: 1,
+          unitPrice: 50000,
+          subtotal: 50000,
+          apuId: null,
+          apuCode: null,
+        },
+      ],
+    });
+
+    const result = calculateProjectSupplies({
+      project: baseProject,
+      quotes: [approvedQuote],
+      apus,
+      materials,
+      equipmentItems,
+    });
+
+    expect(result.quote?.id).toBe('q-v1');
+    expect(result.matchedApuItems).toBe(2);
+    expect(result.unlinkedQuoteItemsCount).toBe(1);
+    expect(result.materialsCount).toBe(2);
+    expect(result.equipmentCount).toBe(1);
+
+    const cobre = result.items.find((i) => i.materialId === 'mat-cobre');
+    expect(cobre).toBeDefined();
+    expect(cobre?.rawQuantity).toBe(0.8);
+    expect(cobre?.quantityToBuy).toBe(1);
+    expect(cobre?.wasRoundedUp).toBe(true);
+    expect(cobre?.catalogCode).toBe('MAT-GAS-001');
+    expect(cobre?.supplier).toBe('Sodimac');
+    expect(cobre?.apuCodes).toEqual(['APU-GAS-001', 'APU-GAS-002']);
+    expect(cobre?.estimatedTotal).toBe(9000);
+
+    const pasta = result.items.find((i) => i.name === 'Pasta soldar');
+    expect(pasta?.rawQuantity).toBe(0.66);
+    expect(pasta?.quantityToBuy).toBe(1);
+    expect(pasta?.hasWaste).toBe(true);
+    expect(pasta?.estimatedTotal).toBe(2500);
+
+    const soplete = result.items.find((i) => i.equipmentItemId === 'eqp-soplete');
+    expect(soplete?.rawQuantity).toBe(0.5);
+    expect(soplete?.quantityToBuy).toBe(1);
+    expect(soplete?.catalogCode).toBe('EQP-GAS-001');
+    expect(soplete?.estimatedTotal).toBe(12000);
+
+    expect(result.totalUnitsToBuy).toBe(3);
+    expect(result.totalEstimatedCost).toBe(23500);
+
+    const plain = formatProjectSuppliesPlainText(baseProject, result);
+    expect(plain).toContain('PROY-2026-010');
+    expect(plain).toContain('COT-2026-010-V01');
+    expect(plain).toContain('- 1 Tira · Cañería Cobre T-L 3/4"x1 m (Sodimac)');
   });
 });
