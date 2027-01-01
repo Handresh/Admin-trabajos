@@ -762,13 +762,9 @@ describe('Catálogo de Materiales para APUs', () => {
       'MAT-GAS-002',
     );
     expect(generateNextMaterialCode('', [])).toBe('MAT-GEN-001');
-    expect(APU_COMMON_CATEGORIES).toContain('Elemento de Protección Personal (EPP)');
-    expect(
-      generateNextMaterialCode('Elemento de Protección Personal (EPP)', ['MAT-ELE-001']),
-    ).toBe('MAT-EPP-001');
-    expect(
-      generateNextMaterialCode('Elemento de Protección Personal (EPP)', ['MAT-EPP-001']),
-    ).toBe('MAT-EPP-002');
+    expect(APU_COMMON_CATEGORIES).toContain('EPP');
+    expect(generateNextMaterialCode('EPP', ['MAT-ELE-001'])).toBe('MAT-EPP-001');
+    expect(generateNextMaterialCode('EPP', ['MAT-EPP-001'])).toBe('MAT-EPP-002');
 
     expect(
       validateMaterialInput({

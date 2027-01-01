@@ -41,7 +41,7 @@ export const APU_COMMON_CATEGORIES = [
   'Obras civiles',
   'Pintura',
   'Terminaciones',
-  'Elemento de Protección Personal (EPP)',
+  'EPP',
 ] as const;
 
 export function normalizeApuCategoryPrefix(category: string): string {
