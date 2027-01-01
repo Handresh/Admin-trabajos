@@ -41,12 +41,20 @@ export const APU_COMMON_CATEGORIES = [
   'Obras civiles',
   'Pintura',
   'Terminaciones',
+  'Elemento de Protección Personal (EPP)',
 ] as const;
 
 export function normalizeApuCategoryPrefix(category: string): string {
-  const cleaned = category
+  const normalized = category
     .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  const acronymMatch = /\(([a-zA-Z0-9]{2,4})\)/.exec(normalized);
+  if (acronymMatch) {
+    return acronymMatch[1].toUpperCase().slice(0, 3);
+  }
+
+  const cleaned = normalized
     .replace(/[^a-zA-Z0-9]/g, '')
     .toUpperCase();
 
