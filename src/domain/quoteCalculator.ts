@@ -159,6 +159,23 @@ export function calculateTaskProgressPercent(task: ProjectTask): number {
   return Number((calculateTaskProgressRatio(task) * 100).toFixed(1));
 }
 
+export function sortProjectTasks(tasks: ProjectTask[]): ProjectTask[] {
+  return [...tasks].sort((a, b) => {
+    const posA =
+      a.position !== undefined && Number.isFinite(a.position)
+        ? a.position
+        : Number.MAX_SAFE_INTEGER;
+    const posB =
+      b.position !== undefined && Number.isFinite(b.position)
+        ? b.position
+        : Number.MAX_SAFE_INTEGER;
+    if (posA !== posB) return posA - posB;
+    const createdCmp = (a.createdAt || '').localeCompare(b.createdAt || '');
+    if (createdCmp !== 0) return createdCmp;
+    return (a.id || '').localeCompare(b.id || '');
+  });
+}
+
 /**
  * Calcula el avance porcentual general de un proyecto promediando el porcentaje
  * de ejecución de cada partida según su cubicación (compatible con tareas

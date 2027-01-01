@@ -169,6 +169,7 @@ import {
   getClientFacingQuoteItems,
   getTaskExecutedQuantity,
   getTaskPlannedQuantity,
+  sortProjectTasks,
 } from '../quoteCalculator';
 import {
   calculateProjectEconomySummary,
@@ -484,8 +485,10 @@ describe('Moneda CLP y cálculos de presupuesto', () => {
     expect(getTaskPlannedQuantity(project.tasks[0])).toBe(100);
     expect(project.tasks[0].unit).toBe('m²');
     expect(project.tasks[0].executedQuantity).toBe(0);
+    expect(project.tasks[0].position).toBe(0);
     expect(getTaskPlannedQuantity(project.tasks[1])).toBe(20);
     expect(project.tasks[1].unit).toBe('ml');
+    expect(project.tasks[1].position).toBe(1);
 
     // Empleado asignado puede registrar avance ejecutado
     const afterEmp = await useCases.updateProjectTaskProgress(
@@ -523,7 +526,26 @@ describe('Moneda CLP y cálculos de presupuesto', () => {
     expect(afterAdmin.tasks[0].executedQuantity).toBe(20);
     expect(afterAdmin.tasks[0].completed).toBe(true);
     expect(afterAdmin.progress).toBe(50);
+    expect(afterAdmin.tasks[0].position).toBe(0);
+    expect(afterAdmin.tasks[1].position).toBe(1);
     expect(updatedTasksLog).toHaveLength(2);
+
+    // Al agregar una nueva partida, queda al final manteniendo el orden de la cotización
+    const afterAdd = await useCases.addProjectTask(adminUser, project.id, {
+      title: 'Limpieza final',
+      unit: 'GL',
+      plannedQuantity: 1,
+    });
+    expect(afterAdd.tasks.map((t) => t.position)).toEqual([0, 1, 2]);
+    expect(afterAdd.tasks[2].title).toBe('Limpieza final');
+
+    // sortProjectTasks preserva la posición exacta aunque lleguen desordenadas con igual createdAt
+    const shuffled = [afterAdd.tasks[2], afterAdd.tasks[0], afterAdd.tasks[1]];
+    expect(sortProjectTasks(shuffled).map((t) => t.title)).toEqual([
+      'Pavimentación acceso',
+      'Red de gas',
+      'Limpieza final',
+    ]);
   });
 });
 
@@ -2588,7 +2610,7 @@ describe('Ordenamiento del más reciente al más antiguo', () => {
     expect(visible.quotes.map((q) => q.id)).toEqual(['q-new', 'q-old']);
     expect(visible.projects.map((p) => p.id)).toEqual(['p-new', 'p-old']);
     const pOld = visible.projects.find((p) => p.id === 'p-old')!;
-    expect(pOld.tasks.map((t) => t.id)).toEqual(['t-new', 't-old']);
+    expect(pOld.tasks.map((t) => t.id)).toEqual(['t-old', 't-new']);
     expect(pOld.notes.map((n) => n.id)).toEqual(['n-new', 'n-old']);
     expect(pOld.expenses.map((e) => e.id)).toEqual(['e-new', 'e-old']);
   });

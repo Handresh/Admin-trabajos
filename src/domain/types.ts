@@ -484,6 +484,7 @@ export interface ProjectTask {
   unit?: string;
   plannedQuantity?: number;
   executedQuantity?: number;
+  position?: number;
   createdAt: string;
 }
 
@@ -492,6 +493,7 @@ export interface ProjectTaskInput {
   unit?: string;
   plannedQuantity?: number;
   executedQuantity?: number;
+  position?: number;
   completed?: boolean;
 }
 

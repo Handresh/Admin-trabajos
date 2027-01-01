@@ -793,7 +793,12 @@ export class SupabaseDataRepository implements DataRepository {
       await Promise.all([
         projectsPromise,
         this.client.from('project_assignments').select('*'),
-        this.client.from('project_tasks').select('*').order('created_at', { ascending: false }),
+        this.client
+          .from('project_tasks')
+          .select('*')
+          .order('position', { ascending: true })
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true }),
         this.client.from('project_notes').select('*').order('created_at', { ascending: false }),
         isAdmin
           ? this.client
@@ -840,6 +845,7 @@ export class SupabaseDataRepository implements DataRepository {
         unit: typeof row.unit === 'string' && row.unit.trim() ? row.unit.trim() : 'Unid',
         plannedQuantity,
         executedQuantity,
+        position: Number.isFinite(Number(row.position)) ? Number(row.position) : list.length,
         completed,
         createdAt: row.created_at,
       });
@@ -1508,13 +1514,14 @@ export class SupabaseDataRepository implements DataRepository {
 
     if (isAdminUser && isNewProject && project.tasks.length > 0) {
       const { error: tasksUpsertError } = await this.client.from('project_tasks').upsert(
-        project.tasks.map((task) => ({
+        project.tasks.map((task, idx) => ({
           id: task.id,
           project_id: project.id,
           title: task.title,
           unit: getTaskUnit(task),
           planned_quantity: getTaskPlannedQuantity(task),
           executed_quantity: getTaskExecutedQuantity(task),
+          position: task.position ?? idx,
           completed: task.completed,
           created_at: task.createdAt,
         })),
@@ -1647,6 +1654,7 @@ export class SupabaseDataRepository implements DataRepository {
       unit: getTaskUnit(task),
       planned_quantity: getTaskPlannedQuantity(task),
       executed_quantity: getTaskExecutedQuantity(task),
+      position: task.position ?? 0,
       completed: task.completed,
       created_at: task.createdAt,
     });

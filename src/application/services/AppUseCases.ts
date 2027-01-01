@@ -105,6 +105,7 @@ import {
   getTaskPlannedQuantity,
   getTaskUnit,
   roundTaskQuantity,
+  sortProjectTasks,
 } from '@/domain/quoteCalculator';
 import {
   generateNextNewQuoteNumber,
@@ -298,7 +299,7 @@ export class AppUseCases {
     ).map((project) => {
       const orderedBase: Project = {
         ...project,
-        tasks: sortMostRecentFirst(project.tasks),
+        tasks: sortProjectTasks(project.tasks),
         notes: sortMostRecentFirst(project.notes),
         expenses: sortMostRecentFirst(project.expenses, (e) => e.date),
         advances: sortMostRecentFirst(project.advances, (a) => a.date),
@@ -952,7 +953,7 @@ export class AppUseCases {
           );
 
     const tasks: ProjectTask[] = input.importItemsAsTasks
-      ? quote.items.map((item) => {
+      ? quote.items.map((item, index) => {
           const plannedQuantity =
             Number.isFinite(item.quantity) && item.quantity > 0
               ? roundTaskQuantity(item.quantity)
@@ -963,6 +964,7 @@ export class AppUseCases {
             unit: item.unit?.trim() || 'Unid',
             plannedQuantity,
             executedQuantity: 0,
+            position: index,
             completed: false,
             createdAt: timestamp,
           };
@@ -1037,7 +1039,7 @@ export class AppUseCases {
     const timestamp = nowIso();
     const tasks: ProjectTask[] = (input.tasks ?? [])
       .filter((t) => t.title.trim().length > 0)
-      .map((t) => {
+      .map((t, index) => {
         const plannedQuantity =
           t.plannedQuantity !== undefined &&
           Number.isFinite(t.plannedQuantity) &&
@@ -1059,6 +1061,7 @@ export class AppUseCases {
           unit: t.unit?.trim() || 'Unid',
           plannedQuantity,
           executedQuantity,
+          position: t.position ?? index,
           completed,
           createdAt: timestamp,
         };
@@ -1443,6 +1446,18 @@ export class AppUseCases {
       }
     }
 
+    const nextPosition =
+      existing.tasks.reduce(
+        (max, task, idx) =>
+          Math.max(
+            max,
+            task.position !== undefined && Number.isFinite(task.position)
+              ? task.position
+              : idx,
+          ),
+        -1,
+      ) + 1;
+
     const updatedAt = nowIso();
     const newTask: ProjectTask = {
       id: createId(),
@@ -1450,10 +1465,11 @@ export class AppUseCases {
       unit: cleanUnit,
       plannedQuantity,
       executedQuantity: 0,
+      position: nextPosition,
       completed: false,
       createdAt: updatedAt,
     };
-    const tasks: ProjectTask[] = [...existing.tasks, newTask];
+    const tasks: ProjectTask[] = sortProjectTasks([...existing.tasks, newTask]);
     const nextProgress = calculateProjectProgress(tasks, existing.progress);
 
     const updated: Project = {
@@ -1540,7 +1556,9 @@ export class AppUseCases {
       completed: nextCompleted,
     };
 
-    const tasks = existing.tasks.map((task) => (task.id === taskId ? updatedTask : task));
+    const tasks = sortProjectTasks(
+      existing.tasks.map((task) => (task.id === taskId ? updatedTask : task)),
+    );
     const nextProgress = calculateProjectProgress(tasks, existing.progress);
     const updatedAt = nowIso();
     const updated: Project = {

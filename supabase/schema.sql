@@ -224,6 +224,7 @@ create table if not exists public.project_tasks (
   unit text not null default 'Unid',
   planned_quantity numeric(12,3) not null default 1 check (planned_quantity > 0),
   executed_quantity numeric(12,3) not null default 0 check (executed_quantity >= 0),
+  position integer not null default 0,
   completed boolean not null default false,
   created_at timestamptz not null default now()
 );
