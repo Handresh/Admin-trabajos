@@ -263,10 +263,21 @@ export function validateApuInput(input: ApuInput): string | null {
   return null;
 }
 
+export function sortApusByCodeDesc(apus: Apu[]): Apu[] {
+  return [...apus].sort((a, b) => {
+    const codeCmp = b.code.localeCompare(a.code, 'es', {
+      numeric: true,
+      sensitivity: 'base',
+    });
+    if (codeCmp !== 0) return codeCmp;
+    return a.name.localeCompare(b.name, 'es');
+  });
+}
+
 export function searchApus(apus: Apu[], query: string): Apu[] {
   const term = normalizeSearchText(query);
   if (!term) {
-    return apus;
+    return sortApusByCodeDesc(apus);
   }
 
   const scored: { apu: Apu; rank: number }[] = [];
@@ -285,6 +296,11 @@ export function searchApus(apus: Apu[], query: string): Apu[] {
 
   scored.sort((a, b) => {
     if (a.rank !== b.rank) return a.rank - b.rank;
+    const codeCmp = b.apu.code.localeCompare(a.apu.code, 'es', {
+      numeric: true,
+      sensitivity: 'base',
+    });
+    if (codeCmp !== 0) return codeCmp;
     return a.apu.name.localeCompare(b.apu.name, 'es');
   });
 

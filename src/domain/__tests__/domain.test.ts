@@ -154,6 +154,7 @@ import {
   reorderItems,
   sanitizeDecimalInput,
   searchApus,
+  sortApusByCodeDesc,
   generateNextApuCode,
   normalizeApuCategoryPrefix,
 } from '../apuCalculator';
@@ -5577,6 +5578,49 @@ describe('Búsqueda multi-palabra independiente del orden en insumos y APUs', ()
     ];
     expect(searchApus(apus, 'cobre 3/4 gasfiteria').map((a) => a.id)).toEqual(['apu-1']);
     expect(searchApus(apus, '3/4 pvc')).toEqual([]);
+  });
+
+  it('ordena APUs siempre de mayor a menor según su código numérico', () => {
+    const mkApu = (code: string): Apu => ({
+      id: code,
+      code,
+      name: `Partida ${code}`,
+      unit: 'Unid',
+      category: 'Gasfitería',
+      description: '',
+      resources: [],
+      materialsTotal: 0,
+      laborTotal: 0,
+      equipmentTotal: 0,
+      otherTotal: 0,
+      unitPrice: 0,
+      createdBy: adminUser.id,
+      createdAt: '2026-12-01T10:00:00Z',
+      updatedAt: '2026-12-01T10:00:00Z',
+    });
+
+    const list = [
+      mkApu('APU-GAS-002'),
+      mkApu('APU-GAS-006'),
+      mkApu('APU-GAS-001'),
+      mkApu('APU-GAS-010'),
+      mkApu('APU-GAS-003'),
+    ];
+
+    expect(sortApusByCodeDesc(list).map((a) => a.code)).toEqual([
+      'APU-GAS-010',
+      'APU-GAS-006',
+      'APU-GAS-003',
+      'APU-GAS-002',
+      'APU-GAS-001',
+    ]);
+    expect(searchApus(list, '').map((a) => a.code)).toEqual([
+      'APU-GAS-010',
+      'APU-GAS-006',
+      'APU-GAS-003',
+      'APU-GAS-002',
+      'APU-GAS-001',
+    ]);
   });
 });
 

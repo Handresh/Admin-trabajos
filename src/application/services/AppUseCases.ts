@@ -3,6 +3,7 @@ import {
   calculateApuTotals,
   generateNextApuCode,
   normalizeApuCategoryPrefix,
+  sortApusByCodeDesc,
   validateApuInput,
 } from '@/domain/apuCalculator';
 import {
@@ -324,7 +325,7 @@ export class AppUseCases {
       clients: sortMostRecentFirst(snapshot.clients),
       quotes: visibleQuotes,
       projects: visibleProjects,
-      apus: sortMostRecentFirst(snapshot.apus),
+      apus: sortApusByCodeDesc(snapshot.apus),
       materials: sortMostRecentFirst(snapshot.materials),
       equipmentItems: sortMostRecentFirst(snapshot.equipmentItems ?? []),
       laborItems: sortMostRecentFirst(snapshot.laborItems),
