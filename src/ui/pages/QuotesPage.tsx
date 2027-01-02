@@ -1383,10 +1383,10 @@ export const QuotesPage: React.FC = () => {
           ) : (
             <div className="mac-surface overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[740px] border-collapse text-left text-xs">
+                <table className="w-full min-w-[780px] border-collapse text-left text-xs">
                   <thead>
                     <tr className="border-b border-black/[0.07] bg-[#FAFAFC] text-[11px] font-semibold uppercase tracking-wider text-[#6E6E73]">
-                      <th className="px-4 py-3">Código</th>
+                      <th className="min-w-[132px] whitespace-nowrap px-4 py-3">Código</th>
                       <th className="px-4 py-3">Material / Categoría</th>
                       <th className="px-4 py-3">Und.</th>
                       <th className="px-4 py-3 text-right">Rend.</th>
@@ -1405,7 +1405,7 @@ export const QuotesPage: React.FC = () => {
                         }}
                         className="cursor-pointer transition hover:bg-[#0D9488]/[0.04]"
                       >
-                        <td className="px-4 py-3.5 font-semibold text-[#0F766E]">
+                        <td className="whitespace-nowrap px-4 py-3.5 font-semibold text-[#0F766E]">
                           {mat.code}
                         </td>
                         <td className="px-4 py-3.5">
